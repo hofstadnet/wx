@@ -317,9 +317,15 @@ export async function setOverlay(o) {
 // --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---
 // Sonene hentes for utsnittet når kartet flyttes, fra zoom 7. Fargen følger hva slags sone det er, og navnet,
 // klassen og høydene for alle sonene i punktet står i en liste ved klikk og trykk, lavest gulv øverst. Krediteringen og merknaden står i et felt under kartet.
-let asLayer = null, asOn = false, asKey = '', asNoteFn = null, asTimer = null, asZones = [], asHl = null;
+let asLayer = null, asOn = false, asKey = '', asNoteFn = null, asTimer = null, asZones = [], asHl = null, asNotams = [], asLast = null, asHlId = null;
+let asSrc = { zones: null, ctl: null, notam: null };
+// Hva som vises: faste soner, militære treningsområder og NOTAM hver for seg (valget huskes i app.js)
+let asShow = { zones: true, mil: true, notam: true };
 const AS_MIN_ZOOM = 7;
-const asGroup = (z) => (['R', 'P'].includes(z.type) ? 'as-r'
+// Militære treningsområder (AIP ENR 5.2): store, ofte fra bakken til FL660, og planlagt daglig i AUP/UUP
+const AS_MIL = ['MTA', 'TSA', 'TRA'];
+export const asIsMil = (z) => AS_MIL.includes(z.type);
+const asGroup = (z) => (asIsMil(z) ? 'as-m' : ['R', 'P'].includes(z.type) ? 'as-r'
   : ['D', 'MTA', 'TSA', 'TRA', 'ALERT', 'WARNING'].includes(z.type) ? 'as-d'
     : ['CTR', 'TMA', 'CTA', 'MCTR', 'ATZ', 'MATZ'].includes(z.type) ? 'as-c'
       : ['TIZ', 'TIA', 'RMZ', 'TMZ'].includes(z.type) ? 'as-i' : 'as-o');
@@ -336,15 +342,41 @@ export function asLimit(l, gnd) {
   return `${Math.round(l.value)} m (${m10(l.value / 0.3048)} ft)${over}`;
 }
 /** Én sone: navn, type og klasse, høydene og det som gjør den spesiell (bygd som elementer). */
-export function asTip(z, tag = 'div') {
-  const box = el(tag, 'as-tip');
-  box.append(el('strong', null, z.name), el('div', null, [z.typeLabel || z.type, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
-  box.append(el('div', 'as-limits', `${asLimit(z.lower, z.loGnd)} til ${asLimit(z.upper, z.hiGnd)}`));
-  const extra = [z.byNotam ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
+// Kort lenke med bare vertsnavnet («openaip.net»), eller ingenting
+function srcLink(c) {
+  let host = null;
+  try { host = c?.href ? new URL(c.href).hostname.replace(/^www\./, '') : null; } catch { host = null; }
+  if (!host) return null;
+  const a = el('a', 'as-src', host); a.href = c.href; a.rel = 'noopener noreferrer'; a.target = '_blank'; if (c.label) a.title = c.label;
+  return a;
+}
+// Betegnelsen i navnet på en sone eller i en NOTAM-tekst («EN-D104 …», «ENR120 …», «EFR93A»), uten bindestrek og mellomrom
+const desig = (t) => { const m = /^([A-Z]{2})[- ]?([DRP])[- ]?(\d{2,4}[A-Z]?)\b/.exec(String(t || '').trim()); return m ? m[1] + m[2] + m[3] : null; };
+const DESIG_RE = /\b([A-Z]{2})[- ]?([DRP])[- ]?(\d{2,4}[A-Z]?)\b/g;
+// NOTAM-er om luftrom (Q-kode QR…) som nevner sonen ved betegnelsen. Bare sikre treff: samme betegnelse, med bokstaven.
+export function asNotamsFor(z, notams) {
+  const d = desig(z.name);
+  if (!d) return [];
+  return notams.filter((n) => /^QR/.test(n.qcode || '') && [...String(n.text || '').matchAll(DESIG_RE)].some((m) => m[1] + m[2] + m[3] === d));
+}
+/** Én sone: typen som merkelapp, navnet, gulv og tak tydelig, og det andre dempet (bygd som elementer). */
+export function asTip(z, tag = 'div', { notams = [], src = asSrc } = {}) {
+  const box = el(tag, `as-tip ${asGroup(z)}`);
+  const head = el('div', 'as-head');
+  head.append(el('span', 'as-tag', z.type || '?'), el('strong', 'as-name', z.name));
+  if (notams.length) head.append(el('span', 'as-tag as-tag-notam', 'NOTAM'));
+  box.append(head);
+  box.append(el('div', 'as-limits', `${asLimit(z.lower, z.loGnd)} – ${asLimit(z.upper, z.hiGnd)}`));
+  box.append(el('div', 'quiet', [z.typeLabel || null, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
+  if (notams.length) box.append(el('div', 'as-active', `Aktivert ved NOTAM ${notams.map((n) => n.number || n.id).join(', ')}`));
+  if (asIsMil(z)) box.append(el('div', 'quiet', 'Militært treningsområde. Bruken planlegges daglig (AUP/UUP), ikke med NOTAM, så vi vet ikke om det er aktivt nå. Lufttrafikktjenesten vet. Det kan også være aktivitet under området.'));
+  const extra = [z.byNotam && !notams.length ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
   if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
   if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
   else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
   else if (z.check?.about === 'lo') box.append(el('div', 'as-check', 'Kildene er uenige om nedre grense. Den laveste vises. Sjekk AIP.'));
+  const a = srcLink(z.unconfirmed ? src.ctl : src.zones);
+  if (a) box.append(a);
   return box;
 }
 // Om punktet [lon, lat] er inne i polygonet
@@ -362,29 +394,44 @@ export function asZonesAt(zones, lon, lat) {
     .sort((a, b) => (a.lo ?? 0) - (b.lo ?? 0) || (a.hi ?? 0) - (b.hi ?? 0) || String(a.name).localeCompare(String(b.name)));
 }
 /** Lista over sonene i et punkt. onHover(z) markerer omrisset av sonen ved peking, fokus og trykk. */
-export function asList(zones, onHover = () => {}) {
+export function asList(zones, onHover = () => {}, { notams = [], all = [] } = {}) {
   const box = el('div', 'as-list');
-  box.append(el('div', 'quiet', zones.length === 1 ? 'Én sone her' : `${zones.length} soner her, lavest gulv øverst`));
+  const parts = [zones.length === 1 ? 'Én sone' : zones.length ? `${zones.length} soner` : null, notams.length ? `${notams.length} NOTAM` : null].filter(Boolean);
+  box.append(el('div', 'quiet', `${parts.join(' og ')} her${zones.length > 1 ? ', lavest gulv øverst' : ''}`));
   const ol = el('ol');
   for (const z of zones) {
-    const li = asTip(z, 'li');
+    const li = asTip(z, 'li', { notams: asNotamsFor(z, all) });
     li.tabIndex = 0;
     for (const ev of ['mouseenter', 'focus', 'click']) li.addEventListener(ev, () => onHover(z));
     ol.append(li);
   }
+  for (const n of notams) ol.append(notamItem(n, true));
   box.append(ol, el('div', 'quiet', 'AIP og NOTAM gjelder alltid.'));
   return box;
 }
+// NOTAM som betyr noe for den som flyr (Q-kode: R luftrom, W aktivitet, O hinder, A luftromsorganisering). Resten
+// (flyplass, lys, navigasjon o.l.) står under «Vis alle» i lista, aldri skjult uten at det står.
+export const notamRelevant = (n) => !n.qcode || /^Q[RWOA]/.test(n.qcode);
+// Om punktet er inne i sirkelen til NOTAM-en (minst 1 NM, så punkter kan trykkes på)
+const nmBetween = (lat1, lon1, lat2, lon2) => {
+  const r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.sqrt(h));
+};
+export const notamsAt = (notams, lon, lat) => notams.filter((n) => n.circle && nmBetween(lat, lon, n.circle.lat, n.circle.lon) <= Math.max(n.circle.nm, 1));
 // NOTAM i utsnittet (GET /api/v1/notams, schema/v1/notams.json). Mangler de eller er de gamle, står det, aldri at det
 // ikke finnes noen. Teksten settes som tekst (textContent), aldri som HTML.
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 const when = (iso) => new Date(iso).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
-function notamItem(x) {
-  const li = el('li', 'notam');
-  li.append(el('strong', null, [x.number, x.loc].filter(Boolean).join(' ')));
+function notamItem(x, tip = false) {
+  const li = el('li', tip ? 'notam as-tip as-n' : 'notam');
+  const head = el('div', 'as-head');
+  head.append(el('span', 'as-tag as-tag-notam', 'NOTAM'), el('strong', 'as-name', [x.number, x.loc].filter(Boolean).join(' ')));
+  li.append(head);
   const period = `${x.starts ? when(x.starts) : '?'} til ${x.ends ? when(x.ends) + (x.estimated ? ' (anslått)' : '') : 'permanent'}`;
   li.append(el('div', 'quiet', period + (x.schedule ? ` · ${x.schedule}` : '') + (x.lower || x.upper ? ` · ${x.lower ?? '?'}–${x.upper ?? '?'}` : '')));
   li.append(el('div', 'notam-text', x.text));
+  if (tip) { const a = srcLink(asSrc.notam); if (a) li.append(a); }
   return li;
 }
 export function notamPart(n) {
@@ -398,11 +445,19 @@ export function notamPart(n) {
   const count = n.notams.length;
   if (!count) box.append(`Fant ingen NOTAM i utsnittet i våre data${n.stale ? '' : ` (${age})`}, men de kan mangle.`);
   else {
+    const main = n.notams.filter(notamRelevant), rest = n.notams.filter((x) => !notamRelevant(x));
     const d = el('details', 'notam-list');
-    d.append(el('summary', null, `${count}${n.truncated ? '+' : ''} NOTAM i utsnittet${n.stale ? '' : ` (${age})`}`));
+    d.append(el('summary', null, `${main.length}${n.truncated ? '+' : ''} NOTAM om luftrom, aktivitet og hindre i utsnittet${n.stale ? '' : ` (${age})`}`));
     const ol = el('ol');
-    for (const x of n.notams) ol.append(notamItem(x));
-    d.append(ol);
+    for (const x of main) ol.append(notamItem(x));
+    if (rest.length) {
+      const all = el('details', 'notam-rest');
+      all.append(el('summary', null, `Vis alle: ${rest.length} til om flyplass, lys, navigasjon o.l.`));
+      const ol2 = el('ol');
+      for (const x of rest) ol2.append(notamItem(x));
+      all.append(ol2);
+      d.append(ol, all);
+    } else d.append(ol);
     box.append(d);
   }
   tail();
@@ -429,7 +484,7 @@ export function asNote(r) {
 }
 async function asDraw() {
   if (!asOn || !map) return;
-  if (map.getZoom() < AS_MIN_ZOOM) { asLayer?.clearLayers(); asKey = ''; asNoteFn?.(null, 'zoom'); return; }
+  if (map.getZoom() < AS_MIN_ZOOM) { asLayer?.clearLayers(); asKey = ''; asLast = null; asZones = []; asNotams = []; asNoteFn?.(null, 'zoom'); return; }
   const b = map.getBounds(), r2 = (x) => Math.round(x * 4) / 4;
   const box = [r2(b.getWest()) - 0.25, r2(b.getSouth()) - 0.25, r2(b.getEast()) + 0.25, r2(b.getNorth()) + 0.25];
   const clipped = box[2] - box[0] > 8 || box[3] - box[1] > 8;
@@ -446,29 +501,59 @@ async function asDraw() {
   if (!asOn || key !== asKey) return;
   // Feilet det, prøves samme område igjen neste gang kartet flyttes
   if (r.missing) asKey = '';
-  r = { ...r, clipped, notam };
+  asLast = { ...r, clipped, notam };
   mapSrc.airspace = r.missing ? null : { credit: r.credit, control_credit: r.control_credit };
   mapSrc.notam = notam?.credit || null;
+  asPaint();
+}
+// Tegner det som er hentet, etter valgene (soner, øvingsområder, NOTAM), uten å hente på nytt
+function asPaint() {
+  if (!asLast || !asLayer) return;
+  const r = asLast, notam = r.notam;
   asLayer.clearLayers(); asHl = null;
-  asZones = r.zones || [];
+  asSrc = { zones: r.credit || null, ctl: r.control_credit || null, notam: notam?.credit || null };
+  const all = notam?.available ? notam.notams || [] : [];
+  asNotams = asShow.notam ? all.filter(notamRelevant) : [];
+  asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones));
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
   for (const z of asZones) {
-    L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: 0.12, interactive: false }).addTo(asLayer);
+    const active = asNotamsFor(z, all).length > 0;
+    L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${active ? ' as-active' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: asIsMil(z) ? 0.04 : 0.12, interactive: false }).addTo(asLayer);
   }
-  asNoteFn?.(r);
+  // NOTAM med sted eller område (sirkelen fra Q-linjen) tegnes med merkelappen «NOTAM». De som gjelder hele regionen,
+  // står bare i lista.
+  for (const n of asNotams) {
+    if (!n.circle) continue;
+    const c = [n.circle.lat, n.circle.lon];
+    if (n.circle.nm > 0) L.circle(c, { radius: n.circle.nm * 1852, className: 'as-ntm', weight: 1.5, fillOpacity: 0.08, interactive: false }).addTo(asLayer);
+    else L.circleMarker(c, { radius: 6, className: 'as-ntm', weight: 2, fillOpacity: 0.4, interactive: false }).addTo(asLayer);
+    L.marker(c, { icon: L.divIcon({ className: 'as-ntm-tag', html: el('span', null, 'NOTAM'), iconSize: null }), interactive: false, keyboard: false }).addTo(asLayer);
+  }
+  // Kartet kan flytte seg når boksen åpnes (og hentes på nytt): den markerte sonen beholdes
+  if (asHlId != null) asMark(asZones.find((z) => z.id === asHlId) || null);
+  asNoteFn?.({ ...r, show: { ...asShow } });
 }
 function asMark(z) {
   if (asHl) asLayer.removeLayer(asHl);
+  asHlId = z?.id ?? null;
   asHl = z ? L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: 'as-hl', weight: 3, fill: false, interactive: false }).addTo(asLayer) : null;
 }
 // Klikk eller trykk på kartet: lista over sonene i punktet, med omrisset av den øverste markert
 function asPick(e) {
-  if (!asOn || !asZones.length) return;
+  if (!asOn || (!asZones.length && !asNotams.length)) return;
   const { lat, lng } = e.latlng.wrap();
-  const here = asZonesAt(asZones, lng, lat);
-  if (!here.length) { asMark(null); return; }
-  asMark(here[0]);
-  L.popup({ closeButton: false, autoPan: true, maxWidth: 300, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark)).openOn(map);
+  const here = asZonesAt(asZones, lng, lat), nHere = notamsAt(asNotams, lng, lat);
+  if (!here.length && !nHere.length) { asMark(null); return; }
+  asMark(here[0] || null);
+  const all = asLast?.notam?.available ? asLast.notam.notams || [] : [];
+  L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark, { notams: nHere, all })).openOn(map);
+}
+/** Velger hva som vises: { zones, mil, notam }. Tegner på nytt uten å hente. */
+export function setAirspaceLayers(show) {
+  const next = { zones: show?.zones !== false, mil: show?.mil !== false, notam: show?.notam !== false };
+  if (next.zones === asShow.zones && next.mil === asShow.mil && next.notam === asShow.notam) return;
+  asShow = next;
+  if (asOn) { map?.closePopup(); asPaint(); }
 }
 /** Slår luftrommet på eller av. onNote(r, why) får svaret, eller null med why «zoom» når kartet er for langt ute. */
 export async function setAirspace(on, onNote) {
@@ -481,7 +566,7 @@ export async function setAirspace(on, onNote) {
     map.on('click', asPick);
     map.on('popupclose', () => asMark(null));
   }
-  if (!asOn) { map.removeLayer(asLayer); asLayer.clearLayers(); asKey = ''; asZones = []; asHl = null; return; }
+  if (!asOn) { map.removeLayer(asLayer); asLayer.clearLayers(); asKey = ''; asZones = []; asNotams = []; asLast = null; asHl = null; return; }
   asLayer.addTo(map);
   await asDraw();
 }
