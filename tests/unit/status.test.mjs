@@ -98,7 +98,9 @@ test('målene og feilbudsjettet', () => {
   assert.ok(l.budget < 0); // 2 % trege mot et krav på 1 %
   assert.ok(Math.abs(f.value - 0.97) < 1e-9);
   assert.equal(burning([{ day, n: 100, errors: 10, last_error: at - 60 }], at), 'burning');
-  assert.equal(burning([{ day, n: 100, errors: 10, last_error: at - 7 * 3600 }], at), 'ok');
+  assert.equal(burning([{ day, n: 100, errors: 10, last_error: at - 20 * 60 }], at), 'burning');
+  // Går over en halvtime etter siste feil, ikke etter seks timer (des. 2026)
+  assert.equal(burning([{ day, n: 100, errors: 10, last_error: at - 31 * 60 }], at), 'ok');
   assert.equal(burning([{ day, n: 10000, errors: 10, last_error: at - 1800 }], at), 'ok');
   // Kort utfall: fire feil det siste kvarteret gir «burning», og det går over et kvarter etter siste feil
   assert.equal(burning([{ day, n: 10000, errors: 4, last_error: at - 60 }], at), 'burning');
