@@ -426,10 +426,40 @@ export const notamsAt = (notams, lon, lat) => notams.filter((n) => n.circle && n
 // ikke finnes noen. Teksten settes som tekst (textContent), aldri som HTML.
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 const when = (iso) => new Date(iso).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
+// Tidsrommet NOTAM vises for: neste 48 timer som standard, eller i dag, i morgen, 7 dager, alle, eller en valgt dato.
+// Det som ikke gjelder i tidsrommet, står i lista under «Utenfor tidsrommet», aldri skjult uten at det står.
+const H = 3600e3;
+const dayStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+export const NOTAM_WHEN = { now: 'nå', '48h': 'neste 48 timer', today: 'i dag', tomorrow: 'i morgen', '7d': 'neste 7 dager', all: 'alle tider', date: 'valgt dato' };
+/** [fra, til] i ms for valget, eller null for alle tider. date er «ÅÅÅÅ-MM-DD» (lokal dag). */
+export function notamWindow(w = {}, now = Date.now()) {
+  const kind = NOTAM_WHEN[w.kind] ? w.kind : '48h';
+  if (kind === 'all') return null;
+  if (kind === 'now') return [now, now];
+  if (kind === '48h') return [now, now + 48 * H];
+  if (kind === '7d') return [now, now + 7 * 24 * H];
+  if (kind === 'today') return [now, dayStart(now) + 24 * H];
+  if (kind === 'tomorrow') { const s0 = dayStart(dayStart(now) + 36 * H); return [s0, dayStart(s0 + 36 * H)]; }
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date || '');
+  if (!m) return [now, now + 48 * H];
+  const s0 = new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+  return [Math.max(s0, now), dayStart(s0 + 36 * H)];
+}
+const ms = (iso) => (iso ? Date.parse(iso) : NaN);
+/** Om NOTAM-en gjelder noe av tidsrommet (uten start regnes den som gjeldende). */
+export const notamIn = (n, win) => !win || ((!Number.isFinite(ms(n.starts)) || ms(n.starts) <= win[1]) && (!n.ends || ms(n.ends) >= win[0]));
+export const notamActive = (n, now = Date.now()) => notamIn(n, [now, now]);
+let ntWhen = { kind: '48h', date: null };
+export function whenLabel(w = ntWhen) {
+  if (w.kind !== 'date') return NOTAM_WHEN[w.kind] || NOTAM_WHEN['48h'];
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('nb-NO', { weekday: 'short', day: 'numeric', month: 'short' }) : NOTAM_WHEN['48h'];
+}
 function notamItem(x, tip = false) {
   const li = el('li', tip ? 'notam as-tip as-n' : 'notam');
   const head = el('div', 'as-head');
   head.append(el('span', 'as-tag as-tag-notam', 'NOTAM'), el('strong', 'as-name', [x.number, x.loc].filter(Boolean).join(' ')));
+  if (notamActive(x)) head.append(el('span', 'as-tag as-tag-now', 'Aktiv nå'));
   li.append(head);
   const period = `${x.starts ? when(x.starts) : '?'} til ${x.ends ? when(x.ends) + (x.estimated ? ' (anslått)' : '') : 'permanent'}`;
   li.append(el('div', 'quiet', period + (x.schedule ? ` · ${x.schedule}` : '') + (x.lower || x.upper ? ` · ${x.lower ?? '?'}–${x.upper ?? '?'}` : '')));
@@ -448,19 +478,27 @@ export function notamPart(n) {
   const count = n.notams.length;
   if (!count) box.append(`Fant ingen NOTAM i utsnittet i våre data${n.stale ? '' : ` (${age})`}, men de kan mangle.`);
   else {
-    const main = n.notams.filter(notamRelevant), rest = n.notams.filter((x) => !notamRelevant(x));
+    // Gjeldende først, så etter start. Utenfor tidsrommet og NOTAM om flyplass, lys o.l. står hver for seg under.
+    const win = notamWindow(ntWhen), now = Date.now();
+    const order = (a, b) => (notamActive(b, now) - notamActive(a, now)) || ((ms(a.starts) || 0) - (ms(b.starts) || 0));
+    const rel = n.notams.filter(notamRelevant).sort(order);
+    const main = rel.filter((x) => notamIn(x, win)), later = rel.filter((x) => !notamIn(x, win)), rest = n.notams.filter((x) => !notamRelevant(x)).sort(order);
     const d = el('details', 'notam-list');
-    d.append(el('summary', null, `${main.length}${n.truncated ? '+' : ''} NOTAM om luftrom, aktivitet og hindre i utsnittet${n.stale ? '' : ` (${age})`}`));
+    d.append(el('summary', null, `${main.length}${n.truncated ? '+' : ''} NOTAM om luftrom, aktivitet og hindre ${whenLabel()}${n.stale ? '' : ` (${age})`}`));
     const ol = el('ol');
     for (const x of main) ol.append(notamItem(x));
-    if (rest.length) {
+    d.append(ol);
+    const sub = (label, list) => {
+      if (!list.length) return;
       const all = el('details', 'notam-rest');
-      all.append(el('summary', null, `Vis alle: ${rest.length} til om flyplass, lys, navigasjon o.l.`));
+      all.append(el('summary', null, label));
       const ol2 = el('ol');
-      for (const x of rest) ol2.append(notamItem(x));
+      for (const x of list) ol2.append(notamItem(x));
       all.append(ol2);
-      d.append(ol, all);
-    } else d.append(ol);
+      d.append(all);
+    };
+    sub(`Utenfor tidsrommet: ${later.length} til`, later);
+    sub(`Vis alle: ${rest.length} til om flyplass, lys, navigasjon o.l.`, rest);
     box.append(d);
   }
   tail();
@@ -516,7 +554,8 @@ function asPaint() {
   asLayer.clearLayers(); asHl = null;
   asSrc = { zones: r.credit || null, ctl: r.control_credit || null, notam: notam?.credit || null };
   const all = notam?.available ? notam.notams || [] : [];
-  asNotams = asShow.notam ? all.filter(notamRelevant) : [];
+  const win = notamWindow(ntWhen);
+  asNotams = asShow.notam ? all.filter((x) => notamRelevant(x) && notamIn(x, win)) : [];
   asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones));
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
   for (const z of asZones) {
@@ -551,6 +590,13 @@ function asPick(e) {
   const all = asLast?.notam?.available ? asLast.notam.notams || [] : [];
   hidePeek();
   L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark, { notams: nHere, all })).openOn(map);
+}
+/** Velger tidsrommet for NOTAM: { kind, date }. Tegner på nytt uten å hente. */
+export function setNotamWhen(w) {
+  const next = { kind: NOTAM_WHEN[w?.kind] ? w.kind : '48h', date: w?.date || null };
+  if (next.kind === ntWhen.kind && next.date === ntWhen.date) return;
+  ntWhen = next;
+  if (asOn) { map?.closePopup(); asPaint(); }
 }
 /** Velger hva som vises: { zones, mil, notam }. Tegner på nytt uten å hente. */
 export function setAirspaceLayers(show) {

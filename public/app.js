@@ -11,7 +11,7 @@ import { loadMeasurements, loadForecast } from './detail.js';
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
 const NEAREST = 3;
-const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace', asLayers: 'wx.airspaceLayers' };
+const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace', asLayers: 'wx.airspaceLayers', notamWhen: 'wx.notamWhen' };
 // Tabellen viser så mange rader først, og «Vis flere» legger til like mange
 const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
@@ -758,7 +758,29 @@ for (const b of document.querySelectorAll('#as-layers button')) {
     setAirspaceLayers(v);
   });
 }
+// Tidsrommet for NOTAM (neste 48 timer som standard). En valgt dato som er passert, gir standarden igjen.
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const notamWhen = () => {
+  const w = { kind: '48h', date: null, ...(store.get(LS.notamWhen, null) || {}) };
+  return w.kind === 'date' && !(w.date >= today()) ? { kind: '48h', date: null } : w;
+};
+async function setWhen(w) {
+  store.set(LS.notamWhen, w);
+  renderAirspaceLayers();
+  const { setNotamWhen } = await import('./map.js');
+  setNotamWhen(w);
+}
+$('#notam-when').addEventListener('change', (e) => {
+  const kind = e.target.value;
+  if (kind === 'date') { const d = $('#notam-date'); d.hidden = false; d.min = today(); if (!d.value) d.value = today(); d.focus(); setWhen({ kind, date: d.value }); return; }
+  setWhen({ kind, date: null });
+});
+$('#notam-date').addEventListener('change', (e) => { if (e.target.value) setWhen({ kind: 'date', date: e.target.value }); });
 function renderAirspaceLayers() {
+  const w = notamWhen();
+  $('#notam-when').value = w.kind;
+  $('#notam-date').hidden = w.kind !== 'date';
+  if (w.kind === 'date') { $('#notam-date').value = w.date; $('#notam-date').min = today(); }
   const v = asLayers();
   for (const b of document.querySelectorAll('#as-layers button')) b.setAttribute('aria-pressed', String(!!v[b.dataset.layer]));
 }
@@ -774,8 +796,9 @@ async function renderAirspace() {
   $('#as-layers').hidden = !on;
   renderAirspaceLayers();
   note.hidden = !on;
-  const { setAirspace, setAirspaceLayers, asNote, notamPart } = await import('./map.js');
+  const { setAirspace, setAirspaceLayers, setNotamWhen, asNote, notamPart } = await import('./map.js');
   setAirspaceLayers(asLayers());
+  setNotamWhen(notamWhen());
   await setAirspace(on, (r, why) => {
     if (why === 'zoom') { note.replaceChildren('Zoom inn for å se luftrommet og NOTAM.'); return; }
     const show = r?.show || asLayers();

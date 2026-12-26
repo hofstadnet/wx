@@ -117,6 +117,11 @@
             <button type="button" class="chip-btn" data-layer="zones" aria-pressed="true">Soner</button>
             <button type="button" class="chip-btn" data-layer="mil" aria-pressed="true">Øvingsområder</button>
             <button type="button" class="chip-btn" data-layer="notam" aria-pressed="true">NOTAM</button>
+            <label class="as-when">NOTAM for <select id="notam-when">
+              <option value="now">nå</option><option value="48h" selected>neste 48 timer</option><option value="today">i dag</option>
+              <option value="tomorrow">i morgen</option><option value="7d">neste 7 dager</option><option value="all">alle tider</option><option value="date">en dato …</option>
+            </select></label>
+            <input id="notam-date" type="date" aria-label="Dato for NOTAM" hidden>
           </div></div></div>
         <p class="lp-foot"><button id="lp-reset" type="button" class="link-btn" hidden>Vis alle stasjoner</button></p>
       </section>
