@@ -16,11 +16,11 @@
     "sources": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["total", "fresh"], "additionalProperties": false,
       "properties": { "total": { "type": "integer", "minimum": 0 }, "fresh": { "type": "integer", "minimum": 0 } } }] },
     "api_24h": { "type": "object", "required": ["requests", "errors", "slow", "avg_ms"], "additionalProperties": false, "properties": {
-      "requests": { "type": "integer", "minimum": 0 }, "errors": { "type": "integer", "minimum": 0 }, "slow": { "type": "integer", "minimum": 0 },
+      "requests": { "type": ["integer", "null"], "minimum": 0 }, "errors": { "type": ["integer", "null"], "minimum": 0 }, "slow": { "type": ["integer", "null"], "minimum": 0 },
       "avg_ms": { "type": ["integer", "null"], "minimum": 0 } } },
     "slo_28d": { "type": "object", "additionalProperties": false, "properties": {
       "availability": { "$ref": "#/$defs/share" }, "latency": { "$ref": "#/$defs/share" }, "freshness": { "$ref": "#/$defs/share" } } },
-    "errors": { "type": "object", "required": ["api"], "properties": { "api": { "enum": ["ok", "burning"] } } },
+    "errors": { "type": "object", "properties": { "api": { "enum": ["ok", "burning"] } } },
     "backup": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["state", "age_h"], "additionalProperties": false, "properties": {
       "state": { "enum": ["ok", "running", "late"] }, "age_h": { "type": "integer", "minimum": 0 } } }] },
     "size": { "oneOf": [{ "type": "null" }, { "type": "object", "additionalProperties": false, "properties": {
