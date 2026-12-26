@@ -9,6 +9,7 @@ import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
+import { airspace } from './airspace.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
@@ -128,6 +129,11 @@ async function handleApi(req, env) {
       } catch {
         return new Response(null, { status: 502 });
       }
+    }
+    // Luftrommet i et område fra den felles luftromstjenesten (src/airspace.js, schema/v1/airspace.json)
+    if (req.method === 'GET' && path === '/api/v1/airspace') {
+      const r = await airspace(env, url.searchParams.get('bbox'));
+      return json(r.body, r.status);
     }
     // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
     if (req.method === 'GET' && path === '/api/v1/sources') return json(await publicSources(env.WX_DB));

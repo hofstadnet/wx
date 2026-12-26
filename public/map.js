@@ -248,6 +248,78 @@ export async function setOverlay(o) {
   }).addTo(map);
 }
 
+// --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---
+// Sonene hentes for utsnittet når kartet flyttes, fra zoom 7. Fargen følger hva slags sone det er, og navnet,
+// klassen og høydene står i en boks ved peking og trykk. Krediteringen og merknaden står i et felt under kartet.
+let asLayer = null, asOn = false, asKey = '', asNoteFn = null, asTimer = null;
+const AS_MIN_ZOOM = 7;
+const asGroup = (z) => (['R', 'P'].includes(z.type) ? 'as-r'
+  : ['D', 'MTA', 'TSA', 'TRA', 'ALERT', 'WARNING'].includes(z.type) ? 'as-d'
+    : ['CTR', 'TMA', 'CTA', 'MCTR', 'ATZ', 'MATZ'].includes(z.type) ? 'as-c'
+      : ['TIZ', 'TIA', 'RMZ', 'TMZ'].includes(z.type) ? 'as-i' : 'as-o');
+function asLimit(l, gnd) {
+  if (!l) return '?';
+  if (l.unit === 'FL') return `FL${l.value}`;
+  if (l.value === 0 && l.ref === 'GND') return 'bakken';
+  return `${Math.round(l.value)} ${l.unit === 'FT' ? 'ft' : 'm'}${gnd || l.ref === 'GND' ? ' over bakken' : ''}`;
+}
+/** Boksen ved en sone: navn, type og klasse, høydene og det som gjør den spesiell (bygd som elementer). */
+export function asTip(z) {
+  const box = el('div', 'as-tip');
+  box.append(el('strong', null, z.name), el('div', null, [z.typeLabel || z.type, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
+  box.append(el('div', null, `${asLimit(z.lower, z.loGnd)} til ${asLimit(z.upper, z.hiGnd)}`));
+  const extra = [z.byNotam ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
+  if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
+  if (z.check) box.append(el('div', 'as-check', z.check.about === 'cls' ? `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.` : 'Den andre kilden har en annen nedre grense. Sjekk AIP.'));
+  return box;
+}
+/** Teksten under kartet: hvor luftrommet kommer fra, når det er hentet, og at AIP og NOTAM gjelder. */
+export function asNote(r) {
+  const p = el('span', 'as-note-text');
+  if (!r || r.missing) { p.textContent = 'Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.'; return p; }
+  const c = r.credit || {};
+  const link = (t, href) => { if (!href) return el('span', null, t); const a = el('a', null, t); a.href = href; a.rel = 'noopener noreferrer'; a.target = '_blank'; return a; };
+  const when = r.at ? new Date(r.at).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' }) : null;
+  p.append('Luftrom: ', link(c.label || 'kilden', c.href));
+  if (c.license) p.append(', ', link(c.license, c.license_url));
+  if (when) p.append(` (hentet ${when}${r.stale ? ', tjenesten svarer ikke nå' : ''})`);
+  p.append('. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
+  return p;
+}
+async function asDraw() {
+  if (!asOn || !map) return;
+  if (map.getZoom() < AS_MIN_ZOOM) { asLayer?.clearLayers(); asKey = ''; asNoteFn?.(null, 'zoom'); return; }
+  const b = map.getBounds(), r2 = (x) => Math.round(x * 4) / 4;
+  const box = [r2(b.getWest()) - 0.25, r2(b.getSouth()) - 0.25, r2(b.getEast()) + 0.25, r2(b.getNorth()) + 0.25];
+  if (box[2] - box[0] > 8) { const c = (box[0] + box[2]) / 2; box[0] = c - 4; box[2] = c + 4; }
+  if (box[3] - box[1] > 8) { const c = (box[1] + box[3]) / 2; box[1] = c - 4; box[3] = c + 4; }
+  const key = box.join(',');
+  if (key === asKey) return;
+  asKey = key;
+  let r;
+  try { r = await get(`/api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
+  if (!asOn || key !== asKey) return;
+  asLayer.clearLayers();
+  for (const z of r.zones || []) {
+    const poly = L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}`, weight: 1.5, fillOpacity: 0.12 });
+    poly.bindTooltip(asTip(z), { sticky: true, className: 'as-tooltip' });
+    poly.addTo(asLayer);
+  }
+  asNoteFn?.(r);
+}
+/** Slår luftrommet på eller av. onNote(r, why) får svaret, eller null med why «zoom» når kartet er for langt ute. */
+export async function setAirspace(on, onNote) {
+  await ready;
+  asOn = !!on; asNoteFn = onNote || null;
+  if (!asLayer) {
+    asLayer = L.layerGroup();
+    map.on('moveend', () => { clearTimeout(asTimer); asTimer = setTimeout(asDraw, 250); });
+  }
+  if (!asOn) { map.removeLayer(asLayer); asLayer.clearLayers(); asKey = ''; return; }
+  asLayer.addTo(map);
+  await asDraw();
+}
+
 /** Viser stasjonene på kartet. onPick(s) kalles når en markør trykkes. */
 export async function showMap(container, stations, { onPick, onPeek, here, focus = [], view = 'wind' }) {
   peekFn = onPeek || null;

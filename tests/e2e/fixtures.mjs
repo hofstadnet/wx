@@ -97,6 +97,19 @@ function thermal(id, model, now = Date.now()) {
     issued: new Date(h0).toISOString(), past: false, fresh: true, hours };
 }
 
+/** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
+export const AIRSPACE = {
+  at: '2026-12-26T06:00:00Z', stale: false, missing: false,
+  credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/', license: 'CC BY-NC 4.0', license_url: 'https://lisens.example.invalid/' },
+  notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',
+  zones: [
+    { id: 'z1', name: 'Prøveby TMA', type: 'TMA', typeLabel: 'Terminalområde', cls: 'D', lower: { value: 4500, unit: 'FT', ref: 'MSL' }, upper: { value: 105, unit: 'FL', ref: 'STD' },
+      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, check: { about: 'cls', other: 'C' }, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
+    { id: 'z2', name: 'Prøvefelt D', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
+  ],
+};
+
 /** Oppdiktede værmodeller (GET /api/v1/models). */
 const MODELS = { models: [['modell-a', 'Modell A', true], ['modell-b', 'Modell B', true], ['modell-c', 'Modell C', true], ['modell-d', 'Modell D', true], ['modell-e', 'Modell E', false]]
   .map(([id, label, thermal], color) => ({ id, label, color, thermal })), credit: 'Kilde A', credit_url: 'https://example.invalid/', thermal_default: 'modell-a' };
@@ -112,7 +125,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [] };
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [] };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
       if (state.offline) return r.abort('internetdisconnected');
@@ -130,6 +143,10 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
       if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
+      if (u.pathname === '/api/v1/airspace') {
+        state.airspaceAsked.push(u.searchParams.get('bbox'));
+        return r.fulfill({ json: state.airspace });
+      }
       if (u.pathname === '/api/v1/overlay') {
         const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
         return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8,

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:airspace",
+  "title": "Luftrommet",
+  "description": "Luftrommet i et område (GET /api/v1/airspace?bbox=vest,sør,øst,nord), fra den felles luftromstjenesten. Bare soner som starter under 6000 m. Hvor luftrommet kommer fra, står i credit, fra tjenestens database. notice og credit skal vises ved kartet. missing: tjenesten svarte ikke, og det finnes ingen kopi; stale: kopien er fra før, se at.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["at", "stale", "missing", "credit", "notice", "zones"],
+  "properties": {
+    "at": { "type": ["string", "null"], "format": "date-time", "description": "Når luftrommet sist ble hentet av tjenesten (eldste land)" },
+    "stale": { "type": "boolean" },
+    "missing": { "type": "boolean" },
+    "credit": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["label", "href", "license", "license_url"],
+      "properties": {
+        "label": { "type": ["string", "null"], "maxLength": 60 },
+        "href": { "type": ["string", "null"], "format": "uri" },
+        "license": { "type": ["string", "null"], "maxLength": 40 },
+        "license_url": { "type": ["string", "null"], "format": "uri" }
+      }
+    },
+    "notice": { "type": ["string", "null"], "description": "At luftrommet kan være ufullstendig, og at AIP og NOTAM gjelder" },
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "type", "typeLabel", "cls", "lower", "upper", "lo", "hi", "loGnd", "hiGnd", "byNotam", "onRequest", "activity", "check", "poly"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string", "maxLength": 80 },
+          "type": { "type": "string", "maxLength": 12, "description": "CTR, TMA, CTA, R, D, P, TIZ, TIA, MTA, TSA, TRA, RMZ, TMZ, ASRA, GLIDING m.fl." },
+          "typeLabel": { "type": "string", "maxLength": 60 },
+          "cls": { "type": ["string", "null"], "pattern": "^[A-G]$" },
+          "lower": { "$ref": "#/$defs/limit" },
+          "upper": { "$ref": "#/$defs/limit" },
+          "lo": { "type": "number", "description": "Nedre grense i meter (over bakken når loGnd)" },
+          "hi": { "type": "number", "description": "Øvre grense i meter (over bakken når hiGnd)" },
+          "loGnd": { "type": "boolean" },
+          "hiGnd": { "type": "boolean" },
+          "byNotam": { "type": "boolean", "description": "Aktiveres ved NOTAM" },
+          "onRequest": { "type": "boolean" },
+          "activity": { "type": ["string", "null"] },
+          "check": {
+            "type": ["object", "null"],
+            "description": "Bare når kontrollen fant at kildene er uenige: om klassen (cls) eller nedre grense (lo)",
+            "additionalProperties": false,
+            "required": ["about", "other"],
+            "properties": { "about": { "enum": ["cls", "lo"] }, "other": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }] } }
+          },
+          "poly": { "type": "array", "minItems": 3, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }, "description": "[[lon, lat], …], ikke lukket" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "limit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit", "ref"],
+      "properties": { "value": { "type": "number" }, "unit": { "enum": ["FT", "M", "FL"] }, "ref": { "enum": ["GND", "MSL", "STD"] } }
+    }
+  }
+}

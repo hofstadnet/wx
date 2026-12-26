@@ -714,3 +714,17 @@ body.split #map { height: 100%; }
 #map-view:has(#map-sheet:not([hidden])) .map-ov { display: none; }
 .source-note .credit a { font-weight: 400; color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }
 .src-name .credit { color: var(--ink); }
+
+/* Luftrommet på kartet (public/map.js): fargen følger hva slags sone det er */
+.as-btn { position: absolute; top: 64px; left: 10px; z-index: 600; box-shadow: var(--shadow-hi); }
+.as-note { position: absolute; left: 10px; right: 64px; top: 116px; z-index: 600; max-width: 460px; margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 12px; }
+.as-zone { stroke: #6b7c8a; fill: #6b7c8a; }
+.as-zone.as-r { stroke: #d1495b; fill: #d1495b; }
+.as-zone.as-d { stroke: #e08e0b; fill: #e08e0b; }
+.as-zone.as-c { stroke: #3c78d8; fill: #3c78d8; }
+.as-zone.as-i { stroke: #2a9d8f; fill: #2a9d8f; }
+.as-zone.as-notam { stroke-dasharray: 6 4; }
+.as-tooltip { max-width: 260px; white-space: normal; }
+.as-tip { display: grid; gap: 2px; font-size: 13px; }
+.as-check { color: #b35c00; }
+#map-view:has(#map-sheet:not([hidden])) .as-note { display: none; }
