@@ -509,8 +509,8 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
     await page.getByRole('button', { name: 'Zoom inn' }).click();
     await page.waitForTimeout(400);
   }
-  await expect(page.locator('path.as-zone')).toHaveCount(3);
-  await expect(page.locator('path.as-zone.as-notam')).toHaveCount(1);
+  await expect(page.locator('path.as-zone')).toHaveCount(5);
+  await expect(page.locator('path.as-zone.as-notam')).toHaveCount(2);
   await expect(page.locator('path.as-zone.as-unconfirmed')).toHaveCount(1);
   await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
   await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
@@ -534,15 +534,15 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   };
   // Stasjonene ligger over sonene i testdataene: skjul dem, så klikket treffer kartet
   await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
-  const pt = await spot('path.as-zone.as-notam');
+  const pt = await spot('path.as-zone.as-notam:not(.as-active)');
   await page.mouse.click(...pt);
   await page.waitForTimeout(300);
   const pop = page.locator('.as-list');
   await expect(pop).toContainText('2 soner her, lavest gulv øverst');
   await expect(pop.locator('li').nth(0)).toContainText('Prøvefelt D');
-  await expect(pop.locator('li').nth(0)).toContainText('bakken til 3000 ft (910 m)');
+  await expect(pop.locator('li').nth(0)).toContainText('bakken – 3000 ft (910 m)');
   await expect(pop.locator('li').nth(1)).toContainText('Prøveby TMA');
-  await expect(pop.locator('li').nth(1)).toContainText('4500 ft (1370 m) til FL105 (ca. 3200 m)');
+  await expect(pop.locator('li').nth(1)).toContainText('4500 ft (1370 m) – FL105 (ca. 3200 m)');
   await expect(pop.locator('li').nth(1)).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
   await expect(page.locator('path.as-hl')).toHaveCount(1);
   await pop.locator('li').nth(1).click();
@@ -550,13 +550,69 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await page.keyboard.press('Escape');
   await page.mouse.click(...(await spot('path.as-zone.as-unconfirmed')));
   await expect(page.locator('.as-list li', { hasText: 'Prøvefelt U' })).toContainText('Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.');
-  await expect(page.locator('.as-list li', { hasText: 'Prøvefelt U' })).toContainText('havet til 2000 ft (610 m)');
+  await expect(page.locator('.as-list li', { hasText: 'Prøvefelt U' })).toContainText('havet – 2000 ft (610 m)');
   // Valget huskes
   await page.reload();
   await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#as-btn').click();
   await expect(page.locator('path.as-zone')).toHaveCount(0);
   await expect(page.locator('#as-note')).toBeHidden();
+});
+
+test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet med merkelapp, og aktiverte soner', async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  const layers = page.locator('#as-layers');
+  await expect(layers).toBeVisible();
+  // NOTAM med sirkel tegnes med merkelapp. Den om drivstoff (Q-kode F) står bare i lista, under «Vis alle».
+  await expect(page.locator('path.as-ntm')).toHaveCount(2);
+  await expect(page.locator('.as-ntm-tag')).toHaveCount(2);
+  await expect(page.locator('.as-ntm-tag').first()).toHaveText('NOTAM');
+  await expect(page.locator('.notam-list > summary')).toContainText('2 NOTAM om luftrom, aktivitet og hindre i utsnittet');
+  await expect(page.locator('.notam-rest > summary')).toHaveText('Vis alle: 1 til om flyplass, lys, navigasjon o.l.');
+  // Sonen som NOTAM-en nevner ved betegnelsen, er aktivert
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
+  await expect(page.locator('path.as-zone.as-m')).toHaveCount(1);
+  // Bare NOTAM: sonene og øvingsområdene skjules, og det står tydelig
+  await layers.getByRole('button', { name: 'Soner' }).click();
+  await layers.getByRole('button', { name: 'Øvingsområder' }).click();
+  await expect(layers.getByRole('button', { name: 'Soner' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('path.as-zone')).toHaveCount(0);
+  await expect(page.locator('path.as-ntm')).toHaveCount(2);
+  await expect(page.locator('#as-note .as-off')).toHaveText('Du har skjult sonene og øvingsområdene. Det kan være luftrom her som ikke vises.');
+  // Trykk i en NOTAM-sirkel viser NOTAM-en med merkelapp
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
+  const b = await page.locator('path.as-ntm').nth(1).boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
+  await expect(page.locator('.as-list')).toContainText('1 NOTAM her');
+  await expect(page.locator('.as-list .as-tag-notam')).toHaveText('NOTAM');
+  await expect(page.locator('.as-list')).toContainText('XX-D901 PRØVEFELT A ACT');
+  await expect(page.locator('.as-list a.as-src')).toHaveText('notam.example.invalid');
+  // Valget huskes, og sonene kommer tilbake med NOTAM-merket på den aktiverte
+  await page.reload();
+  await expect(page.locator('#as-layers button[data-layer="zones"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#as-layers button[data-layer="zones"]').click();
+  await page.locator('#as-layers button[data-layer="notam"]').click();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('path.as-ntm')).toHaveCount(0);
+  await expect(page.locator('#as-note .notam-part')).toHaveCount(0);
+  await expect(page.locator('#as-note .as-off')).toContainText('øvingsområdene og NOTAM');
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
+  const a = await page.locator('path.as-zone.as-active').boundingBox();
+  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
+  const li = page.locator('.as-list li', { hasText: 'XX-D901 PRØVEFELT A' });
+  await expect(li.locator('.as-tag').first()).toHaveText('D');
+  await expect(li.locator('.as-tag-notam')).toHaveText('NOTAM');
+  await expect(li).toContainText('Aktivert ved NOTAM A0002/26');
+  await expect(li.locator('a.as-src')).toHaveText('kilde.example.invalid');
 });
 
 test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
@@ -584,9 +640,13 @@ test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noe
   await expect(page.locator('.notam-part')).toContainText('Sjekk alltid offisielle NOTAM før flyging.');
   await expect(page.locator('.notam-part')).not.toContainText('ingen NOTAM');
   api.set({ notams: { ...api.state.notams, available: true, stale: true, updated_at: '2026-12-26T10:00:00Z', notams: [] } });
-  await page.getByRole('button', { name: 'Zoom ut' }).click();
-  await page.waitForTimeout(400);
-  await page.getByRole('button', { name: 'Zoom inn' }).click();
+  // Et nytt utsnitt hentes på nytt. Ut og inn igjen kan ende i samme utsnitt, som ikke hentes på nytt.
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 3; i++) {
+    const asked = page.waitForRequest((r) => r.url().includes('/api/v1/notams'), { timeout: 2000 }).then(() => true, () => false);
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    if (await asked) break;
+  }
   await expect(page.locator('.notam-part')).toContainText(/NOTAM kan være utdatert \(oppdatert kl\. \d\d:\d\d\)\./);
   await expect(page.locator('.notam-part')).toContainText('Fant ingen NOTAM i utsnittet i våre data, men de kan mangle.');
 });

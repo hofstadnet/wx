@@ -9,6 +9,10 @@ const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString().replace('.000
 const str = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 const code = (v) => (typeof v === 'string' && /^[A-Z0-9]{3,4}$/.test(v) ? v : null);
 
+// Sirkelen fra Q-linjen (sentrum og radius i NM), bare når den er gyldig og ikke dekker hele regionen
+const circleOf = (c) => (c && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Number.isFinite(c.nm) && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180 && c.nm >= 0 && c.nm <= 100
+  ? { lat: c.lat, lon: c.lon, nm: c.nm } : null);
+
 /** Én NOTAM fra tjenesten til kontrakten: bare feltene i schema/v1/notams.json. */
 export function toNotam(x) {
   const num = [str(x.series, 4), str(x.number, 12)].filter(Boolean).join('');
@@ -16,6 +20,7 @@ export function toNotam(x) {
     id: String(x.id).slice(0, 60), number: num || null, loc: code(x.loc), fir: code(x.fir),
     starts: iso(x.starts), ends: iso(x.ends), estimated: x.estimated === true, schedule: str(x.schedule, 200),
     lower: str(x.lower, 12), upper: str(x.upper, 12), text: str(x.text, 4000) || '',
+    qcode: typeof x.qcode === 'string' && /^Q[A-Z]{4}$/.test(x.qcode) ? x.qcode : null, circle: circleOf(x.circle),
   };
 }
 
