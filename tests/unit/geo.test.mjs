@@ -53,3 +53,40 @@ test('en stasjon som flyttes, slås opp på nytt, og uten oppsett gjøres ingent
   resetKvConf();
   assert.deepEqual(await geoJob({ WX_DB: db }, fetcher([])), { skipped: 'mangler oppsett' });
 });
+
+test('nærmeste sted fra tabellen places, innen største avstand, og på nytt når stasjonen flyttes', async () => {
+  const { localityJob } = await import('../../src/places.js');
+  const db = await setup();
+  assert.deepEqual(await localityJob({ WX_DB: db }), { skipped: 'ingen steder' });
+  for (const [id, name, lat, lon] of [[1, 'Nærby', 68.82, 16.52], [2, 'Fjernby', 68.95, 16.5], [3, 'Annenby', 67.86, 20.32]]) {
+    await db.prepare('INSERT INTO places (id, cc, name, lat, lon, pop) VALUES (?, ?, ?, ?, ?, ?)').bind(id, 'AA', name, lat, lon, 0).run();
+  }
+  await db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?)').bind('places', JSON.stringify({ max_km: 5 })).run();
+  assert.deepEqual(await localityJob({ WX_DB: db }), { done: 2, found: 2 });
+  const s = Object.fromEntries((await stations(db)).map((x) => [x.id, x]));
+  assert.equal(s['st-a'].locality, 'Nærby');
+  assert.equal(s['st-b'].locality, 'Annenby');
+  assert.deepEqual(await localityJob({ WX_DB: db }), { done: 0, found: 0 });
+  // Geo-oppslaget overskriver ikke stedet når oppslaget ikke gir noe
+  await geoJob({ WX_DB: db }, fetcher([]));
+  assert.equal((await stations(db)).find((x) => x.id === 'st-a').locality, 'Nærby');
+  // Flyttet langt fra alle steder: tomt
+  await putStation(db, 'st-a', { lat: 69.5, lon: 18 });
+  assert.deepEqual(await localityJob({ WX_DB: db }), { done: 1, found: 0 });
+  assert.equal((await stations(db)).find((x) => x.id === 'st-a').locality, null);
+});
+
+test('krediteringen av datasett kommer fra databasen og tåler feil oppsett', async () => {
+  const { publicSources, resetSources } = await import('../../src/sources.js');
+  resetSources();
+  const { ensureSchema } = await import('../../src/schema.js');
+  const db = await memoryD1();
+  await ensureSchema(db);
+  assert.deepEqual((await publicSources(db)).datasets, []);
+  await db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?)').bind('datasets', JSON.stringify([
+    { credit: 'Stedsnavn fra Testkilde, CC BY 4.0', credit_url: 'https://steder.example.invalid/', description: 'Nærmeste sted' },
+    { credit: '' }, { credit: 'Uten lenke', credit_url: 'http://usikker.example.invalid/' }])).run();
+  assert.deepEqual((await publicSources(db)).datasets, [
+    { credit: 'Stedsnavn fra Testkilde, CC BY 4.0', credit_url: 'https://steder.example.invalid/', description: 'Nærmeste sted' },
+    { credit: 'Uten lenke', credit_url: null, description: null }]);
+});

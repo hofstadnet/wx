@@ -206,7 +206,8 @@ export async function putStation(db, id, body) {
   const v = STATION_COLS.map((c) => m[c] ?? null);
   await db.prepare(`INSERT INTO stations (id, ${STATION_COLS.join(', ')}) VALUES (?, ${STATION_COLS.map(() => '?').join(', ')})
                     ON CONFLICT (id) DO UPDATE SET ${STATION_COLS.map((c) => `${c} = excluded.${c}`).join(', ')},
-                      geo_at = CASE WHEN stations.lat IS excluded.lat AND stations.lon IS excluded.lon THEN stations.geo_at END`)
+                      geo_at = CASE WHEN stations.lat IS excluded.lat AND stations.lon IS excluded.lon THEN stations.geo_at END,
+                      locality_at = CASE WHEN stations.lat IS excluded.lat AND stations.lon IS excluded.lon THEN stations.locality_at END`)
     .bind(id, ...v).run();
 }
 

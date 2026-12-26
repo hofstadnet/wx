@@ -71,7 +71,7 @@ export async function geoJob(env, fetchFn = fetch, limit = GEO_BATCH) {
       if (hit) break;
     }
     const v = hit || {};
-    await db.prepare(`UPDATE stations SET country = ?, region = ?, county = ?, municipality = ?, locality = ?, geo_at = ?
+    await db.prepare(`UPDATE stations SET country = ?, region = ?, county = ?, municipality = ?, locality = COALESCE(?, locality), geo_at = ?
                         WHERE id = ? AND geo_at IS NULL`)
       .bind(v.country ?? null, v.region ?? null, v.county ?? null, v.municipality ?? null, v.locality ?? null, at, s.id).run();
     done++;
