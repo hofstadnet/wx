@@ -3,7 +3,7 @@
 // zoom, egen kreditering under kartet og markører som elementer (scripts/vendor.mjs).
 
 import { el, svgEl, num, get, credit } from './lib.js';
-import { windLevel, freshness, siteRank, doubtful, sourceKind, SOURCE_TAG, compareSensors, siteLabel, isLocal, mapTag } from './wind.js';
+import { windLevel, freshness, siteRank, doubtful, compareSensors, isLocal, mapTag } from './wind.js';
 
 let L = null;
 let map = null;
@@ -32,7 +32,6 @@ function dialEl(s, cls, inner) {
   const club = isClub(s);
   const wrap = el('div', `mk ${club ? 'mk-club' : 'mk-off'}${cls ? ' ' + cls : ''}`);
   const svg = svgEl('svg', { viewBox: '0 0 40 40', 'aria-hidden': 'true' });
-  wrap.title = `${s.name} · ${siteLabel(s)} · ${SOURCE_TAG[sourceKind(s)] || ''}${s.alert ? ` · ⚠ ${s.alert}` : ''}`;
   if (inner.dir != null) {
     // Hakket ligger under skiva og peker ut fra den, dit vinden blåser (som pila før: fra vest peker mot øst)
     const g = svgEl('g', { transform: `rotate(${Math.round(inner.dir)} 20 20)` });
@@ -253,6 +252,8 @@ function schedulePeek(x, wait = 250) {
 function showPeek(x) {
   if (!peekFn || !peekBox || !map) return;
   peekAt = x;
+  // Bare én boks om gangen: oversikten lukker luftromslista og andre bobler på kartet
+  map.closePopup();
   const fill = () => {
     if (peekAt !== x) return;
     peekBox.replaceChildren(...peekFn(x.s, fill));
@@ -546,6 +547,7 @@ function asPick(e) {
   if (!here.length && !nHere.length) { asMark(null); return; }
   asMark(here[0] || null);
   const all = asLast?.notam?.available ? asLast.notam.notams || [] : [];
+  hidePeek();
   L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark, { notams: nHere, all })).openOn(map);
 }
 /** Velger hva som vises: { zones, mil, notam }. Tegner på nytt uten å hente. */
@@ -664,8 +666,10 @@ function markerFor(x) {
   const icon = L.divIcon({ html: markerEl(s), className: 'mk-wrap', iconSize: [40, 40], iconAnchor: [20, 20] });
   // Varselet («står fast», ising) står i navnet, så det også leses opp og vises ved peking
   const alerts = [s, ...(s.also || [])].map((a) => a.alert).filter(Boolean);
-  const m = L.marker(x.ll, { icon, title: [s.name, ...alerts.map((a) => `⚠ ${a}`)].join(' · '), keyboard: true, riseOnHover: true });
-  m.on('click', (e) => { L.DomEvent.stopPropagation(e); hidePeek(); x.onPick(s); });
+  // Navnet står som aria-label, ikke title: nettleserens egen hjelpetekst la seg oppå oversikten ved peking
+  const label = [s.name, ...alerts.map((a) => `⚠ ${a}`)].join(' · ');
+  const m = L.marker(x.ll, { icon, keyboard: true, riseOnHover: true });
+  m.on('click', (e) => { L.DomEvent.stopPropagation(e); hidePeek(); map.closePopup(); x.onPick(s); });
   m.on('keypress', (e) => { if (e.originalEvent.key === 'Enter') { hidePeek(); x.onPick(s); } });
   // Bare med mus eller penn som kan peke (ikke trykk på mobil, der trykket åpner arket), og ved tastaturfokus
   m.on('mouseover', () => { if (canHover()) schedulePeek(x); });
@@ -673,6 +677,7 @@ function markerFor(x) {
   m.on('add', () => {
     const node = m.getElement();
     if (!node) return;
+    node.setAttribute('aria-label', label);
     node.setAttribute('aria-describedby', 'map-peek');
     node.addEventListener('focus', () => schedulePeek(x, 0));
     node.addEventListener('blur', () => hidePeek(x));

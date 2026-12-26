@@ -604,31 +604,96 @@ let pickedPlace = null;
 /** Kortene for et sted på kartet: ett per måler, hvert med de andre målerne. */
 const membersOf = (s) => (s ? [s, ...(s.also || [])].map(({ also, placeName: _p, ...o }) => withMates(o)) : []);
 /** Filteret i ord, for kartet: «uten Andre, over 500 moh». */
-function filterText({ hidden = true } = {}) {
-  const parts = [filter.country ? COUNTRIES[filter.country] : null, ...filter.regions, ...filter.counties.map((k) => k || 'Uten fylke'), ...(hidden ? filter.hideSrc.map((k) => `uten ${SRC_GROUPS[k] || k}`) : []),...filter.sites.map((k) => SITES[k]?.label || 'Ikke satt'), ...filter.sources.map((k) => SOURCES[k] || k),
-    ...filter.areas.map((a) => a || 'Uten område'), filter.minElev ? `over ${filter.minElev} moh` : null, filter.roads ? 'med veistasjoner' : null].filter(Boolean);
+function filterText({ hidden = true, country = true, roads = true } = {}) {
+  const parts = [country && filter.country ? COUNTRIES[filter.country] : null, ...filter.regions, ...filter.counties.map((k) => k || 'Uten fylke'), ...(hidden ? filter.hideSrc.map((k) => `uten ${SRC_GROUPS[k] || k}`) : []),...filter.sites.map((k) => SITES[k]?.label || 'Ikke satt'), ...filter.sources.map((k) => SOURCES[k] || k),
+    ...filter.areas.map((a) => a || 'Uten område'), filter.minElev ? `over ${filter.minElev} moh` : null, roads && filter.roads ? 'med veistasjoner' : null].filter(Boolean);
   return parts.join(', ');
 }
 
-/** På kartet står det tydelig når et filter er på, med ett trykk for å vise alle. */
+/**
+ * Kartet har én knapp, «Lag og filtre», som åpner valgene gruppert (land, stasjoner, luftrom). På kartet står bare
+ * det som er slått på, som små merker som skrus av med ett trykk. Linja med hvor mange som vises, kommer kort når
+ * filteret endres, og blir stående bare når filteret skjuler alle stasjonene, så kartet ikke ser tomt ut ved en feil.
+ */
+const mapNote = { sig: null, until: 0, t: 0 };
+const allStations = () => ({ ...DEFAULT_FILTER, roads: filter.roads, groupPlaces: filter.groupPlaces });
+
+function onPill(label, title, off) {
+  const b = el('button', 'chip-btn lp-pill');
+  b.type = 'button';
+  b.setAttribute('aria-label', `${title}: slå av`);
+  b.append(el('span', null, label), el('span', 'lp-x', '×'));
+  b.addEventListener('click', off);
+  return b;
+}
+
 function renderMapFilter() {
   const box = $('#map-filter');
-  // Rullingen sideveis beholdes når valgene tegnes på nytt
+  // Rullingen beholdes når valgene tegnes på nytt
   const row = $('#map-src'), left = row.scrollLeft;
   const cs = countryChips();
-  row.replaceChildren(...cs, ...(cs.length ? [el('span', 'chip-sep')] : []), ...srcChips());
+  $('#map-country').replaceChildren(...cs);
+  $('#lp-country').hidden = !cs.length;
+  row.replaceChildren(...srcChips());
   row.scrollLeft = left;
+
   const n = filterCount() - (filter.roads ? 1 : 0);
-  box.hidden = !n;
-  if (!n) return;
+  const air = !!store.get(LS.airspace, false);
+  const hidden = filter.hideSrc.map((k) => SRC_GROUPS[k] || k);
+  const rest = filterText({ hidden: false, country: false, roads: false });
+  $('#lp-on').replaceChildren(...[
+    filter.country ? onPill(COUNTRIES[filter.country], 'Land', () => setFilter({ country: '', regions: [], counties: [] })) : null,
+    hidden.length ? onPill(`Skjult: ${hidden.length === 1 ? hidden[0] : `${hidden.length} kilder`}`, `Skjult ${hidden.join(', ')}`, () => setFilter({ hideSrc: [] })) : null,
+    rest ? onPill(`Bare: ${rest}`, `Bare ${rest}`, () => setFilter({ ...allStations(), country: filter.country, hideSrc: filter.hideSrc })) : null,
+    air ? onPill('Luftrom', 'Luftrom', () => { store.set(LS.airspace, false); renderMap().catch(() => {}); }) : null,
+  ].filter(Boolean));
+  const on = n + (air ? 1 : 0);
+  $('#lp-count').hidden = !on;
+  $('#lp-count').textContent = String(on);
+  $('#lp-btn').setAttribute('aria-label', on ? `Lag og filtre, ${on} slått på` : 'Lag og filtre');
+  $('#lp-reset').hidden = !n;
+
+  // Linja kommer i fem sekunder når filteret endres, og blir stående når ingen stasjoner vises
+  const sig = JSON.stringify(filter);
+  if (mapNote.sig !== null && sig !== mapNote.sig) {
+    mapNote.until = Date.now() + 5000;
+    clearTimeout(mapNote.t);
+    mapNote.t = setTimeout(renderMapFilter, 5100);
+  }
+  mapNote.sig = sig;
+  const shown = passesCount();
+  const show = n && (!shown || Date.now() < mapNote.until);
+  box.hidden = !show;
+  if (!show) return;
   const b = el('button', 'link-btn', 'Vis alle');
   b.type = 'button';
-  b.addEventListener('click', () => setFilter({ ...DEFAULT_FILTER, roads: filter.roads, groupPlaces: filter.groupPlaces }));
-  const hidden = filter.hideSrc.map((k) => SRC_GROUPS[k] || k);
+  b.addEventListener('click', () => setFilter(allStations()));
   const only = filterText({ hidden: false });
   const text = [hidden.length ? `Skjult: ${hidden.join(', ')}` : null, only ? `Bare: ${only}` : null].filter(Boolean).join(' · ');
-  box.replaceChildren(el('span', null, `${passesCount()} vises. ${text}`), ' · ', b);
+  // Favorittene vises alltid, også når kilden deres er skjult: det står, så det ikke ser ut som filteret ikke virker
+  const favs = stations.filter((s) => !passes(s, filter) && ctx.isFav(s.id)).length;
+  const head = !shown ? 'Ingen stasjoner vises' : favs === shown ? `Bare favorittene vises (${shown})` : favs ? `${shown} vises, ${favs} av dem favoritter` : `${shown} vises`;
+  const parts = [el('span', null, `${head}. ${text}`), ' · ', b];
+  if (shown) {
+    const x = el('button', 'icon-btn mf-close', '×');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Lukk');
+    x.addEventListener('click', () => { mapNote.until = 0; box.hidden = true; });
+    parts.push(x);
+  }
+  box.replaceChildren(...parts);
 }
+
+/** Panelet «Lag og filtre»: åpnes og lukkes med knappen, Esc eller krysset. Tegnforklaringen lukkes når det åpnes. */
+function toggleLayers(open = $('#lp-box').hidden) {
+  $('#lp-box').hidden = !open;
+  $('#lp-btn').setAttribute('aria-expanded', String(open));
+  if (open) { if (!$('#lg-box').hidden) toggleLegend(false); $('#lp-close').focus(); } else $('#lp-btn').focus();
+}
+$('#lp-btn').addEventListener('click', () => toggleLayers());
+$('#lp-close').addEventListener('click', () => toggleLayers(false));
+$('#lp-reset').addEventListener('click', () => setFilter(allStations()));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#lp-box').hidden) toggleLayers(false); });
 
 const passesCount = () => stations.filter((s) => passes(s, filter) || ctx.isFav(s.id)).length;
 
@@ -726,6 +791,7 @@ async function renderLegend() {
   $('#lg-body').replaceChildren(...legend(mapMode() === 'temp' ? 'temp' : 'wind'));
 }
 function toggleLegend(open = $('#lg-box').hidden) {
+  if (open && !$('#lp-box').hidden) toggleLayers(false);
   $('#lg-box').hidden = !open;
   $('#lg-btn').setAttribute('aria-expanded', String(open));
   if (open) renderLegend().then(() => $('#lg-close').focus()); else $('#lg-btn').focus();

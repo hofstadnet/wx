@@ -61,12 +61,15 @@ test('utlogget: forsiden vises og ingen lagrede målinger blir liggende', async 
 
 test('kildene og landet kan velges på kartet, og valget gjelder også lista', async ({ page, api }) => {
   await page.goto('/#/kart');
-  const chips = page.locator('#map-src .chip-btn');
+  await page.locator('#lp-btn').click();
+  const chips = page.locator('#map-country .chip-btn');
   await expect(chips.filter({ hasText: 'Sverige' })).toBeVisible();
   // Fem oppdiktede stasjoner, alle med posisjon. Landet velges ett om gangen, og valget gjelder også lista.
   await expect(page.locator('.mk')).toHaveCount(5);
   await chips.filter({ hasText: 'Norge' }).click();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#map-filter')).toContainText('Bare: Norge');
+  await expect(page.locator('#lp-on')).toContainText('Norge');
   await expect(page.locator('.mk')).toHaveCount(4);
   await page.evaluate(() => { location.hash = '#/'; });
   await expect(page.locator('#groups')).not.toContainText('Gränsfjäll');
@@ -462,6 +465,7 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   await expect(page.locator('.map-credit')).toContainText('© Testkart · © Reservekart');
   await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
   // Gruppene i filteret er de fra API-et, og veibryteren finnes bare med veistasjoner
+  await page.locator('#lp-btn').click();
   const chips = page.locator('#map-src .chip-btn');
   await expect(chips.filter({ hasText: 'Gruppe A' })).toBeVisible();
   await expect(chips.filter({ hasText: 'Gruppe B' })).toBeVisible();
@@ -508,7 +512,9 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await expect(page.locator('.mk').first()).toBeVisible();
   await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'false');
   expect(api.state.airspaceAsked).toHaveLength(0);
+  await page.locator('#lp-btn').click();
   await page.locator('#as-btn').click();
+  await page.locator('#lp-close').click();
   await expect(page.locator('#as-note')).toBeVisible();
   for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
     await page.getByRole('button', { name: 'Zoom inn' }).click();
@@ -564,7 +570,9 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   // Valget huskes
   await page.reload();
   await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#as-btn').click();
+  // Slått på står som et lite merke på kartet, og ett trykk slår det av
+  await page.locator('#lp-on').getByRole('button', { name: 'Luftrom: slå av' }).click();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('path.as-zone')).toHaveCount(0);
   await expect(page.locator('#as-note')).toBeHidden();
 });
@@ -578,6 +586,9 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
     await page.waitForTimeout(400);
   }
   const layers = page.locator('#as-layers');
+  await expect(layers).toBeHidden();
+  // Valgene for luftrommet ligger i panelet «Lag og filtre»
+  await page.locator('#lp-btn').click();
   await expect(layers).toBeVisible();
   // NOTAM med sirkel tegnes med merkelapp. Den om drivstoff (Q-kode F) står bare i lista, under «Vis alle».
   await expect(page.locator('path.as-ntm')).toHaveCount(2);
@@ -592,6 +603,7 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await layers.getByRole('button', { name: 'Soner' }).click();
   await layers.getByRole('button', { name: 'Øvingsområder' }).click();
   await expect(layers.getByRole('button', { name: 'Soner' })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
   await expect(page.locator('path.as-zone')).toHaveCount(0);
   await expect(page.locator('path.as-ntm')).toHaveCount(2);
   await expect(page.locator('#as-note .as-off')).toHaveText('Du har skjult sonene og øvingsområdene. Det kan være luftrom her som ikke vises.');
@@ -606,8 +618,10 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   // Valget huskes, og sonene kommer tilbake med NOTAM-merket på den aktiverte
   await page.reload();
   await expect(page.locator('#as-layers button[data-layer="zones"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#lp-btn').click();
   await page.locator('#as-layers button[data-layer="zones"]').click();
   await page.locator('#as-layers button[data-layer="notam"]').click();
+  await page.keyboard.press('Escape');
   for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
     await page.getByRole('button', { name: 'Zoom inn' }).click();
     await page.waitForTimeout(400);
@@ -937,4 +951,36 @@ test('kartet på mobil: bare «Kilder» nede til høyre, og panelet har kartet o
   // Trykk utenfor lukker panelet
   await page.locator('#map').click({ position: { x: 100, y: 300 } });
   await expect(panel).toBeHidden();
+});
+
+test('lag og filtre: valgene ligger i ett panel, linja med antall forsvinner av seg selv, men blir stående når kartet er tomt', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk')).toHaveCount(5);
+  // Bare knappen står på kartet; valgene er i panelet
+  await expect(page.locator('#map-src')).toBeHidden();
+  await expect(page.locator('#lp-count')).toBeHidden();
+  await page.locator('#lp-btn').click();
+  await expect(page.locator('#lp-box')).toBeVisible();
+  const src = page.locator('#map-src .chip-btn');
+  const n = await src.count();
+  expect(n).toBeGreaterThan(1);
+  await src.nth(0).click();
+  await expect(page.locator('#lp-count')).toHaveText('1');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#lp-box')).toBeHidden();
+  await expect(page.locator('#lp-on')).toContainText('Skjult');
+  // Linja kommer når filteret endres, og forsvinner etter noen sekunder
+  await expect(page.locator('#map-filter')).toBeVisible();
+  await expect(page.locator('#map-filter')).toBeHidden({ timeout: 8000 });
+  // Skjules alle kildene, blir linja stående, så kartet ikke ser ut som en feil
+  await page.locator('#lp-btn').click();
+  for (let i = 1; i < n; i++) if ((await src.nth(i).getAttribute('aria-pressed')) === 'true') await src.nth(i).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mk')).toHaveCount(0);
+  await page.waitForTimeout(5600);
+  await expect(page.locator('#map-filter')).toContainText('Ingen stasjoner vises');
+  // Ett trykk på merket viser alt igjen
+  await page.locator('#lp-on .lp-pill').first().click();
+  await expect(page.locator('.mk')).toHaveCount(5);
+  await expect(page.locator('#lp-count')).toBeHidden();
 });

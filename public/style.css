@@ -595,11 +595,6 @@ body.split #map { height: 100%; }
 .chart.by-pointer:focus-visible { outline: none; }
 
 /* Kildene øverst på kartet: trykk for å skjule eller vise. Rulles sideveis på mobil. */
-.map-src { position: absolute; top: 10px; left: 10px; right: 64px; z-index: 600; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
-.map-src::-webkit-scrollbar { display: none; }
-.map-src .chip-btn { flex: none; box-shadow: var(--shadow-hi); }
-.map-src .chip-btn[aria-pressed="false"] { background: var(--surface); color: var(--soft); }
-.map-filter { top: 58px; }
 .st-head .grow { flex: 1; }
 
 /* Varselet fra værmodellene (public/detail.js): stiplet og i egne farger, så det ikke forveksles med målinger */
@@ -762,10 +757,7 @@ body.split #map { height: 100%; }
 .snd-verify:empty { display: none; }
 
 /* Luftrommet på kartet (public/map.js): fargen følger hva slags sone det er */
-.as-btn { position: absolute; top: 64px; left: 10px; z-index: 600; box-shadow: var(--shadow-hi); }
-.as-layers { position: absolute; top: 108px; left: 10px; z-index: 600; display: flex; gap: 6px; flex-wrap: wrap; }
-.as-layers .chip-btn { box-shadow: var(--shadow-hi); padding-block: 4px; font-size: 13px; }
-.as-note { position: absolute; left: 10px; right: 64px; top: 152px; z-index: 600; max-width: 460px; margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 12px; }
+.as-note { position: absolute; left: 10px; right: 64px; top: 64px; z-index: 600; max-width: 460px; margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 12px; }
 .as-zone { stroke: #6b7c8a; fill: #6b7c8a; }
 .as-zone.as-r { stroke: #d1495b; fill: #d1495b; }
 .as-zone.as-d { stroke: #e08e0b; fill: #e08e0b; }
@@ -919,4 +911,31 @@ a.cam-row:hover { background: var(--surface-3); }
 .quick.country { mask-image: none; padding-top: 8px; }
 .chip-sep { flex: none; width: 1px; align-self: stretch; margin: 4px 2px; background: var(--rule); }
 .chip-id { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.src-h2 { font-size: 17px; margin: 24px 4px 0; }
+
+/* Kartet: én knapp «Lag og filtre», og bare det som er slått på som små merker ved siden av */
+.map-tools { position: absolute; top: 10px; left: 10px; right: 64px; z-index: 600; display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.map-tools::-webkit-scrollbar { display: none; }
+.map-tools .chip-btn { flex: none; box-shadow: var(--shadow-hi); }
+.lp-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.lp-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
+.lp-btn .count { background: var(--lime); color: #12354A; }
+.lp-on { display: flex; gap: 6px; }
+.lp-pill { min-height: 36px; padding: 0 6px 0 12px; font-size: 13px; background: var(--surface); }
+.lp-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: var(--surface-3); color: var(--soft); font-size: 15px; line-height: 1; }
+.lp-box { position: absolute; left: 10px; top: 62px; z-index: 700; width: min(360px, calc(100% - 76px)); max-height: calc(100% - 140px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--text); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow-hi); padding: 6px 12px 12px; }
+.lp-group + .lp-group { margin-top: 6px; }
+.lp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.lp-chips .chip-btn[aria-pressed="false"] { color: var(--soft); }
+.lp-foot { margin: 10px 0 0; }
+.lp-foot:has(> [hidden]) { display: none; }
+.map-filter { top: 62px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; }
+.map-filter .mf-close { min-width: 36px; min-height: 36px; font-size: 18px; }
+.map-filter:not([hidden]) ~ .as-note { top: 112px; }
+#map-view:has(#lp-box:not([hidden])) .map-filter, #map-view:has(#lp-box:not([hidden])) .as-note { display: none; }
+#map-view:has(#map-sheet:not([hidden])) .lp-box { display: none; }
+/* På mobil kommer panelet opp nedenfra */
+@media (max-width: 560px) {
+  .lp-box { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72%; border-radius: var(--r) var(--r) 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  #map-view:has(#lp-box:not([hidden])) :is(.map-mode, .map-legend, .map-ov, .map-credit) { display: none; }
+}
