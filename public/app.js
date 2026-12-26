@@ -258,17 +258,57 @@ function srcChips() {
   return out;
 }
 
-/** Krediteringen av kildene under lista, fra API-et: «Målinger fra A · B. Krediteringen står også ved tallene.» */
+/** Kildene som har stasjoner nå, med antall, flest først. En ny kilde kommer med av seg selv når den første stasjonen finnes. */
+function activeSources() {
+  const count = new Map();
+  for (const s of stations) for (const o of [s, ...(s.also || [])]) { const k = sourceOf(o); count.set(k, (count.get(k) || 0) + 1); }
+  return sourceCredits().filter((x) => count.get(x.id)).sort((a, b) => count.get(b.id) - count.get(a.id))
+    // Kort navn: det som står foran første parentes eller komma i krediteringen, som i radene
+    .map((x) => ({ ...x, n: count.get(x.id), name: x.credit.split(/\s*[(,]/)[0].trim() || x.credit }));
+}
+
+function licenseEl(x) {
+  if (!x.license_url) return el('span', 'src-lic', x.license);
+  const a = el('a', 'src-lic', x.license);
+  a.href = x.license_url; a.rel = 'noopener noreferrer'; a.target = '_blank';
+  return a;
+}
+
+/** Én kort linje under lista: navnene på kildene, og lenke til siden med lisenser og lenker. */
+let sourceNoteKey = '';
 function renderSourceNote() {
   const box = $('#source-note');
   if (!box) return;
-  const list = sourceCredits();
-  if (!list.length) { box.textContent = 'Krediteringen står ved tallene.'; return; }
-  const parts = [document.createTextNode('Målinger fra ')];
-  list.forEach((x, k) => { if (k) parts.push(document.createTextNode(' · ')); parts.push(credit(x)); });
-  parts.push(document.createTextNode('. Krediteringen står også ved tallene.'));
-  box.replaceChildren(...parts);
+  const list = activeSources();
+  const key = list.map((x) => `${x.id}:${x.name}`).join(',');
+  if (key === sourceNoteKey && box.childNodes.length) return;
+  sourceNoteKey = key;
+  const more = el('a', null, 'Kilder og lisenser');
+  more.href = '#/kilder';
+  // Navnene lenker til kilden, så krediteringen med lenke står på hver side der målingene vises
+  const parts = list.length ? ['Målinger fra '] : ['Krediteringen står ved tallene. '];
+  list.forEach((x, k) => { if (k) parts.push(k === list.length - 1 ? ' og ' : ', '); parts.push(credit({ credit: x.name, credit_url: x.credit_url })); });
+  if (list.length) parts.push('. ');
+  box.replaceChildren(...parts, more);
 }
+
+/**
+ * Siden «Kilder»: krediteringen slik kilden vil ha den, med lenke, antall stasjoner, og beskrivelse og lisens når
+ * API-et har dem. Alt kommer fra databasen (GET /api/v1/sources); ingenting om kildene står i koden.
+ */
+function renderSources() {
+  const list = activeSources();
+  const ul = el('ul', 'src-list');
+  for (const x of list) {
+    ul.append(el('li', null, null,
+      el('p', 'src-name', null, credit({ credit: x.credit, credit_url: x.credit_url })),
+      x.description ? el('p', 'src-desc', x.description) : null,
+      el('p', 'src-meta', null, x.license ? licenseEl(x) : null,
+        el('span', null, `${x.n} ${x.n === 1 ? 'stasjon' : 'stasjoner'}${x.group_label && x.group_label !== x.label ? ` · ${x.group_label}` : ''}`))));
+  }
+  $('#src-body').replaceChildren(list.length ? ul : el('p', 'quiet', 'Ingen stasjoner er hentet ennå.'));
+}
+
 
 /** Toner ut hurtigvalgene mot høyre bare når det er flere å rulle til. */
 function quickEnd() {
@@ -375,6 +415,7 @@ for (const b of document.querySelectorAll('#list-view button')) {
 }
 
 function renderOverview({ tick = false } = {}) {
+  renderSourceNote();
   for (const b of document.querySelectorAll('#list-view button')) b.setAttribute('aria-pressed', String(b.dataset.list === listView()));
   if (!tick || !$('#filters').contains(document.activeElement)) renderFilters();
   const fk = focusKey();
@@ -663,6 +704,7 @@ function route() {
   if ((m = h.match(/^#\/stasjon\/([^/]+)$/))) return { view: 'detail', id: decodeURIComponent(m[1]) };
   if (h === '#/kart') return { view: 'map' };
   if (h === '#/om') return { view: 'about' };
+  if (h === '#/kilder') return { view: 'sources' };
   const both = h === '#/begge' || (h !== '#/liste' && store.get(LAYOUT, 'list') === 'both');
   return { view: 'list', both: both && split.matches };
 }
@@ -675,6 +717,7 @@ function render({ tick = false } = {}) {
   $('#map-view').hidden = !mapShown(r);
   document.body.classList.toggle('split', !!r.both);
   $('#about').hidden = r.view !== 'about';
+  $('#sources').hidden = r.view !== 'sources';
   document.body.dataset.view = r.view;
   const current = r.both ? 'both' : r.view;
   for (const a of document.querySelectorAll('.nav a[data-view]')) {
@@ -684,6 +727,7 @@ function render({ tick = false } = {}) {
   else if (r.view === 'detail') renderDetail(r.id, { load: tick });
   if (r.view === 'map') document.title = 'Kart · Vær';
   if (mapShown(r)) { renderMap().catch((e) => { console.error('kart', e?.message); $('#map-sheet').hidden = false; $('#map-sheet').textContent = 'Kartet kunne ikke lastes.'; }); }
+  if (r.view === 'sources') { document.title = 'Kilder · Vær'; renderSources(); }
   if (r.view === 'about') {
     document.title = 'Slik leser du siden · Vær';
     // De samme symbolene som på kartet, for vind og for temperatur
