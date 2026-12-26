@@ -299,8 +299,38 @@ export async function status(db, at = nowS()) {
 export const STATUS_SCHEMA = 'hofstadnet-status/1';
 const round = (v, d = 4) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
-/** Sammendraget: bare tilstander og tall, aldri navn på kilder eller stasjoner, adresser eller feiltekst. */
-export async function snapshot(db, { version = null, at = nowS() } = {}) {
+const iso = (t) => (Number.isFinite(t) && t > 0 ? new Date(t * 1000).toISOString() : null);
+const ms0 = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+const int0 = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+export const DETAIL_DAYS = 30;
+
+/**
+ * Detaljene til grafene og den samlede loggen i Avansert på statussiden (detail i hofstadnet-status/1). Bygd av det
+ * status() alt har lest, pluss tokenene som er laget siste 30 dager (uten navn eller e-post: bare om det var eieren).
+ */
+export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
+  const from = dayOf(at - DETAIL_DAYS * DAY);
+  const owners = String(owner || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  const { results: tokens } = await db.prepare('SELECT email, created_at FROM api_tokens WHERE created_at >= ? ORDER BY created_at DESC LIMIT 50')
+    .bind((at - DETAIL_DAYS * DAY) * 1000).all();
+  const events = [
+    ...tokens.map((t) => ({ at: new Date(t.created_at).toISOString(), kind: 'audit', action: 'token.create', by: owners.includes(String(t.email).toLowerCase()) ? 'owner' : 'user' })),
+    ...s.jobs.filter((j) => j.error && j.at >= at - DETAIL_DAYS * DAY).map((j) => ({ at: iso(j.at), kind: 'error', action: `job.${j.id}`, by: 'system' })),
+    ...s.api.filter((a) => a.lastError && a.lastError >= (at - 7 * DAY) * 1000).map((a) => ({ at: new Date(a.lastError).toISOString(), kind: 'error', action: `api.${a.area}`.slice(0, 41), by: 'system' })),
+  ].filter((e) => e.at && /^[a-z][a-z0-9._/-]{0,40}$/.test(e.action)).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 100);
+  return {
+    api_days: s.traffic.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, requests: d.n, errors: d.errors, slow: d.slow, avg_ms: ms0(d.avg) })),
+    areas_7d: s.api.slice(0, 40).filter((a) => /^[a-z0-9][a-z0-9/_-]{0,40}$/.test(a.area)).map((a) => ({
+      area: a.area, requests: a.n, errors: a.errors, slow: a.slow, avg_ms: ms0(a.avg), max_ms: ms0(a.max), last_error_at: a.lastError ? new Date(a.lastError).toISOString() : null })),
+    size_days: s.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, db_bytes: int0(d.dbBytes), rows: int0(d.obs) })),
+    harvest_days: s.harvest.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, runs: d.n || 0, new: d.new || 0, errors: d.errors || 0 })),
+    jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), error: j.error ? cleanError(j.error) : null })),
+    events,
+  };
+}
+
+/** Sammendraget: bare tilstander og tall, aldri navn på kilder eller stasjoner eller adresser. */
+export async function snapshot(db, { version = null, at = nowS(), owner = '' } = {}) {
   const s = await status(db, at);
   const jobs = Object.fromEntries(s.jobs.map((j) => [j.id, j.state]));
   const api = s.traffic.filter((d) => d.day >= dayOf(at - DAY));
@@ -320,6 +350,7 @@ export async function snapshot(db, { version = null, at = nowS() } = {}) {
     errors: { api: s.errors.api },
     backup: s.backup ? { state: s.backup.state, age_h: Math.round((at - s.backup.started) / 3600) } : null,
     size: d ? { db_bytes: d.dbBytes ?? null, rows: d.obs ?? null } : null,
+    detail: await detail(db, s, { at, owner }),
   };
 }
 
@@ -329,7 +360,7 @@ export async function snapshot(db, { version = null, at = nowS() } = {}) {
  */
 export async function sendStatus(env, { version = null, at = nowS(), timeoutMs = 10e3 } = {}) {
   if (!env.STATUS?.report) return { skipped: 'ingen binding' };
-  const snap = await snapshot(env.WX_DB, { version, at });
+  const snap = await snapshot(env.WX_DB, { version, at, owner: env.OWNER_EMAIL });
   let timer;
   try {
     await Promise.race([env.STATUS.report(snap), new Promise((_, no) => { timer = setTimeout(() => no(new Error('tidsavbrudd')), timeoutMs); })]);

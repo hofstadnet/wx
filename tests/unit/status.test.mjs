@@ -139,12 +139,19 @@ test('sammendraget følger hofstadnet-status/1, uten navn eller adresser, og sen
   await saveJob(db, 'report', { at: at - 30, ms: 10, error: 'tidsavbrudd' });
   record({ WX_DB: db }, null, '/api/v1/stations', 200, 100, at * 1000);
   await measure(db, at);
-  const snap = await snapshot(db, { version: 1, at });
+  await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t1', 'eier@example.invalid', 'hemmelig', 'h1', ?1, ?2)").bind(at * 1000 - 5000, at * 1000 + 9e9).run();
+  await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t2', 'annen@example.invalid', 'hemmelig', 'h2', ?1, ?2)").bind(at * 1000 - 4000, at * 1000 + 9e9).run();
+  const snap = await snapshot(db, { version: 1, at, owner: 'Eier@example.invalid' });
   assert.ok(valid(snap), JSON.stringify(valid.errors));
+  assert.deepEqual(snap.detail.events.filter((e) => e.action === 'token.create').map((e) => e.by), ['user', 'owner']);
   assert.equal(snap.state, 'ok'); // sendingen som feiler, gjør ikke wx usunn
   assert.deepEqual(snap.sources, { total: 2, fresh: 2 });
   assert.equal(snap.api_24h.requests, 1);
-  assert.ok(JSON.stringify(snap).length < 16 * 1024);
+  assert.ok(JSON.stringify(snap).length < 48 * 1024);
+  // Detaljene til Avansert: dagens kall, jobbene og hendelsene, men aldri e-post eller tokennavn
+  assert.equal(snap.detail.api_days.at(-1).requests, 1);
+  assert.ok(snap.detail.jobs.some((j) => j.id === 'report' && j.state === 'failed' && j.error));
+  assert.ok(snap.detail.events.some((e) => e.action === 'job.report' && e.kind === 'error'));
   const text = JSON.stringify(snap);
   for (const bad of ['example.invalid', 'hemmelig', 'st-a', 'f-a', 'Testfjellet', 'fields-now']) assert.ok(!text.includes(bad), bad);
 
