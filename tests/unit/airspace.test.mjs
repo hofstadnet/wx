@@ -84,4 +84,18 @@ test('feil område gir 400', async () => {
   assert.equal((await airspace({}, 'x')).status, 400);
   const r = await airspace({ AIRSPACE: { zones: async () => ({ ok: false, error: 'Området er for stort' }) } }, '0,50,20,70', { caches: memCache() });
   assert.equal(r.status, 400);
+  assert.equal((await airspace({}, '0,0,60,20')).status, 400);
+});
+
+test('stort utsnitt: delt i biter, hver sone én gang, og en bit som mangler gir ufullstendig dekning', async () => {
+  const asked = [];
+  const zone = (id) => ({ id, name: id, type: 'TMA', cls: 'D', lower: 'GND', upper: 'FL95', lo: 0, hi: 2900, poly: [[16, 68], [17, 68], [17, 69]] });
+  const env = { AIRSPACE: { zones: async (a) => { asked.push(a.bbox); if (a.bbox[1] >= 68) throw new Error('nede'); return { ok: true, at: 1766700000000, coverage: 'full', zones: [zone('felles'), zone(`z${a.bbox.join('_')}`)] }; } } };
+  const r = await airspace(env, '0,60,24,76', { caches: memCache() });
+  assert.equal(asked.length, 6);
+  for (const b of asked) { assert.ok(b[2] - b[0] <= 8); assert.ok(b[3] - b[1] <= 8); }
+  assert.equal(r.body.zones.filter((z) => z.id === 'felles').length, 1);
+  assert.equal(r.body.zones.length, 1 + 3);
+  assert.equal(r.body.coverage, 'partial');
+  assert.equal(r.body.missing, false);
 });

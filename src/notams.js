@@ -3,7 +3,9 @@
 //   GET /api/v1/notams?bbox=vest,sør,øst,nord  (schema/v1/notams.json)
 // Svarer ikke tjenesten, er missing: true. available: false betyr at tjenesten ikke har NOTAM å vise (ennå). Siden
 // sier da at NOTAM mangler, aldri at det ikke finnes noen. Bare området sendes videre, aldri hvem som spør.
-import { bboxOf } from './airspace.js';
+import { bboxOf, pieces, tooBig } from './airspace.js';
+// Et stort utsnitt deles i biter på høyst 8 grader, som luftrommet (src/airspace.js), og svarene slås sammen.
+const MAX_N = 1500;
 
 const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString().replace('.000Z', 'Z') : null);
 const str = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
@@ -30,17 +32,25 @@ const EMPTY = { available: false, missing: false, reason: null, updated_at: null
 export async function notams(env, bboxParam) {
   const b = bboxOf(bboxParam);
   if (!b) return { status: 400, body: { error: 'Mangler område (bbox=vest,sør,øst,nord)' } };
-  if (b[2] - b[0] > 8.5 || b[3] - b[1] > 8.5) return { status: 400, body: { error: 'Området er for stort' } };
-  let r = null;
-  try { r = env.AIRSPACE?.notams ? await env.AIRSPACE.notams({ bbox: b }) : null; } catch { r = null; }
-  if (!r || r.ok === false) return { status: 200, body: { ...EMPTY, missing: true } };
+  if (tooBig(b)) return { status: 400, body: { error: 'Området er for stort' } };
+  const got = await Promise.all(pieces(b).map(async (x) => {
+    try { const r = env.AIRSPACE?.notams ? await env.AIRSPACE.notams({ bbox: x }) : null; return r && r.ok !== false ? r : null; } catch { return null; }
+  }));
+  const ok = got.filter(Boolean);
+  if (!ok.length) return { status: 200, body: { ...EMPTY, missing: true } };
+  const r = ok.find((x) => x.available === true) || ok[0], avail = r.available === true;
   const c = r.credit && typeof r.credit.label === 'string' ? { label: r.credit.label.slice(0, 80), href: /^https:\/\//.test(r.credit.href || '') ? r.credit.href : null } : null;
+  const seen = new Set(), list = [];
+  for (const x of ok) for (const n of x.available === true ? x.notams || [] : []) if (!seen.has(n.id)) { seen.add(n.id); list.push(n); }
+  const ups = ok.map((x) => x.updatedAt).filter(Number.isFinite).sort((a, z) => a - z);
   return {
     status: 200,
     body: {
-      available: r.available === true, missing: false, reason: r.available === true ? null : str(r.reason, 120) || 'NOTAM vises ikke ennå',
-      updated_at: iso(r.updatedAt), stale: r.stale !== false, credit: c, notice: str(r.notice, 300), truncated: !!r.truncated,
-      notams: r.available === true ? (r.notams || []).slice(0, 500).map(toNotam) : [],
+      available: avail, missing: false, reason: avail ? null : str(r.reason, 120) || 'NOTAM vises ikke ennå',
+      // Svarte ikke alle bitene, kan noe mangle, og da sies det at NOTAM kan være utdatert
+      updated_at: iso(ups[0]), stale: ok.length < got.length || ok.some((x) => x.stale !== false), credit: c, notice: str(r.notice, 300),
+      truncated: ok.some((x) => x.truncated) || list.length > MAX_N,
+      notams: avail ? list.slice(0, MAX_N).map(toNotam) : [],
     },
   };
 }

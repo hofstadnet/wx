@@ -36,7 +36,7 @@ test('ikke tilgjengelig, nede eller uten binding: NOTAM mangler, og det sies ald
   const none = await notams({}, '16,68,17,69');
   assert.equal(none.body.missing, true);
   assert.equal((await notams({}, 'x')).status, 400);
-  assert.equal((await notams({}, '0,0,20,20')).status, 400);
+  assert.equal((await notams({}, '0,0,60,20')).status, 400);
 });
 
 test('Q-kode og sirkel bare når de er gyldige: hele regionen og rare verdier blir null', async () => {
@@ -44,4 +44,16 @@ test('Q-kode og sirkel bare når de er gyldige: hele regionen og rare verdier bl
   const r = await notams({ AIRSPACE: { notams: async () => ({ ...ok, notams: bad }) } }, '16,68,17,69');
   valid(r.body);
   assert.deepEqual(r.body.notams.map((x) => [x.qcode, x.circle]), [[null, null], [null, null], ['QWELW', null]]);
+});
+
+test('stort utsnitt: delt i biter på høyst 8 grader, hver NOTAM én gang, og en bit som feilet gjør svaret usikkert', async () => {
+  const asked = [];
+  const env = { AIRSPACE: { notams: async (a) => { asked.push(a.bbox); if (a.bbox[0] >= 20) throw new Error('nede'); return { ...ok, notams: [N, { ...N, id: `x${a.bbox[0]}` }] }; } } };
+  const r = await notams(env, '0,60,30,70');
+  valid(r.body);
+  assert.equal(asked.length, 8);
+  for (const b of asked) { assert.ok(b[2] - b[0] <= 8); assert.ok(b[3] - b[1] <= 8); }
+  assert.equal(r.body.notams.filter((x) => x.id === N.id).length, 1);
+  assert.equal(r.body.notams.length, 1 + 3);
+  assert.equal(r.body.stale, true);
 });
