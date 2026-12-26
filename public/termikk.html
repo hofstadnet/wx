@@ -24,21 +24,33 @@
     <p class="quiet">Termikktopp, skybase og sounding regnet ut fra værmodellenes temperatur, fuktighet og vind i høyden,
       som i vanlige termikkvarsler. Dette er modeller, ikke målinger, og ikke et klarsignal: se på målingene og vurder selv før du drar.</p>
     <p><a id="snd-station" href="/">Målingene ved stasjonen</a></p>
+    <div id="snd-point" class="snd-point" hidden>
+      <p id="snd-point-text" class="quiet"></p>
+      <button id="snd-share" type="button">Del lenken</button>
+    </div>
     <p id="snd-status" class="quiet">Henter …</p>
     <div class="seg snd-models" id="snd-models" role="group" aria-label="Modell"></div>
     <div class="seg snd-days" id="snd-days" role="group" aria-label="Dag"></div>
+    <div class="snd-step">
+      <button id="snd-prev" type="button" aria-label="En time tilbake">‹ −1 t</button>
+      <span id="snd-when" class="snd-when"></span>
+      <button id="snd-next" type="button" aria-label="En time fram">+1 t ›</button>
+    </div>
     <p id="snd-sum" class="snd-sum" aria-live="polite"></p>
+    <p id="snd-layers" class="snd-layers"></p>
     <figure class="snd-fig">
       <div id="snd-chart" class="snd-chart"></div>
       <figcaption class="quiet snd-legend"><span class="k-t">Temperatur</span> <span class="k-td">Duggpunkt</span>
-        <span class="k-p">Boble fra bakken (tørradiabatisk)</span> <span class="k-top">Termikktopp</span>
-        <span class="k-base">Skybase</span>. Tynne skrå linjer er tørradiabater. Til høyre: vinden per trykkflate, pila
-        peker dit vinden går.</figcaption>
+        <span class="k-p">Boble fra bakken</span> <span class="k-top">Termikktopp</span>
+        <span class="k-base">Skybase</span> <span class="k-inv">Inversjon</span> <span class="k-sh">Vindskjær</span>.
+        Skew-T: temperaturen leses langs de skrå linjene (isotermer, 0 °C tydeligst). Svake stiplede linjer er
+        tørradiabater, prikkede fuktadiabater og grønne blandingsforhold (1–12 g/kg). Til høyre: vinden per trykkflate
+        i m/s, pila peker dit vinden går. Trykk lenge (høyreklikk) på kartet for et fritt punkt.</figcaption>
     </figure>
     <div id="snd-day"></div>
     <p class="quiet" hidden>Sammenlign med <a id="snd-ext" href="/" rel="noopener noreferrer" target="_blank">termikkartet</a>.</p>
     <section id="snd-verify" class="snd-verify"></section>
-    <details class="snd-past">
+    <details class="snd-past" id="snd-past-box">
       <summary>Tidligere dager</summary>
       <p class="quiet">Varselet slik det var for en dag tilbake til 2022, for å sammenligne med en tur eller med det
         som ble målt.</p>
@@ -50,6 +62,10 @@
       <p>Termikktoppen er der en luftboble med temperaturen ved bakken, som stiger og kjøles 9,8 °C per km, blir like
         kald som lufta rundt. Skybasen er der boblen kondenserer, regnet fra temperatur og duggpunkt ved bakken (125 m
         per grad). Ligger skybasen under toppen, blir det cumulus, og taket er skybasen. Ellers er det blå termikk.</p>
+      <p>Over skybasen følger boblen fuktadiabaten, og der den blir kaldere enn lufta, er et grovt anslag på skytoppen:
+        langt over skybasen betyr fare for overutvikling. Inversjoner er lag der temperaturen stiger med høyden, og
+        vindskjær er der vinden endrer seg minst 5 m/s mellom to flater. Flatene ligger 250–500 m fra hverandre, så
+        tynne lag kan mangle.</p>
       <p>W* er et grovt anslag på termikkstyrken, som i vanlige termikkvarsler: fra innstrålingen (mindre på snø) og hvor dypt laget med
         termikk er. Stigningen er omtrent W* minus synket til vingen. CAPE over ca. 300 J/kg kan gi byger.</p>
       <p>Lokale forhold som sjø, snøflekker, skygge og le er ikke med, og modellene ser terrenget grovere enn det er.

@@ -77,6 +77,8 @@ export function parseSounding(j) {
   if (!keep.length || !keep.some((i) => fin(h.temperature_2m[i]))) return null;
   const col = (name, d) => keep.map((i) => (Array.isArray(h[name]) ? round(h[name][i], d) : null));
   const out = { time: keep.map((i) => `${String(h.time[i]).slice(0, 16)}:00Z`), s: {}, l: {} };
+  // Terrenghøyden leverandøren brukte (for et fritt punkt uten høyde)
+  if (fin(j.elevation)) out.elev = Math.round(j.elevation);
   for (const [v, k, d] of SURFACE) out.s[k] = col(v, d);
   for (const p of LEVELS) {
     const lv = {};

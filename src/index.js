@@ -121,6 +121,20 @@ async function handleApi(req, env) {
         return json({ error: 'Varslene svarer ikke nå' }, 503);
       }
     }
+    // Sounding for et fritt punkt på kartet (?lat=&lon=&model=), rundet til ca. 5 km. Lagres ikke.
+    if (req.method === 'GET' && path === '/api/v1/sounding') {
+      const q = url.searchParams, model = q.get('model');
+      const lat = Number(q.get('lat')), lon = Number(q.get('lon'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || (model != null && !/^[a-z0-9-]{2,20}$/.test(model))) return json({ error: 'ugyldig lat, lon eller model' }, 400);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try {
+        const r = await env.FC.soundingAt(lat, lon, { model });
+        return r ? json(r) : json({ error: 'Punktet er utenfor området' }, 404);
+      } catch (e) {
+        if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model' }, 400);
+        return json({ error: 'Varslene svarer ikke nå' }, 503);
+      }
+    }
     // Kartlaget med termikk fra en ekstern kilde (src/overlay.js). Kilden står bare i databasen.
     if (req.method === 'GET' && path === '/api/v1/overlay') return json(await overlayInfo(env));
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/(\d)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\/(\d{2})\.png$/))) {

@@ -239,6 +239,39 @@ test('dager som kan klaffe: lenken vises ikke for andre enn eieren', async ({ pa
   await expect(page.locator('#klaff-link')).toBeHidden();
 });
 
+test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, timevelger og delbar lenke', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  // Langt trykk på telefonen kommer som contextmenu (høyreklikk gir ikke det i den emulerte telefonen)
+  await page.evaluate(() => document.querySelector('.leaflet-container').dispatchEvent(new MouseEvent('contextmenu', { clientX: 200, clientY: 500, bubbles: true, cancelable: true })));
+  const link = page.locator('.map-point a');
+  await expect(link).toHaveText('Termikk og sounding her ›');
+  await expect(link).toHaveAttribute('href', /^\/termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
+  await page.goto('/termikk.html?lat=68.8035&lon=16.3687');
+  await expect(page).toHaveURL(/\/termikk(\.html)?\?lat=68\.80\d&lon=16\.369$/);
+  await expect(page.locator('#snd-title')).toHaveText('Termikk ved 68,80° N 16,40° Ø');
+  await expect(page.locator('#snd-point-text')).toContainText('650 m');
+  await expect(page.locator('#snd-past-box')).toBeHidden();
+  await expect(page.locator('#snd-verify')).toBeEmpty();
+  await expect(page.locator('#snd-chart .snd-iso').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-moist').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-mix').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-inv').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-shear').first()).toBeAttached();
+  await expect(page.locator('#snd-layers')).toContainText('Inversjon 1 500–2 000 m');
+  await expect(page.locator('#snd-layers')).toContainText('vindskjær 2 000–3 050 m');
+  // ±1 time, også over til neste dag
+  const when = await page.locator('#snd-when').textContent();
+  await page.locator('#snd-next').click();
+  await expect(page.locator('#snd-when')).not.toHaveText(when);
+  await page.locator('#snd-prev').click();
+  await expect(page.locator('#snd-when')).toHaveText(when);
+  await page.locator('#snd-models button', { hasText: 'Modell B' }).click();
+  await expect(page).toHaveURL(/lat=68\.80\d&lon=16\.369&modell=modell-b$/);
+  await page.goto('/termikk.html?lat=40&lon=10');
+  await expect(page.locator('#snd-status')).toContainText('utenfor området');
+});
+
 test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra egen opprinnelse', async ({ page, api }) => {
   const tiles = [];
   page.on('request', (r) => { if (r.url().includes('/api/v1/overlay/')) tiles.push(r.url()); });

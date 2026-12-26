@@ -346,6 +346,16 @@ async function setup(container, onPick) {
     zoom.append(btn('+', 'Zoom inn', () => map.zoomIn()), btn('−', 'Zoom ut', () => map.zoomOut()));
     container.parentElement.append(zoom);
     map.on('click', () => onPick(null));
+    // Langt trykk eller høyreklikk: sounding for akkurat det punktet (termikk.html?lat=&lon=). Uten lukkeknapp, fordi
+    // Leaflet lager den med innerHTML (stoppes av Trusted Types); trykk på kartet lukker.
+    map.on('contextmenu', (e) => {
+      const { lat, lng } = e.latlng.wrap();
+      const box = el('div', 'map-point');
+      const a = el('a', null, 'Termikk og sounding her ›');
+      a.href = `/termikk.html?lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}`;
+      box.append(el('div', 'quiet', `${num(lat, 2)}° N ${num(lng, 2)}° Ø`), a);
+      L.popup({ closeButton: false, autoPan: true, className: 'map-point-pop' }).setLatLng(e.latlng).setContent(box).openOn(map);
+    });
     map.on('moveend', render);
     // Oversikten ved peking eller fokus: én boks som flyttes, skjules når kartet flyttes eller zoomes
     peekBox = el('div', 'map-peek');
