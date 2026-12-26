@@ -9,7 +9,7 @@ import { HOUR_FIELDS } from './history.js';
 
 export const VERSION = 1;
 export const STATION_KINDS = ['private', 'official', 'road'];
-export const VISIBILITY = ['owner', 'all'];
+export const VISIBILITY = ['owner', 'vip', 'all'];
 
 const sectorsOf = (v) => { try { const s = v ? JSON.parse(v) : null; return Array.isArray(s) && s.length ? s : null; } catch { return null; } };
 const iso = (t) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
@@ -55,7 +55,7 @@ export function toStation(row) {
     elevation_m: row.masl ?? null,
     credit: row.credit ?? null,
     credit_url: row.credit_url ?? null,
-    visibility: row.visibility === 'all' ? 'all' : 'owner',
+    visibility: row.visibility === 'all' || row.visibility === 'vip' ? row.visibility : 'owner',
     area: row.area ?? null,
     country: row.country ?? null,
     region: row.region ?? null,

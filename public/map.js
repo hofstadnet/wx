@@ -583,33 +583,74 @@ export function asNote(r) {
         : r.coverage === 'unknown' ? 'Dekningen er ukjent her, så soner kan mangle.'
           : r.coverage === 'partial' ? 'Dekningen er ufullstendig her, så soner kan mangle.' : null;
   if (gap) p.append('. ', el('strong', null, gap));
-  if (r.clipped) p.append(' Viser luftrommet for midten av kartet. Zoom inn for resten.');
+  if (r.clipped) p.append(' Utsnittet er svært stort: viser luftrommet nærmest midten. Zoom inn for resten.');
   p.append(gap ? ' ' : '. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
   return p;
+}
+// Luftrom og NOTAM for hele utsnittet, også på stor skjerm. Først hentes det som synes, så et større område rundt i
+// bakgrunnen (halvparten så mye til hver side på PC, en firedel på mobil). Flyttes kartet innenfor det, hentes ingenting
+// før det er 10 minutter gammelt. Ett kall for luftrom og ett for NOTAM per område, så fartsgrensen i sonen holder.
+// Workeren deler området i biter mot tjenesten (src/airspace.js), høyst AS_SPAN grader.
+const AS_SPAN = [48, 24], AS_TTL = 10 * 60e3;
+let asWide = null, asGen = 0; // { box, t, r, notam }: det store området som er hentet
+const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+function capBox(b, c) {
+  const out = b.slice();
+  let clipped = false;
+  for (const [i, j, k] of [[0, 2, 0], [1, 3, 1]]) {
+    if (out[j] - out[i] > AS_SPAN[k]) { const m = k ? c.lat : c.lng; out[i] = Math.floor(m - AS_SPAN[k] / 2); out[j] = out[i] + AS_SPAN[k]; clipped = true; }
+  }
+  out[1] = Math.max(-90, out[1]); out[3] = Math.min(90, out[3]);
+  return { box: out, clipped };
+}
+async function asFetch(box) {
+  const key = box.join(',');
+  const nq = get(`api/v1/notams?bbox=${key}`).catch(() => ({ missing: true, available: false, notams: [] }));
+  let r;
+  try { r = await get(`api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
+  let notam;
+  try { notam = await nq; } catch { notam = { missing: true, available: false, notams: [] }; }
+  return { box, t: Date.now(), r, notam };
+}
+function asPut(d, clipped) {
+  asLast = { ...d.r, clipped, notam: d.notam };
+  mapSrc.airspace = d.r.missing ? null : { credit: d.r.credit, control_credit: d.r.control_credit };
+  mapSrc.notam = d.notam?.credit || null;
+  asPaint();
 }
 async function asDraw() {
   if (!asOn || !map) return;
   if (map.getZoom() < AS_MIN_ZOOM) { asLayer?.clearLayers(); asKey = ''; asLast = null; asZones = []; asNotams = []; asNoteFn?.(null, 'zoom'); return; }
-  const b = map.getBounds(), r2 = (x) => Math.round(x * 4) / 4;
-  const box = [r2(b.getWest()) - 0.25, r2(b.getSouth()) - 0.25, r2(b.getEast()) + 0.25, r2(b.getNorth()) + 0.25];
-  const clipped = box[2] - box[0] > 8 || box[3] - box[1] > 8;
-  if (box[2] - box[0] > 8) { const c = (box[0] + box[2]) / 2; box[0] = c - 4; box[2] = c + 4; }
-  if (box[3] - box[1] > 8) { const c = (box[1] + box[3]) / 2; box[1] = c - 4; box[3] = c + 4; }
+  const b = map.getBounds(), c = b.getCenter();
+  const { box, clipped } = capBox([Math.floor(b.getWest() - 0.25), Math.floor(b.getSouth() - 0.25), Math.ceil(b.getEast() + 0.25), Math.ceil(b.getNorth() + 0.25)], c);
+  const fresh = asWide && Date.now() - asWide.t < AS_TTL && !asWide.r.missing && !asWide.notam.missing;
+  if (fresh && inside(box, asWide.box)) {
+    const key = `w:${asWide.box.join(',')}:${clipped}`;
+    if (key === asKey) return;
+    asKey = key;
+    asPut(asWide, clipped);
+    return;
+  }
   const key = box.join(',');
   if (key === asKey) return;
   asKey = key;
-  let r, notam;
-  // NOTAM for det samme området hentes samtidig. Feiler det, sier siden at NOTAM mangler.
-  const nq = get(`api/v1/notams?bbox=${key}`).catch(() => ({ missing: true, available: false, notams: [] }));
-  try { r = await get(`api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
-  try { notam = await nq; } catch { notam = { missing: true, available: false, notams: [] }; }
-  if (!asOn || key !== asKey) return;
-  // Feilet det, prøves samme område igjen neste gang kartet flyttes
-  if (r.missing) asKey = '';
-  asLast = { ...r, clipped, notam };
-  mapSrc.airspace = r.missing ? null : { credit: r.credit, control_credit: r.control_credit };
-  mapSrc.notam = notam?.credit || null;
-  asPaint();
+  const gen = ++asGen;
+  const d = await asFetch(box);
+  if (!asOn || gen !== asGen) return;
+  // Det som feilet, spørres om igjen neste gang kartet flyttes
+  if (d.r.missing || d.notam.missing) { asKey = ''; asPut(d, clipped); return; }
+  asPut(d, clipped);
+  // Så et større område i bakgrunnen
+  const w = box[2] - box[0], h = box[3] - box[1], f = matchMedia('(pointer: fine)').matches ? 0.5 : 0.25;
+  const wide = capBox([Math.floor(box[0] - w * f), Math.floor(box[1] - h * f), Math.ceil(box[2] + w * f), Math.ceil(box[3] + h * f)], c).box;
+  setTimeout(async () => {
+    if (!asOn || gen !== asGen) return;
+    const big = await asFetch(wide);
+    if (!asOn || gen !== asGen || big.r.missing || big.notam.missing) return;
+    asWide = big;
+    asKey = `w:${wide.join(',')}:${clipped}`;
+    asPut(big, clipped);
+  }, 400);
 }
 // Tegner det som er hentet, etter valgene (soner, øvingsområder, NOTAM), uten å hente på nytt
 function asPaint() {

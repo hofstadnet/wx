@@ -50,7 +50,7 @@ async function showStations() {
     if (s.alert) name.append(el('span', 'credit flag', `⚠ ${s.alert}`));
     if (s.notify) name.append(el('span', 'credit', 'Varsel på e-post'));
     cell(tr, s.area || '–');
-    cell(tr, s.visibility === 'owner' ? 'Bare meg' : 'Alle');
+    cell(tr, s.visibility === 'owner' ? 'Bare meg' : s.visibility === 'vip' ? 'VIP og Admin' : 'Alle');
     const o = s.latest;
     cell(tr, o ? `${ageText(o.time)} · ${num(o.wind_ms)} m/s` : 'Ingen');
     const act = cell(tr, '', 'actions');

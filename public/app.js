@@ -1176,7 +1176,7 @@ let loggedOut = false;
  */
 const LAST_MAX_MS = 7 * 86400e3;
 function saveLast() {
-  store.set(LS.last, { at: fetchedAt, stations: stations.filter((x) => x.visibility !== 'owner') });
+  store.set(LS.last, { at: fetchedAt, stations: stations.filter((x) => x.visibility === 'all') });
 }
 
 async function main() {
@@ -1187,7 +1187,7 @@ async function main() {
   const last = store.get(LS.last, null);
   if (last && Array.isArray(last.stations) && Date.now() - (last.at || 0) < LAST_MAX_MS) {
     // Den lagrede lista har aldri private stasjoner (saveLast), og er høyst en uke gammel
-    stations = last.stations.filter((x) => x.visibility !== 'owner');
+    stations = last.stations.filter((x) => x.visibility === 'all');
     fetchedAt = last.at || 0;
     // En eldre lagret liste kan ha private stasjoner: skriv den rensede tilbake straks, også uten dekning
     if (stations.length !== last.stations.length) store.set(LS.last, { at: fetchedAt, stations });
