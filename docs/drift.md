@@ -164,3 +164,10 @@ Uten oppsett hopper jobben som trenger det, over (`mangler oppsett`), og resten 
 Noen målere leveres av to kilder. Sett `stations.duplicate_of` på den ene til id-en til stasjonen som skal vises. Da
 er den borte fra stasjonslista, mens målingene og historikken blir liggende og kan hentes med id-en. Velg den med
 tettest målinger. Merk bare par der det sikkert er samme måler: samme navn og høyde og noen få meter fra hverandre.
+
+## Land, fylke og kommune
+
+Jobben `geo` (hvert tiende minutt) slår opp land, landsdel, fylke og kommune for inntil 120 stasjoner som ikke er slått opp,
+og lagrer dem på stasjonen. Oppslagene, kodene og landsdelene står i `app_kv` `geo` (se `src/geo.js`). Uten oppsettet
+gjør jobben ingenting. Flyttes en stasjon, slås den opp på nytt. En stasjon som ikke traff noe oppslag, får `geo_at`
+uten land og prøves ikke igjen før den flyttes. Sett `geo_at` til null for å prøve på nytt.

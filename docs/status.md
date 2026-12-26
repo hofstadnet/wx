@@ -64,5 +64,6 @@ adresser eller feiltekst.
 Siden sender en ny W3C `traceparent` på hvert kall til API-et (`public/trace.js`, kopi fra hofstadnet/status). Ved en
 intern feil logger Workeren `trace_id` og `span_id` med feltnavn fra OpenTelemetry (`event.name`
 `hofstadnet.api.failed`, `severity_text`, `service.name`, `error.type`, `http.route`) og svarer med `code`, de 8 første
-tegnene. Siden viser «Feilkode: …», som kan slås opp under Avansert på statussiden. ID-en er tilfeldig per kall, lagres
+tegnene. `error.kind` er en fast kategori for feilteksten (for eksempel `overloaded`, `timeout`, `code`) og `code.function`
+hvor i koden feilen oppsto (`src/errors.js`); selve feilteksten logges aldri. Siden viser «Feilkode: …», som kan slås opp under Avansert på statussiden. ID-en er tilfeldig per kall, lagres
 ikke i nettleseren og kobles aldri til bruker, IP eller nettleserinfo (hofstadnet/guidelines, `observability.md`).
