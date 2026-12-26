@@ -218,7 +218,7 @@ export function skewT(h, { width = 640, height = 460 } = {}) {
   };
   if (h.cu) mark(h.base_m, 'snd-base', `Skybase ${m0(h.base_m)}`);
   mark(h.top_m, 'snd-top', `${h.cu ? 'Termikktopp (i sky)' : 'Termikktopp'} ${m0(h.top_m)}`);
-  if (!h.cu && h.base_m != null && h.base_m <= z1) mark(h.base_m, 'snd-base snd-dim', `Kondensasjon ${m0(h.base_m)} (over toppen: blått)`, 'snd-base-t snd-dim');
+  if (!h.cu && h.base_m != null && h.base_m <= z1) mark(h.base_m, 'snd-base snd-dim', narrow ? `Kondensasjon ${m0(h.base_m)}` : `Kondensasjon ${m0(h.base_m)} (over toppen: blått)`, 'snd-base-t snd-dim');
   if (h.cu && par.cloudTop != null && par.cloudTop - (h.base_m ?? 0) > 300) mark(par.cloudTop, 'snd-ctop', `Skytopp ca. ${m0(Math.round(par.cloudTop / 50) * 50)}`);
   svg.append(plot);
   // Inversjonene merket i venstre kant
