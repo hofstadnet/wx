@@ -159,6 +159,8 @@ const COLUMNS = [
   ['cameras', 'seen_at', 'INTEGER'],
   // 1: bildet går rett gjennom uten hurtiglager hos oss (eieren har sagt ja til visning, men ikke til mellomlagring)
   ['cameras', 'no_cache', 'INTEGER NOT NULL DEFAULT 0'],
+  // Tidslinja: hvor mange timer bildene tas vare på (0 = av, høyst 72). Bare når vilkårene tillater lagring.
+  ['cameras', 'archive_h', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Indekser som bruker kolonner fra COLUMNS, så de lages etter dem. Uten dem leser jobbene hele tabeller i hvert kall:

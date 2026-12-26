@@ -4,6 +4,7 @@
 // - Stasjonssiden har bildene åpne under kortet. Trykk på et bilde åpner det stort.
 // - Bildene lastes først når de vises, bare fra egen opprinnelse, og holdes bare i minnet på siden en kort stund.
 // - Kameraer som ikke viser bilder hos oss, er en lenke til kilden.
+// - Kameraer med lagring har en tidslinje i det store bildet: spol, bla eller spill av bildene de siste timene.
 
 import { el, svgEl, ageText, clock } from './lib.js';
 
@@ -115,13 +116,89 @@ function openBig(s, c) {
   const fig = el('figure', 'cam', null, frame(c, when), el('figcaption', null, null, el('strong', 'cam-name', c.name), when));
   const src = c.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
   if (src) { src.href = c.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
+  const list = el('div', 'cam-list', null, fig);
+  const stop = c.shots ? timeline(c, fig, when, list) : null;
   dlg.append(el('div', 'cam-head', null, el('h2', null, null, camIcon(), el('span', null, s.placeName || s.name)), close),
-    el('div', 'cam-list', null, fig), el('div', 'cam-foot pad', null, creditLine([c]), src));
+    list, el('div', 'cam-foot pad', null, creditLine([c]), src));
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => { stop?.(); dlg.remove(); });
   document.body.append(dlg);
   dlg.showModal();
   close.focus();
+}
+
+// Tidslinja i det store bildet (kameraer med lagring, c.shots): en glidebryter fra det eldste bildet til nå, knapper for
+// forrige og neste, og avspilling. Bildene hentes når de vises, holdes bare mens arket er åpent, og frigjøres når det
+// lukkes. Returnerer en funksjon som rydder opp.
+function timeline(c, fig, when, host) {
+  const img = fig.querySelector('img');
+  const range = el('input', 'cam-range');
+  range.type = 'range'; range.min = '0'; range.max = '0'; range.value = '0'; range.disabled = true;
+  range.setAttribute('aria-label', `Tidslinje for ${c.name}`);
+  const label = el('span', 'cam-tl-when', 'Henter tidslinja …');
+  const btn = (t, aria) => { const b = el('button', 'cam-tl-btn', t); b.type = 'button'; b.setAttribute('aria-label', aria); b.disabled = true; return b; };
+  const prev = btn('‹', 'Forrige bilde'), next = btn('›', 'Neste bilde'), play = btn('▶', 'Spill av');
+  const bar = el('div', 'cam-tl', null, prev, range, next, play, label);
+  host.append(bar);
+  let shots = [], cur = -1, timer = 0, alive = true, live = img.src, liveWhen = null;
+  const got = new Map();
+  const load = (i) => {
+    if (!got.has(i)) {
+      got.set(i, fetch(shots[i].image, { credentials: 'same-origin' })
+        .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
+        .then((b) => URL.createObjectURL(b)).catch(() => { got.delete(i); return null; }));
+    }
+    return got.get(i);
+  };
+  const last = () => shots.length; // siste plass er bildet nå
+  const show = async (i) => {
+    i = Math.max(0, Math.min(last(), i));
+    cur = i; range.value = String(i);
+    prev.disabled = i <= 0; next.disabled = i >= last();
+    if (i === last()) {
+      if (!live) live = img.src;
+      if (live) img.src = live;
+      if (liveWhen != null) when.textContent = liveWhen;
+      img.alt = `Siste bilde fra webkameraet ${c.name}`;
+      label.textContent = 'Nå';
+      range.setAttribute('aria-valuetext', 'Nå');
+      return true;
+    }
+    const at = Date.parse(shots[i].at);
+    const t = `kl. ${clock(at)}${new Date(at).toDateString() === new Date().toDateString() ? '' : ' i går'}`;
+    label.textContent = t;
+    range.setAttribute('aria-valuetext', t);
+    if (i + 1 < last()) load(i + 1);
+    const u = await load(i);
+    if (!alive || cur !== i) return false;
+    if (u) { if (!live) live = img.src; if (liveWhen == null) liveWhen = when.textContent; img.src = u; img.alt = `Bilde fra webkameraet ${c.name} ${t}`; when.textContent = t; }
+    return !!u;
+  };
+  const halt = () => { clearTimeout(timer); timer = 0; play.textContent = '▶'; play.setAttribute('aria-label', 'Spill av'); };
+  const step = async () => {
+    if (!alive) return;
+    if (cur >= last()) { halt(); return; }
+    await show(cur + 1);
+    if (timer) timer = setTimeout(step, 450);
+  };
+  play.addEventListener('click', () => {
+    if (timer) { halt(); return; }
+    play.textContent = '❚❚'; play.setAttribute('aria-label', 'Stopp');
+    if (cur >= last()) cur = -1; // fra starten igjen
+    timer = setTimeout(step, 0);
+  });
+  prev.addEventListener('click', () => { halt(); show(cur - 1); });
+  next.addEventListener('click', () => { halt(); show(cur + 1); });
+  range.addEventListener('input', () => { halt(); show(Number(range.value)); });
+  fetch(c.shots, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!alive) return;
+    shots = Array.isArray(d?.shots) ? d.shots : [];
+    if (!shots.length) { label.textContent = 'Ingen bilder lagret ennå'; return; }
+    range.max = String(last()); range.disabled = false; play.disabled = false;
+    bar.title = `Bildene de siste ${d.archive_h} timene`;
+    show(last());
+  }).catch(() => { if (alive) label.textContent = 'Fikk ikke hentet tidslinja'; });
+  return () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
 }
 
 /** Bildene i en rad som kan sveipes (scroll-snap). Brukes under raden, i kortet og på stasjonssiden. */
@@ -135,7 +212,8 @@ export function camStrip(s, { big = false } = {}) {
       const when = el('span', 'cam-when');
       const b = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
       b.type = 'button';
-      b.setAttribute('aria-label', `Vis større bilde fra ${c.name}`);
+      b.setAttribute('aria-label', c.shots ? `Vis større bilde og tidslinje fra ${c.name}` : `Vis større bilde fra ${c.name}`);
+      if (c.shots) b.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h} t`));
       b.addEventListener('click', () => openBig(s, c));
       track.append(b);
     } else track.append(linkRow(c));

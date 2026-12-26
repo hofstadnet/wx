@@ -371,6 +371,17 @@
             ],
             "minimum": 1,
             "description": "Omtrent hvor ofte bildet oppdateres, sekunder"
+          },
+          "shots": {
+            "type": "string",
+            "pattern": "^/api/v1/cameras/[a-z0-9-]+/shots$",
+            "description": "Tidslinja med bildene de siste timene (schema/v1/camera-shots.json). Bare med når lagring er slått på for kameraet."
+          },
+          "archive_h": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 72,
+            "description": "Hvor mange timer bildene tas vare på"
           }
         }
       }

@@ -566,6 +566,38 @@ test('webkamera: knappen ved stjerna viser bildene rett under raden, sveipbare, 
   expect(api.state.camImages.length).toBe(before);
 });
 
+test('webkamera: tidslinja i det store bildet spoler, blar og spiller av bildene siste døgn', async ({ page, api }) => {
+  await page.goto('/#/stasjon/testfjell');
+  const big = page.locator('.cam-strip .cam-inline.big');
+  await expect(big.locator('.cam-shot').first().locator('.cam-tl-tag')).toHaveText('◷ 24 t');
+  await expect(big.locator('.cam-shot').nth(1).locator('.cam-tl-tag')).toHaveCount(0);
+  expect(api.state.camShots).toEqual([]);
+  await big.locator('.cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  const range = dlg.locator('input.cam-range');
+  await expect(range).toBeEnabled();
+  await expect(range).toHaveAttribute('max', '3');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  const live = await dlg.locator('img.cam-img').getAttribute('src');
+  // Forrige: det nyeste lagrede bildet, med klokkeslett
+  await dlg.getByRole('button', { name: 'Forrige bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/^kl\. \d\d:\d\d/);
+  await expect.poll(() => dlg.locator('img.cam-img').getAttribute('src')).not.toBe(live);
+  expect(api.state.camShots.length).toBeGreaterThan(0);
+  // Glidebryteren med tastatur helt til starten, så avspilling fram til nå
+  await range.focus();
+  await page.keyboard.press('Home');
+  await expect(range).toHaveValue('0');
+  await expect(dlg.getByRole('button', { name: 'Forrige bilde' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Spill av' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå', { timeout: 5000 });
+  await expect(dlg.getByRole('button', { name: 'Spill av' })).toBeVisible();
+  expect(await dlg.locator('img.cam-img').getAttribute('src')).toBe(live);
+  expect(new Set(api.state.camShots).size).toBe(3);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+});
+
 test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting når det ikke er satt opp', async ({ page, api }) => {
   await page.goto('/#/stasjon/off-1');
   await expect(page.locator('.detail-card .cam-btn')).toHaveCount(0);

@@ -12,7 +12,7 @@ import { overlayInfo, overlayTile } from './overlay.js';
 import { airspace } from './airspace.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
-import { cameraImage, cameraMap, cameraJob } from './cameras.js';
+import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -156,6 +156,15 @@ async function handleApi(req, env) {
     if (req.method === 'GET' && path === '/api/v1/camera-map') return json(await cameraMap(env.WX_DB));
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/))) {
       const r = await cameraImage(env, decodeURIComponent(m[1]), { owner: user.owner });
+      return r || json({ error: 'Ikke funnet' }, 404);
+    }
+    // Tidslinja: bildene de siste timene, bare for kameraer der lagring er slått på (archive_h), samme synlighet
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/shots$/))) {
+      const r = await cameraShots(env, decodeURIComponent(m[1]), { owner: user.owner });
+      return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
+    }
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/shots\/(\d{1,13})$/))) {
+      const r = await cameraShot(env, decodeURIComponent(m[1]), m[2], { owner: user.owner });
       return r || json({ error: 'Ikke funnet' }, 404);
     }
     // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
@@ -318,6 +327,8 @@ export default {
     if (min % 5 === 3) ctx.waitUntil(runJob(env, 'discover', () => discoverJob(env)));
     // Kameralistene (src/cameras.js): sjekkes 23 over hver time, hver liste hentes når den er gammel nok (standard daglig)
     if (min === 23) ctx.waitUntil(runJob(env, 'cameras', () => cameraJob(env)));
+    // Tidslinja for webkameraene: hvert femte minutt, nye bilder lagres og gamle slettes (src/cameras.js)
+    if (min % 5 === 2) ctx.waitUntil(runJob(env, 'camera-archive', () => cameraArchiveJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
     // Tokenene til API-et: utløpte og de til adresser uten tilgang (src/tokenapi.js)

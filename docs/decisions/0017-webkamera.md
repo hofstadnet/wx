@@ -15,8 +15,10 @@ steder. Bildene kan også vise folk, biler og hus.
    en åpen kilde tillater det, med kreditering når kilden krever det.
 3. **Bildet går gjennom Workeren** når det vises, så siden bare laster fra egen opprinnelse og kilden aldri ser
    brukerens IP. Kilden spørres høyst én gang per halve oppdateringstakt, uansett hvor mange som ser.
-4. **Ingen lagring.** Bildene lagres ikke i databasen, R2 eller nettleseren, bare i Cloudflare-hurtiglageret i noen
-   minutter. Å samle bilder over tid krever en egen beslutning.
+4. **Ingen lagring som standard.** Bildene lagres ikke i databasen eller nettleseren, bare i Cloudflare-hurtiglageret i
+   noen minutter. Tidslinja (`archive_h`, av som standard) tar vare på bildene i R2 i så mange timer, høyst 72, og
+   sletter dem etterpå. Den slås bare på der eieren har sagt ja eller vilkårene for en åpen kilde tillater lagring.
+   Lagrede bilder hentes bare bak innloggingen, med samme synlighet som kameraet.
 5. **Kameraet følger stasjonen:** det vises bare for den som ser stasjonen, så et kamera ved en privat stasjon er
    like privat.
 6. **Diskret på siden:** en kameraknapp ved stjerna. Peking viser siste bilde, et trykk åpner bildene under raden, og
@@ -28,3 +30,6 @@ steder. Bildene kan også vise folk, biler og hus.
 - Uten ja fra eieren er kameraet bare en snarvei til kildens side.
 - Bilder der folk kan kjennes igjen, bør ikke vises som bilde hos oss. Det vurderes per kamera før `mode` settes til
   `image`.
+- Tidslinja koster lite: et bilde på ca. 200 kB hvert 30. minutt er ca. 10 MB per kamera per døgn i R2.
+- Senere kan tall regnet ut fra bildene (skydekke, sikt, om toppen er synlig) lagres per time ved siden av målingene
+  og brukes i varslene. Da lagres tallene, ikke bildene, og bare for kameraer med lagring.
