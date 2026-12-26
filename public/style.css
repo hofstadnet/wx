@@ -775,6 +775,11 @@ body.split #map { height: 100%; }
 .as-tip { display: grid; gap: 2px; font-size: 13px; }
 .as-check { color: #b35c00; }
 #map-view:has(#map-sheet:not([hidden])) .as-note { display: none; }
+.notam-part { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(127, 127, 127, 0.3); }
+.notam-list summary { cursor: pointer; font-weight: 600; }
+.notam-list ol { list-style: none; margin: 4px 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.notam-list li { padding: 6px 0; border-top: 1px solid rgba(127, 127, 127, 0.3); }
+.notam-text { white-space: pre-wrap; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
 /* Webkamera (public/camera.js): merke i lista, knapp i kortet, ark med bildene og miniatyrer på stasjonssiden */
 .cam-ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; vertical-align: -0.12em; flex: none; }
 .cam-mark { display: inline-flex; margin-left: 6px; color: var(--soft); font-size: 14px; vertical-align: 1px; }

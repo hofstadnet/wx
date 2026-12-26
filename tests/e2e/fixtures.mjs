@@ -111,6 +111,12 @@ function thermal(id, model, now = Date.now()) {
     issued: new Date(h0).toISOString(), past: false, fresh: true, hours };
 }
 
+/** Oppdiktede NOTAM rundt teststasjonene (GET /api/v1/notams). */
+export const NOTAMS = {
+  available: true, missing: false, reason: null, updated_at: '2026-12-26T18:00:00Z', stale: false,
+  credit: { label: 'Offisielle NOTAM: Prøvekilden', href: 'https://notam.example.invalid/' }, notice: 'Prøvemerknad: sjekk offisielle NOTAM.', truncated: false,
+  notams: [{ id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b> FELT' }],
+};
 /** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
 export const AIRSPACE = {
   at: '2026-12-26T06:00:00Z', stale: false, missing: false, coverage: 'full', truncated: false, old: false,
@@ -143,7 +149,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -179,6 +185,7 @@ export const test = base.extend({
         return CAM[cam[1]] ? r.fulfill({ contentType: 'image/jpeg', body: CAM[cam[1]], headers: { 'Last-Modified': new Date(Date.now() - 7 * 60e3).toUTCString() } }) : r.fulfill({ status: 404, json: { error: 'Ikke funnet' } });
       }
       if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
+      if (u.pathname === '/api/v1/notams') return r.fulfill({ json: state.notams });
       if (u.pathname === '/api/v1/airspace') {
         state.airspaceAsked.push(u.searchParams.get('bbox'));
         return r.fulfill({ json: state.airspace });

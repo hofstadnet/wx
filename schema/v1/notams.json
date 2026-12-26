@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:notams",
+  "title": "NOTAM",
+  "description": "NOTAM i et område (GET /api/v1/notams?bbox=vest,sør,øst,nord), fra den felles luftromstjenesten. Bare veiledende: offisielle NOTAM gjelder. missing: tjenesten svarte ikke. available: false betyr at det ikke finnes NOTAM å vise her (reason sier hvorfor), ikke at det ikke finnes NOTAM. stale: ikke oppdatert de siste 30 minuttene. credit og notice skal vises sammen med NOTAM.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["available", "missing", "reason", "updated_at", "stale", "credit", "notice", "truncated", "notams"],
+  "properties": {
+    "available": { "type": "boolean" },
+    "missing": { "type": "boolean" },
+    "reason": { "type": ["string", "null"] },
+    "updated_at": { "type": ["string", "null"], "format": "date-time", "description": "Når NOTAM sist ble oppdatert hos tjenesten" },
+    "stale": { "type": "boolean" },
+    "credit": { "type": ["object", "null"], "additionalProperties": false, "required": ["label", "href"],
+      "properties": { "label": { "type": "string" }, "href": { "type": ["string", "null"], "pattern": "^https://" } } },
+    "notice": { "type": ["string", "null"] },
+    "truncated": { "type": "boolean", "description": "Flere enn 500 i området" },
+    "notams": { "type": "array", "maxItems": 500, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "number", "loc", "fir", "starts", "ends", "estimated", "schedule", "lower", "upper", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "number": { "type": ["string", "null"], "description": "Serie og nummer, f.eks. A1234/26" },
+        "loc": { "type": ["string", "null"], "description": "Stedet (ICAO)" },
+        "fir": { "type": ["string", "null"], "description": "Regionen (ICAO)" },
+        "starts": { "type": ["string", "null"], "format": "date-time" },
+        "ends": { "type": ["string", "null"], "format": "date-time", "description": "null: permanent" },
+        "estimated": { "type": "boolean", "description": "Sluttiden er anslått" },
+        "schedule": { "type": ["string", "null"] },
+        "lower": { "type": ["string", "null"] },
+        "upper": { "type": ["string", "null"] },
+        "text": { "type": "string" }
+      } } }
+  }
+}

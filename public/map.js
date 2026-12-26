@@ -337,6 +337,39 @@ export function asList(zones, onHover = () => {}) {
   box.append(ol, el('div', 'quiet', 'AIP og NOTAM gjelder alltid.'));
   return box;
 }
+// NOTAM i utsnittet (GET /api/v1/notams, schema/v1/notams.json). Mangler de eller er de gamle, står det, aldri at det
+// ikke finnes noen. Teksten settes som tekst (textContent), aldri som HTML.
+const hhmm = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+const when = (iso) => new Date(iso).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
+function notamItem(x) {
+  const li = el('li', 'notam');
+  li.append(el('strong', null, [x.number, x.loc].filter(Boolean).join(' ')));
+  const period = `${x.starts ? when(x.starts) : '?'} til ${x.ends ? when(x.ends) + (x.estimated ? ' (anslått)' : '') : 'permanent'}`;
+  li.append(el('div', 'quiet', period + (x.schedule ? ` · ${x.schedule}` : '') + (x.lower || x.upper ? ` · ${x.lower ?? '?'}–${x.upper ?? '?'}` : '')));
+  li.append(el('div', 'notam-text', x.text));
+  return li;
+}
+export function notamPart(n) {
+  const box = el('div', 'notam-part');
+  const link = (c) => { if (!c?.href) return el('span', null, c?.label || ''); const a = el('a', null, c.label); a.href = c.href; a.rel = 'noopener noreferrer'; a.target = '_blank'; return a; };
+  const tail = () => { box.append(' ', n?.notice || 'Sjekk alltid offisielle NOTAM før flyging.'); if (n?.credit) box.append(' ', link(n.credit), '.'); };
+  if (!n || n.missing) { box.append(el('strong', null, 'NOTAM mangler nå: tjenesten svarer ikke.')); tail(); return box; }
+  if (!n.available) { box.append(el('strong', null, 'NOTAM vises ikke her ennå.')); tail(); return box; }
+  const age = n.updated_at ? `oppdatert kl. ${hhmm(n.updated_at)}` : 'aldri oppdatert';
+  if (n.stale) box.append(el('strong', null, `NOTAM kan være utdatert (${age}).`), ' ');
+  const count = n.notams.length;
+  if (!count) box.append(`Fant ingen NOTAM i utsnittet i våre data${n.stale ? '' : ` (${age})`}, men de kan mangle.`);
+  else {
+    const d = el('details', 'notam-list');
+    d.append(el('summary', null, `${count}${n.truncated ? '+' : ''} NOTAM i utsnittet${n.stale ? '' : ` (${age})`}`));
+    const ol = el('ol');
+    for (const x of n.notams) ol.append(notamItem(x));
+    d.append(ol);
+    box.append(d);
+  }
+  tail();
+  return box;
+}
 /** Teksten under kartet: hvor luftrommet kommer fra, når det er hentet, og at AIP og NOTAM gjelder. */
 export function asNote(r) {
   const p = el('span', 'as-note-text');
@@ -370,12 +403,15 @@ async function asDraw() {
   const key = box.join(',');
   if (key === asKey) return;
   asKey = key;
-  let r;
+  let r, notam;
+  // NOTAM for det samme området hentes samtidig. Feiler det, sier siden at NOTAM mangler.
+  const nq = get(`/api/v1/notams?bbox=${key}`).catch(() => ({ missing: true, available: false, notams: [] }));
   try { r = await get(`/api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
+  try { notam = await nq; } catch { notam = { missing: true, available: false, notams: [] }; }
   if (!asOn || key !== asKey) return;
   // Feilet det, prøves samme område igjen neste gang kartet flyttes
   if (r.missing) asKey = '';
-  r = { ...r, clipped };
+  r = { ...r, clipped, notam };
   asLayer.clearLayers(); asHl = null;
   asZones = r.zones || [];
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små

@@ -11,6 +11,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
 import { airspace } from './airspace.js';
+import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
@@ -155,6 +156,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Luftrommet i et område fra den felles luftromstjenesten (src/airspace.js, schema/v1/airspace.json)
     if (req.method === 'GET' && path === '/api/v1/airspace') {
       const r = await airspace(env, url.searchParams.get('bbox'));
+      return json(r.body, r.status);
+    }
+    // NOTAM i et område fra den felles luftromstjenesten (src/notams.js, schema/v1/notams.json)
+    if (req.method === 'GET' && path === '/api/v1/notams') {
+      const r = await notams(env, url.searchParams.get('bbox'));
       return json(r.body, r.status);
     }
     // Siste bilde fra et webkamera, gjennom Workeren og uten lagring (src/cameras.js). Bare kameraer som viser bilder hos

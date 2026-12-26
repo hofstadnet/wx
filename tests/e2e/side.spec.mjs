@@ -564,7 +564,27 @@ test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes no
     await page.getByRole('button', { name: 'Zoom inn' }).click();
     await page.waitForTimeout(400);
   }
-  await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+  await expect(page.locator('#as-note .as-note-text')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
+
+test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noen', async ({ page, api }) => {
+  api.set({ notams: { available: false, missing: false, reason: 'NOTAM vises ikke ennå', updated_at: null, stale: true, credit: null, notice: null, truncated: false, notams: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('.notam-part').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('.notam-part')).toContainText('NOTAM vises ikke her ennå.');
+  await expect(page.locator('.notam-part')).toContainText('Sjekk alltid offisielle NOTAM før flyging.');
+  await expect(page.locator('.notam-part')).not.toContainText('ingen NOTAM');
+  api.set({ notams: { ...api.state.notams, available: true, stale: true, updated_at: '2026-12-26T10:00:00Z', notams: [] } });
+  await page.getByRole('button', { name: 'Zoom ut' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await expect(page.locator('.notam-part')).toContainText(/NOTAM kan være utdatert \(oppdatert kl\. \d\d:\d\d\)\./);
+  await expect(page.locator('.notam-part')).toContainText('Fant ingen NOTAM i utsnittet i våre data, men de kan mangle.');
 });
 
 // Funn fra en uavhengig gjennomgang: ukjent dekning så ut som «ingen soner», og et område som feilet ble ikke spurt
