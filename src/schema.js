@@ -1,7 +1,8 @@
 // Tabellene i værdatabasen (D1, binding WX_DB). Lages ved første bruk. Nye kolonner legges til med addColumn.
 //
 // - stations: stasjonene, med posisjon, høyde og tidssone. Navn og kreditering vises på siden.
-// - stations.visibility: owner (bare eieren) eller all (alle med tilgang). Håndheves i src/api.js.
+// - stations.visibility: owner (bare eieren), vip (VIP og Admin i Konto) eller all (alle med tilgang). Håndheves i
+//   src/api.js med src/viewer.js.
 // - feeds: hvor og hvordan hver stasjon hentes. Adressen ligger bare her, aldri i koden, testene eller loggene.
 //   enabled er 0 til det er avklart at kilden kan hentes (for private stasjoner: et ja fra eieren).
 // - obs: målingene i enhetene fra datakontrakten, én rad per stasjon og tid (UTC-sekunder).

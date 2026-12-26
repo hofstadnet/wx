@@ -6,6 +6,7 @@
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
 
 import { isKontoPath, konto } from './konto.js';
+import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -37,10 +38,10 @@ import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
 import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
 
-// Stasjonslista per visning (eier / andre) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
+// Stasjonslista per visning (eier, VIP, andre, og unntak per person, src/viewer.js) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
 let cacheDb = null, cache = null;
 function stationCache(env) {
-  if (cacheDb !== env.WX_DB) { cacheDb = env.WX_DB; cache = new StationCache((scope) => stations(env.WX_DB, { owner: scope === 'o' })); }
+  if (cacheDb !== env.WX_DB) { cacheDb = env.WX_DB; cache = new StationCache((scope) => stations(env.WX_DB, { owner: viewerFromScope(scope) })); }
   return cache;
 }
 
@@ -74,11 +75,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req)) return json({ error: 'Ingen tilgang' }, 403);
   try {
-    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, version: VERSION });
+    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
       // Hurtiglager per visning; feiler databasen, gis forrige liste i inntil ti minutter (src/stationcache.js)
-      const scope = user.owner ? 'o' : 'u';
+      const scope = scopeOf(viewerOf(user));
       const stale = (e) => console.log(JSON.stringify({ job: 'api', error: errorCode(e), stale: true }));
       // Med since (byggetidspunktet for lista siden har) bare det som er endret, så siden slipper å hente alle hvert minutt
       if (url.searchParams.has('since')) {
@@ -93,21 +94,21 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
       const from = p.has('from') ? toUnix(p.get('from')) : to - 86400;
-      const obs = await observations(env.WX_DB, m[1], from, to, { owner: user.owner });
+      const obs = await observations(env.WX_DB, m[1], from, to, { owner: viewerOf(user) });
       return obs ? json(obs) : json({ error: 'Ikke funnet' }, 404);
     }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/hours$/))) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
       const from = p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400;
-      const h = (await hours(env.WX_DB, [m[1]], from, to, { owner: user.owner }))[m[1]];
+      const h = (await hours(env.WX_DB, [m[1]], from, to, { owner: viewerOf(user) }))[m[1]];
       return h ? json(h) : json({ error: 'Ikke funnet' }, 404);
     }
     // Varselet og treffsikkerheten fra varselmodulen (FcApi). Bare for stasjoner brukeren ser; private stasjoner har
     // ingen varsler der. Feil hos modulen gir 503, og resten av siden virker som før.
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(forecast|verify)$/))) {
       const id = decodeURIComponent(m[1]);
-      if (!(await stationVisible(env.WX_DB, id, user.owner))) return json({ error: 'Ikke funnet' }, 404);
+      if (!(await stationVisible(env.WX_DB, id, viewerOf(user)))) return json({ error: 'Ikke funnet' }, 404);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
         if (m[2] === 'forecast') return json(await env.FC.ahead(id));
@@ -120,7 +121,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Termikk og sounding fra varselmodulen (beslutning 0013): de neste døgnene, eller én dag fra arkivet med ?date
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/))) {
       const id = decodeURIComponent(m[1]), q = url.searchParams;
-      if (!(await stationVisible(env.WX_DB, id, user.owner))) return json({ error: 'Ikke funnet' }, 404);
+      if (!(await stationVisible(env.WX_DB, id, viewerOf(user)))) return json({ error: 'Ikke funnet' }, 404);
       const model = q.get('model'), date = q.get('date');
       if ((model != null && !/^[a-z0-9-]{2,20}$/.test(model)) || (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return json({ error: 'ugyldig model eller date' }, 400);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
@@ -172,16 +173,16 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Lenken til kamerakartet rundt en stasjon, fra databasen (src/cameras.js)
     if (req.method === 'GET' && path === '/api/v1/camera-map') return json(await cameraMap(env.WX_DB));
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/))) {
-      const r = await cameraImage(env, decodeURIComponent(m[1]), { owner: user.owner });
+      const r = await cameraImage(env, decodeURIComponent(m[1]), { owner: viewerOf(user) });
       return r || json({ error: 'Ikke funnet' }, 404);
     }
     // Tidslinja: bildene de siste timene, bare for kameraer der lagring er slått på (archive_h), samme synlighet
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/shots$/))) {
-      const r = await cameraShots(env, decodeURIComponent(m[1]), { owner: user.owner });
+      const r = await cameraShots(env, decodeURIComponent(m[1]), { owner: viewerOf(user) });
       return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
     }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/shots\/(\d{1,13})$/))) {
-      const r = await cameraShot(env, decodeURIComponent(m[1]), m[2], { owner: user.owner });
+      const r = await cameraShot(env, decodeURIComponent(m[1]), m[2], { owner: viewerOf(user) });
       return r || json({ error: 'Ikke funnet' }, 404);
     }
     // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
@@ -215,12 +216,12 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     if (req.method === 'GET' && path === '/api/v1/near') {
       const p = url.searchParams;
-      return json(await stationsNear(env.WX_DB, p.get('lat'), p.get('lon'), p.get('km') || 30, { owner: user.owner }));
+      return json(await stationsNear(env.WX_DB, p.get('lat'), p.get('lon'), p.get('km') || 30, { owner: viewerOf(user) }));
     }
     if (req.method === 'GET' && path === '/api/v1/lapse') {
       const p = url.searchParams;
       const at = p.get('time') ? toUnix(p.get('time')) : undefined;
-      return json(await lapseNear(env.WX_DB, p.get('lat'), p.get('lon'), { at, owner: user.owner }));
+      return json(await lapseNear(env.WX_DB, p.get('lat'), p.get('lon'), { at, owner: viewerOf(user) }));
     }
     // Tokenene til API-et og MCP: hver bruker ser og trekker tilbake sine egne
     if (req.method === 'GET' && path === '/api/me/tokens') return json(await listTokens(env.WX_DB, user.email));
