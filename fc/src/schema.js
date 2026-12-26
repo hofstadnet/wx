@@ -74,21 +74,27 @@ const COLUMNS = [
   ['fc_points', 'train_next', 'TEXT'],
 ];
 
-const ready = new WeakMap();
+// Bare at skjemaet ER sjekket huskes, aldri et løfte som venter: et løfte som startes i ett kall og deles, henger for
+// alltid hvis det første kallet avsluttes underveis (samme feil som i src/schema.js, des. 2026).
+const done = new WeakSet();
 
-export function ensureSchema(db) {
-  let p = ready.get(db);
-  if (!p) {
-    p = (async () => {
-      await db.batch(TABLES.map((s) => db.prepare(s)));
-      for (const [table, col, def] of COLUMNS) await addColumn(db, table, col, def);
-    })().catch((e) => { ready.delete(db); throw e; });
-    ready.set(db, p);
+export async function ensureSchema(db) {
+  if (done.has(db)) return;
+  await db.batch(TABLES.map((s) => db.prepare(s)));
+  const have = new Map();
+  for (const [table, col, def] of COLUMNS) {
+    if (!have.has(table)) have.set(table, new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name)));
+    if (!have.get(table).has(col)) { await addColumn(db, table, col, def); have.get(table).add(col); }
   }
-  return p;
+  done.add(db);
 }
 
 export async function addColumn(db, table, col, def) {
   const { results } = await db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!results.some((r) => r.name === col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`).run();
+  if (results.some((r) => r.name === col)) return;
+  try {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`).run();
+  } catch (e) {
+    if (!/duplicate column/i.test(String(e?.message))) throw e;
+  }
 }
