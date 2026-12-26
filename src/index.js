@@ -60,6 +60,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     return new Response(null, { status: 302, headers: { Location: user ? '/' : '/?ingen-tilgang', 'Cache-Control': 'no-store' } });
   }
   if (!user) return json({ error: 'Ingen tilgang' }, 403);
+  // Flylogg svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
+  if (user.unavailable) {
+    console.log(JSON.stringify({ job: 'access', error: 'flights_unavailable' }));
+    return json({ error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' }, 503);
+  }
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req)) return json({ error: 'Ingen tilgang' }, 403);
   try {
