@@ -139,25 +139,36 @@ test('no_cache: bildet går rett gjennom uten hurtiglager', async () => {
   assert.equal(await cameraImage({ WX_DB: db }, 'kam-1', { owner: false, fetcher: async () => { throw new Error('nei'); } }), null, 'privat stasjon: bare eieren');
 });
 
-test('kameraer med posisjon vises ved stasjonene innenfor near_m, også fra et privat sted, og bildet er åpent for innloggede', async () => {
+test('nærhet avgjør bare hvor et kamera vises: et kamera ved et privat sted er privat til audience er all', async () => {
   const db = await setup();
   await putStation(db, 'nabo-1', { name: 'Nabo', kind: 'official', visibility: 'all' });
   await putStation(db, 'langt-1', { name: 'Langt unna', kind: 'official', visibility: 'all' });
   await db.prepare('UPDATE stations SET lat = ?, lon = ? WHERE id = ?').bind(61.03, 9.5, 'nabo-1').run();
   await db.prepare('UPDATE stations SET lat = ?, lon = ? WHERE id = ?').bind(61.2, 9.5, 'langt-1').run();
-  // Kamera på det private stedet med near_m: vises også ved naboen (ca. 3,3 km)
-  await db.prepare("UPDATE cameras SET mode = 'image', lat = 61.0, lon = 9.5, near_m = 4000 WHERE id = 'kam-1'").run();
+  // Kamera på det private stedet med posisjon og near_m, men uten utvidet publikum
+  await db.prepare("UPDATE cameras SET mode = 'image', lat = 61.0, lon = 9.5, near_m = 4000, archive_h = 24 WHERE id = 'kam-1'").run();
   // Kamera fra en liste uten stasjon, 300 m fra naboen
   await db.prepare(`INSERT INTO cameras (id, name, mode, image_url, lat, lon, source) VALUES ('liste-1', 'Veikryss mot nord', 'image', 'https://bilde.example.invalid/v.jpg', 61.0327, 9.5, 'liste')`).run();
-  const other = await stations(db, { owner: false });
-  const by = Object.fromEntries(other.map((s) => [s.id, s.cameras?.map((c) => c.id) ?? null]));
-  assert.deepEqual(by['nabo-1'], ['liste-1', 'kam-1'], 'nærmeste først');
-  assert.equal(by['langt-1'], null);
-  const own = await stations(db, { owner: true });
-  assert.deepEqual(own.find((s) => s.id === 'mast-a').cameras.map((c) => c.id), ['kam-1', 'kam-2']);
   const fetcher = async () => new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } });
-  assert.equal((await cameraImage({ WX_DB: db }, 'kam-1', { owner: false, fetcher })).status, 200);
-  assert.equal((await cameraImage({ WX_DB: db }, 'liste-1', { owner: false, fetcher })).status, 200);
+  const RAW = { list: async () => ({ objects: [], truncated: false }) };
+  const env = { WX_DB: db, RAW };
+  const seen = async (owner) => Object.fromEntries((await stations(db, { owner })).map((s) => [s.id, s.cameras?.map((c) => c.id) ?? null]));
+  let by = await seen(false);
+  assert.deepEqual(by['nabo-1'], ['liste-1'], 'det private kameraet vises ikke via naboen');
+  assert.equal(by['langt-1'], null);
+  // Samme avgjørelse for siste bilde og tidslinja
+  assert.equal(await cameraImage(env, 'kam-1', { owner: false, fetcher }), null);
+  assert.equal(await cameraShots(env, 'kam-1', { owner: false }), null);
+  assert.equal(await cameraShot(env, 'kam-1', String(Date.now() - 60e3), { owner: false }), null);
+  assert.equal((await cameraImage(env, 'liste-1', { owner: false, fetcher })).status, 200);
+  // Eieren ser det ved stedet
+  assert.deepEqual((await stations(db, { owner: true })).find((s) => s.id === 'mast-a').cameras.map((c) => c.id), ['kam-1', 'kam-2']);
+  // Med ja fra eieren (audience 'all'): alle innloggede, og nærmeste først ved naboen
+  await db.prepare("UPDATE cameras SET audience = 'all' WHERE id = 'kam-1'").run();
+  by = await seen(false);
+  assert.deepEqual(by['nabo-1'], ['liste-1', 'kam-1']);
+  assert.equal((await cameraImage(env, 'kam-1', { owner: false, fetcher })).status, 200);
+  assert.ok(await cameraShots(env, 'kam-1', { owner: false }));
 });
 
 test('kameralista: feltene fra oppsettet, bare https og gyldige punkter, og de som forsvinner, slås av', async () => {
@@ -265,8 +276,42 @@ test('tidslinja: shots og archive_h er med i stasjonen og følger skjemaet', asy
   const db = await setup();
   await db.prepare("UPDATE cameras SET archive_h = 500 WHERE id = 'kam-3'").run();
   const c = toCamera({ id: 'kam-3', name: 'Utsikt', mode: 'image', image_url: 'https://bilde.example.invalid/siste.jpg', archive_h: 500 });
-  assert.equal(c.archive_h, 72);
+  assert.equal(c.archive_h, 24, 'høyst ett døgn, som personvernsiden lover');
   assert.equal(c.shots, '/api/v1/cameras/kam-3/shots');
   const link = toCamera({ id: 'kam-2', name: 'L', mode: 'link', page_url: 'https://x.example.invalid/', archive_h: 24 });
   assert.equal(link.shots, undefined);
+});
+
+test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing fra lagret markør, aldri eldre enn ett døgn', async () => {
+  const db = await setup();
+  const t0 = Date.parse('2026-01-10T12:00:00Z');
+  for (let i = 0; i < 31; i++) {
+    await db.prepare(`INSERT INTO cameras (id, name, mode, image_url, refresh_s, archive_h, lat, lon)
+      VALUES (?, 'Syntetisk', 'image', ?, 1800, 24, 60, 10)`).bind(`syn-${i}`, `https://bilde.example.invalid/${i}.jpg`).run();
+  }
+  const RAW = memoryR2();
+  // 20 500 gamle objekter fra et kamera uten tidslinje, og ett 25 timer gammelt bilde fra et kamera med
+  for (let i = 0; i < 20500; i++) RAW.m.set(`cam/borte/${String(t0 - 3 * 86400e3 + i).padStart(13, '0')}`, { body: JPEG, httpMetadata: {}, customMetadata: {} });
+  RAW.m.set(`cam/syn-0/${String(t0 - 25 * 3600e3).padStart(13, '0')}`, { body: JPEG, httpMetadata: {}, customMetadata: {} });
+  const env = { WX_DB: db, RAW };
+  // Selv før jobben har kjørt, vises ikke bilder eldre enn ett døgn
+  assert.equal((await cameraShots(env, 'syn-0', { now: t0 })).shots.length, 0);
+  assert.equal(await cameraShot(env, 'syn-0', String(t0 - 25 * 3600e3), { now: t0 }), null);
+  let n = 0;
+  const fetcher = async (u) => { n++; return new Response(new Uint8Array([...JPEG, n % 251, (n >> 8) % 251]), { headers: { 'Content-Type': 'image/jpeg' } }); };
+  const r1 = await cameraArchiveJob(env, { fetcher, now: t0 });
+  assert.equal(r1.saved, 30, 'høyst 30 per kjøring');
+  // Neste kjøring tar kameraet som ventet
+  const r2 = await cameraArchiveJob(env, { fetcher, now: t0 + 5 * 60e3 });
+  assert.equal(r2.saved, 1);
+  assert.equal([...RAW.m.keys()].filter((k) => /^cam\/syn-\d+\//.test(k)).length, 31);
+  // Feiingen fortsetter fra markøren til alt det gamle er borte
+  for (let i = 0; i < 25 && [...RAW.m.keys()].some((k) => k.startsWith('cam/borte/')); i++) await cameraArchiveJob(env, { fetcher, now: t0 + (2 + i) * 5 * 60e3 });
+  assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/borte/')).length, 0);
+  assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/syn-0/')).every((k) => Number(k.split('/')[2]) >= t0 - 86400e3), true);
+  // Tidslinja slått av: bildene slettes, og ingenting vises
+  await db.prepare("UPDATE cameras SET archive_h = 0 WHERE id LIKE 'syn-%'").run();
+  for (let i = 0; i < 3; i++) await cameraArchiveJob(env, { fetcher, now: t0 + 3 * 3600e3 + i * 300e3 });
+  assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/syn-')).length, 0);
+  assert.equal(await cameraShots(env, 'syn-1', { now: t0 }), null);
 });

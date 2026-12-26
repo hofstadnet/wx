@@ -16,14 +16,18 @@ steder. Bildene kan også vise folk, biler og hus.
 3. **Bildet går gjennom Workeren** når det vises, så siden bare laster fra egen opprinnelse og kilden aldri ser
    brukerens IP. Kilden spørres høyst én gang per halve oppdateringstakt, uansett hvor mange som ser.
 4. **Ingen lagring som standard.** Bildene lagres ikke i databasen eller nettleseren, bare i Cloudflare-hurtiglageret i
-   noen minutter. Tidslinja (`archive_h`, av som standard) tar vare på bildene i R2 i så mange timer, høyst 72, og
+   noen minutter. Tidslinja (`archive_h`, av som standard) tar vare på bildene i R2 i så mange timer, høyst 24 (som personvernsiden lover), og
    sletter dem etterpå. Den slås bare på der eieren har sagt ja eller vilkårene for en åpen kilde tillater lagring.
-   Lagrede bilder hentes bare bak innloggingen, med samme synlighet som kameraet.
-5. **Kameraet følger stasjonen:** det vises bare for den som ser stasjonen, så et kamera ved en privat stasjon er
-   like privat.
+   Lagrede bilder hentes bare bak innloggingen, med samme synlighet som kameraet. Jobben går gjennom kameraene på tur
+   og feier hele `cam/` fra en lagret markør, og R2 sletter i tillegg alt under `cam/` etter ett døgn, så bildene
+   forsvinner også når jobben svikter. Bilder eldre enn `archive_h` vises aldri, selv om de ikke er slettet ennå.
+5. **Kameraet følger stasjonen** (`audience` `station`, standard): det vises bare for den som ser stasjonen, så et
+   kamera ved en privat stasjon er like privat. `audience` `all` (alle innloggede) settes bare etter ja fra eieren.
+   Kameraer fra en åpen kameraliste har ingen stasjon og er åpne. Samme regel gjelder lista, siste bilde og tidslinja.
 6. **Diskret på siden:** en kameraknapp ved stjerna. Peking viser siste bilde, et trykk åpner bildene under raden, og
    stasjonssiden har dem åpne. Bildene lastes først når de vises, og vinden står alltid først.
-7. **Kameraer med posisjon** vises ved stasjonene innenfor `near_m` meter. Kameralister (GeoJSON) hentes automatisk
+7. **Åpne kameraer med posisjon** vises også ved stasjonene innenfor `near_m` meter. Nærheten avgjør bare hvor et
+   kamera vises, aldri hvem som ser det. Kameralister (GeoJSON) hentes automatisk
    med feltnavnene i oppsettet, så koden ikke kjenner kilden.
 
 ## Konsekvenser
