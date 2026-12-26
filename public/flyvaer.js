@@ -14,6 +14,19 @@ const dayName = (date, today) => {
   return d.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'short' });
 };
 const pad = (h) => String(h).padStart(2, '0');
+const OSLO = 'Europe/Oslo';
+/** Datoen i Norge nå (åååå-mm-dd), regnet ved visning, ikke da flyværet ble regnet ut. */
+export const osloDate = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: OSLO });
+const clock = (iso) => new Intl.DateTimeFormat('nb-NO', { timeZone: OSLO, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+
+/** «kl. 09–12 og 14–18» fra tidsrommene (UTC). Atskilte tidsrom står hver for seg. Faller tilbake på best for eldre svar. */
+export function periodText(day) {
+  const ps = Array.isArray(day.periods) ? day.periods : day.best ? [{ from: null, to: null, h: day.best }] : [];
+  if (!ps.length) return '';
+  const parts = ps.map((p) => (p.h ? `${pad(p.h[0] - 1)}–${pad(p.h[1])}` : `${clock(p.from)}–${clock(p.to)}`));
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} og ${parts.at(-1)}` : parts[0];
+  return `innenfor grensene kl. ${list}${ps.length > 1 ? ' (timer utenfor grensene mellom)' : ''}`;
+}
 
 let data = null, chosen = null;
 // Under utprøving: siden viser ingen rangering før grensene og dagslyset er kontrollert mot offisielle varsler. ?utproving viser den.
@@ -47,7 +60,8 @@ export function siteRow(site, day) {
   const bar = el('span', 'ol-bar');
   bar.append(el('span', `ol-fill s${Math.round(day.score / 10)}`));
   const facts = [];
-  if (day.best) facts.push(`innenfor grensene kl. ${pad(day.best[0] - 1)}–${pad(day.best[1])}`);
+  const when = periodText(day);
+  if (when) facts.push(when);
   if (day.wind_ms) facts.push(`vind ${num(day.wind_ms[0])}–${num(day.wind_ms[2])} m/s${day.dir_deg != null ? ` fra ${compass(day.dir_deg)}` : ''}`);
   if (day.gust_max_ms != null) facts.push(`kast opptil ${num(day.gust_max_ms)} i minst én modell`);
   const split = day.agree * 2 < day.models;
@@ -69,10 +83,10 @@ export function fromText(info = modelInfo()) {
 
 function render() {
   const days = [...new Set(data.sites.flatMap((s) => s.days.map((d) => d.date)))].sort();
-  const today = data.sites.flatMap((s) => s.days).find((d) => d.today)?.date || days[0];
-  if (!chosen || !days.includes(chosen)) chosen = days[0];
+  const today = osloDate();
+  if (!chosen || !days.includes(chosen)) chosen = days.find((d) => d >= today) || days.at(-1);
   $('.ol-days').replaceChildren(...days.map((d) => {
-    const b = el('button', null, dayName(d, today));
+    const b = el('button', null, d < today ? `${dayName(d, today)} (har vært)` : dayName(d, today));
     b.type = 'button';
     b.setAttribute('aria-pressed', String(d === chosen));
     b.addEventListener('click', () => { chosen = d; render(); });
@@ -83,7 +97,15 @@ function render() {
   $('#ol-list').replaceChildren(...rows.map((x) => siteRow(x.s, x.d)));
   const l = data.limits || {};
   $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s og høyst ${l.GUST_SPREAD} over snittet, ikke nedbør, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
-  $('#ol-status').textContent = rows.length ? '' : 'Ingen startsteder med sektorer har varsel for denne dagen.';
+  $('#ol-status').textContent = !rows.length ? 'Ingen startsteder med sektorer har varsel for denne dagen.' : staleText(data, chosen, today);
+}
+
+/** Varsel om at dagen har vært, eller at utregningen er gammel. Tom ellers. */
+export function staleText(d, date, today = osloDate(), now = Date.now()) {
+  const when = new Date(d.generated).toLocaleString('nb-NO', { timeZone: OSLO, weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (date < today) return `Dagen har vært. Dette er varselet som ble regnet ut ${when}, bare som historikk.`;
+  if (now - Date.parse(d.generated) > 12 * 3600e3) return `Flyværet ble sist regnet ut ${when} og kan være utdatert.`;
+  return '';
 }
 
 async function load() {
@@ -99,5 +121,9 @@ async function load() {
 
 if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
   if (TRIAL && !trialOpen()) $('#ol-status').textContent = 'Under utprøving. Rangeringen vises ikke før den er kontrollert mot målinger og offisielle varsler. Se varselet på stasjonssiden i mellomtiden.';
-  else load();
+  else {
+    load();
+    // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
+  }
 }

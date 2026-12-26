@@ -186,6 +186,17 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(page.locator('#ol-foot')).toContainText('ikke med');
   await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
   await expect(rows.first()).toContainText('Feilfjellet');
+  await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
+});
+
+test('flyværet: «i dag» regnes ved visning, og en dag som har vært, vises som historikk med dato', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 864e5 });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('.ol-days button[aria-pressed="true"]')).toHaveText('I dag');
+  await expect(page.locator('.ol-days button').first()).toContainText('(har vært)');
+  await page.locator('.ol-days button').first().click();
+  await expect(page.locator('#ol-status')).toContainText('Dagen har vært');
+  await expect(page.locator('#ol-status')).toContainText('historikk');
 });
 
 test('termikken: sounding per time, bytte av modell og time, og lenke fra flyværet og stasjonen', async ({ page, api }) => {
