@@ -939,3 +939,7 @@ a.cam-row:hover { background: var(--surface-3); }
   .lp-box { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72%; border-radius: var(--r) var(--r) 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   #map-view:has(#lp-box:not([hidden])) :is(.map-mode, .map-legend, .map-ov, .map-credit) { display: none; }
 }
+/* Stjerna til de andre målerne på samme sted, i kortet */
+.also-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; }
+.also-line .star { display: inline-grid; min-width: 36px; min-height: 36px; margin: -6px -6px -6px auto; }
+.also-line .star svg { width: 20px; height: 20px; }

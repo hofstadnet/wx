@@ -94,7 +94,7 @@ const meta = (s, km, opts) => el('span', 'meta', null, sourceTag(s), onlyYou(s),
  * Alle målerne på samme sted, hver på sin linje med eget navn (fra databasen), vind, kast, retning og alder, og et
  * varsel når de spriker. Hovedmåleren står først.
  */
-function alsoBlock(s, cls = 'also') {
+function alsoBlock(s, cls = 'also', ctx = null) {
   if (!s.also?.length) return null;
   const box = el('div', cls);
   const base = s.placeName || s.name;
@@ -109,6 +109,8 @@ function alsoBlock(s, cls = 'also') {
       const go = el('a', 'also-go', 'Grafer');
       go.href = stationHref(o);
       line.append(' · ', go);
+      // Hver måler har egen stjerne: et sted som står i et kort, vises ikke igjen lenger ned, så stjerna må være her
+      if (ctx?.toggleFav) line.append(starButton(o, ctx));
     }
     box.append(line);
   }
@@ -184,7 +186,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   body.append(dir);
   art.append(body);
 
-  art.append(alsoBlock(s) || '');
+  art.append(alsoBlock(s, 'also', ctx) || '');
   if (compact) return art;
   const facts = [];
   const gu = gustiness(o.wind_ms, o.gust_ms);
