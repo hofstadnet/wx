@@ -138,6 +138,7 @@ test('sammendraget følger hofstadnet-status/1, uten navn eller adresser, og sen
   for (const id of Object.keys(JOBS)) await saveJob(db, id, { at: at - 60, ms: 10 });
   await saveJob(db, 'report', { at: at - 30, ms: 10, error: 'tidsavbrudd' });
   record({ WX_DB: db }, null, '/api/v1/stations', 200, 100, at * 1000);
+  record({ WX_DB: db }, null, '/api/v1/stations', 500, 100, (at - 120) * 1000);
   await measure(db, at);
   await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t1', 'eier@example.invalid', 'hemmelig', 'h1', ?1, ?2)").bind(at * 1000 - 5000, at * 1000 + 9e9).run();
   await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t2', 'annen@example.invalid', 'hemmelig', 'h2', ?1, ?2)").bind(at * 1000 - 4000, at * 1000 + 9e9).run();
@@ -146,12 +147,16 @@ test('sammendraget følger hofstadnet-status/1, uten navn eller adresser, og sen
   assert.deepEqual(snap.detail.events.filter((e) => e.action === 'token.create').map((e) => e.by), ['user', 'owner']);
   assert.equal(snap.state, 'ok'); // sendingen som feiler, gjør ikke wx usunn
   assert.deepEqual(snap.sources, { total: 2, fresh: 2 });
-  assert.equal(snap.api_24h.requests, 1);
+  assert.equal(snap.api_24h.requests, 2);
   assert.ok(JSON.stringify(snap).length < 48 * 1024);
   // Detaljene til Avansert: dagens kall, jobbene og hendelsene, men aldri e-post eller tokennavn
-  assert.equal(snap.detail.api_days.at(-1).requests, 1);
+  assert.equal(snap.detail.api_days.at(-1).requests, 2);
   assert.ok(snap.detail.jobs.some((j) => j.id === 'report' && j.state === 'failed' && j.error));
   assert.ok(snap.detail.events.some((e) => e.action === 'job.report' && e.kind === 'error'));
+  // Feil i API-et kommer i loggen med riktig tid (last_error er lagret i sekunder)
+  const apiErr = snap.detail.events.find((e) => e.action === 'api.v1/stations');
+  assert.equal(apiErr?.at, new Date((at - 120) * 1000).toISOString());
+  assert.equal(snap.detail.areas_7d.find((a) => a.area === 'v1/stations').last_error_at, apiErr.at);
   const text = JSON.stringify(snap);
   for (const bad of ['example.invalid', 'hemmelig', 'st-a', 'f-a', 'Testfjellet', 'fields-now']) assert.ok(!text.includes(bad), bad);
 
