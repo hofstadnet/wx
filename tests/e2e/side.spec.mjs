@@ -485,13 +485,17 @@ test('kildene: én kort linje under lista med bare kilder som har stasjoner, og 
   await note.getByRole('link', { name: 'Kilder og lisenser' }).click();
   await expect(page).toHaveURL(/#\/kilder$/);
   const body = page.locator('#src-body');
-  await expect(body.locator('li')).toHaveCount(2);
+  await expect(body.locator('ul').first().locator('li')).toHaveCount(2);
   await expect(body).toContainText('Oppdiktet beskrivelse');
   await expect(body.getByRole('link', { name: 'Testlisens 1.0' })).toHaveAttribute('href', 'https://lisens.example.invalid/');
   await expect(body).toContainText('Kilde B (testlisens)');
   await expect(body).toContainText('1 stasjon');
   await expect(body.getByRole('link', { name: 'Kilde B (testlisens)' })).toHaveAttribute('href', 'https://b.example.invalid/');
   await expect(body).not.toContainText('Kilde D');
+  // Andre data (stedsnavn og grenser) vises uten stasjoner
+  await expect(body).toContainText('Andre data');
+  await expect(body.getByRole('link', { name: 'Teststeder, testlisens' })).toHaveAttribute('href', 'https://steder.example.invalid/');
+  await expect(body).toContainText('Stedsnavn og grenser (oppdiktet)');
 });
 
 test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva den andre kilden sier', async ({ page, api }) => {

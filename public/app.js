@@ -11,7 +11,7 @@ import { loadMeasurements, loadForecast } from './detail.js';
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
 const NEAREST = 3;
-const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace' };
+const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace' };
 // Tabellen viser så mange rader først, og «Vis flere» legger til like mange
 const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
@@ -333,7 +333,23 @@ function renderSources() {
       el('p', 'src-meta', null, x.license ? licenseEl(x) : null,
         el('span', null, `${x.n} ${x.n === 1 ? 'stasjon' : 'stasjoner'}${x.group_label && x.group_label !== x.label ? ` · ${x.group_label}` : ''}`))));
   }
-  $('#src-body').replaceChildren(list.length ? ul : el('p', 'quiet', 'Ingen stasjoner er hentet ennå.'));
+  const parts = [list.length ? ul : el('p', 'quiet', 'Ingen stasjoner er hentet ennå.')];
+  // Andre data siden bruker (stedsnavn, grenser), med kreditering fra databasen. Vises selv uten stasjoner.
+  if (datasets.length) {
+    const dl = el('ul', 'src-list');
+    for (const d of datasets) dl.append(el('li', null, null, el('p', 'src-name', null, credit(d)), d.description ? el('p', 'src-desc', d.description) : null));
+    parts.push(el('h2', 'src-h2', 'Andre data'), dl);
+  }
+  $('#src-body').replaceChildren(...parts);
+}
+
+/** Datasettene fra GET /api/v1/sources (datasets): bare tekst og https-lenker. */
+let datasets = [];
+function setDatasets(list) {
+  datasets = (Array.isArray(list) ? list : []).filter((d) => d && typeof d.credit === 'string' && d.credit.trim()).map((d) => ({
+    credit: d.credit.trim(), credit_url: typeof d.credit_url === 'string' && /^https:\/\//.test(d.credit_url) ? d.credit_url : null,
+    description: typeof d.description === 'string' && d.description.trim() ? d.description.trim() : null,
+  }));
 }
 
 
@@ -901,10 +917,10 @@ async function main() {
   }
   let out = false;
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.
-  const useSources = (list) => { setSources(list); renderSourceNote(); };
-  useSources(store.get(LS.sources, []));
+  const useSources = (list, sets) => { setSources(list); setDatasets(sets); renderSourceNote(); if (route().view === 'sources') renderSources(); };
+  useSources(store.get(LS.sources, []), store.get(LS.datasets, []));
   const srcP = get('/api/v1/sources').then((r) => {
-    if (Array.isArray(r?.sources)) { useSources(r.sources); store.set(LS.sources, r.sources); }
+    if (Array.isArray(r?.sources)) { useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []); }
   }).catch(() => {});
   const meP = get('/api/me').then((m) => {
     me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner;

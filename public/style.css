@@ -895,3 +895,4 @@ a.cam-row:hover { background: var(--surface-3); }
 .quick.country { mask-image: none; padding-top: 8px; }
 .chip-sep { flex: none; width: 1px; align-self: stretch; margin: 4px 2px; background: var(--rule); }
 .chip-id { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.src-h2 { font-size: 17px; margin: 24px 4px 0; }
