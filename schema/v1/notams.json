@@ -18,7 +18,7 @@
     "truncated": { "type": "boolean", "description": "Flere enn 500 i området" },
     "notams": { "type": "array", "maxItems": 500, "items": {
       "type": "object", "additionalProperties": false,
-      "required": ["id", "number", "loc", "fir", "starts", "ends", "estimated", "schedule", "lower", "upper", "text"],
+      "required": ["id", "number", "loc", "fir", "starts", "ends", "estimated", "schedule", "lower", "upper", "text", "qcode", "circle"],
       "properties": {
         "id": { "type": "string" },
         "number": { "type": ["string", "null"], "description": "Serie og nummer, f.eks. A1234/26" },
@@ -30,7 +30,11 @@
         "schedule": { "type": ["string", "null"] },
         "lower": { "type": ["string", "null"] },
         "upper": { "type": ["string", "null"] },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "qcode": { "type": ["string", "null"], "pattern": "^Q[A-Z]{4}$", "description": "Q-koden: andre bokstav sier hva den gjelder (R luftrom, W aktivitet, O hinder, A luftromsorganisering)" },
+        "circle": { "type": ["object", "null"], "additionalProperties": false, "required": ["lat", "lon", "nm"],
+          "description": "Sentrum og radius i NM fra Q-linjen. null: gjelder hele regionen eller mangler",
+          "properties": { "lat": { "type": "number" }, "lon": { "type": "number" }, "nm": { "type": "number", "minimum": 0, "maximum": 100 } } }
       } } }
   }
 }
