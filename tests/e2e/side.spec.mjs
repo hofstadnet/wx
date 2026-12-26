@@ -407,8 +407,8 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') outside.push(u.hostname); });
   await page.goto('/');
   // Krediteringen under lista er fra kildene som har den
-  await expect(page.locator('#source-note')).toContainText('Kilde B (testlisens)');
-  await expect(page.locator('#source-note a')).toHaveAttribute('href', 'https://b.example.invalid/');
+  await expect(page.locator('#source-note')).toContainText('Målinger fra Kilde B.');
+  await expect(page.locator('#source-note a').first()).toHaveAttribute('href', 'https://b.example.invalid/');
   await page.goto('/#/kart');
   await expect(page.locator('.map-credit')).toContainText('© Testkart · Reservekart');
   await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
@@ -426,4 +426,26 @@ test('uten svar fra kildene vises stasjonene likevel, som «annen»', async ({ p
   await page.goto('/');
   await expect(page.locator('#groups')).toContainText('Testfjellet');
   await expect(page.locator('#source-note')).toHaveText('Krediteringen står ved tallene.');
+});
+
+test('kildene: én kort linje under lista med bare kilder som har stasjoner, og egen side med kreditering og lisens', async ({ page, api }) => {
+  api.set({ sources: [...api.state.sources,
+    { id: 'kilde-d', label: 'Kilde D', tag: '', group: null, group_label: null, local: true, credit: 'Kilde D uten stasjoner', credit_url: 'https://d.example.invalid/' },
+    { id: 'kilde-e', label: 'Kilde E', tag: '', group: null, group_label: null, local: true, credit: 'Kilde E', credit_url: null, description: 'Oppdiktet beskrivelse', license: 'Testlisens 1.0', license_url: 'https://lisens.example.invalid/' }],
+    list: [...api.state.list, { ...api.state.list[0], id: 'e-1', name: 'Testmast E', source: 'kilde-e', lat: 61.5, lon: 9.9 }] });
+  await page.goto('/');
+  const note = page.locator('#source-note');
+  await expect(note).toContainText('Kilde B');
+  await expect(note).toContainText('Kilde E');
+  await expect(note).not.toContainText('Kilde D');
+  await note.getByRole('link', { name: 'Kilder og lisenser' }).click();
+  await expect(page).toHaveURL(/#\/kilder$/);
+  const body = page.locator('#src-body');
+  await expect(body.locator('li')).toHaveCount(2);
+  await expect(body).toContainText('Oppdiktet beskrivelse');
+  await expect(body.getByRole('link', { name: 'Testlisens 1.0' })).toHaveAttribute('href', 'https://lisens.example.invalid/');
+  await expect(body).toContainText('Kilde B (testlisens)');
+  await expect(body).toContainText('1 stasjon');
+  await expect(body.getByRole('link', { name: 'Kilde B (testlisens)' })).toHaveAttribute('href', 'https://b.example.invalid/');
+  await expect(body).not.toContainText('Kilde D');
 });

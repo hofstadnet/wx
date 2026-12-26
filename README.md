@@ -6,7 +6,7 @@ Værtjenesten. Den henter værmålinger, lagrer dem og viser dem bak innlogging.
 Repoet har bare kode, og det er kildenøytralt: hvilke kilder, stasjoner og værmodeller som brukes, hva de heter,
 adressene, krediteringen og nøkkeloppsettet ligger i databasen, og adressen, kontoen og innloggingen ligger i
 repovariablene ([beslutning 0001](docs/decisions/0001-egen-vaertjeneste.md),
-[beslutning 0016](docs/decisions/0016-kildene-bare-i-databasen.md)). Krediteringen kildene krever, vises i tjenesten. Alt som går ut, følger
+[beslutning 0016](docs/decisions/0016-kildene-bare-i-databasen.md)). Krediteringen kildene krever, vises i tjenesten. Under lista står én kort linje med navnene på kildene som har stasjoner nå, og «Kilder og lisenser» (`#/kilder`) viser krediteringen med lenke og antall stasjoner for hver, og beskrivelse og lisens når databasen har dem (`description`, `license`, `license_url` i /api/v1/sources). Alt som går ut, følger
 [datakontrakten](docs/kontrakt.md) med skjemaer i [schema/v1/](schema/v1/).
 
 ## Slik henger det sammen
