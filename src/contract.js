@@ -47,6 +47,7 @@ function batteryOf(row) {
 export function toStation(row) {
   return {
     id: row.id,
+    number: row.number ?? null,
     name: row.name,
     kind: row.kind,
     lat: row.lat ?? null,
@@ -64,6 +65,8 @@ export function toStation(row) {
     sectors: sectorsOf(row.sectors),
     status: row.source_status ?? null,
     source: sourceOf(row),
+    // Kildens egen id for stasjonen, bare for stasjoner som ikke er private
+    source_station_id: row.kind !== 'private' && row.visibility === 'all' && row.source_ref ? String(row.source_ref).split(':').slice(1).join(':') || null : null,
     ...siteOf(row),
     place: row.place ?? null,
     sensor: row.sensor ?? null,

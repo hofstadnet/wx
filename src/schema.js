@@ -116,6 +116,8 @@ const COLUMNS = [
   ['stations', 'municipality', 'TEXT'],
   ['stations', 'locality', 'TEXT'],
   ['stations', 'geo_at', 'INTEGER'],
+  // Fast stasjonsnummer hos oss, fra 10001 (src/numbers.js)
+  ['stations', 'number', 'INTEGER'],
   // Lenke til der målingene kommer fra, vist sammen med krediteringen
   ['stations', 'credit_url', 'TEXT'],
   // Id-en hos kilden for formater med mange stasjoner i ett svar: «<format>:<id>», f.eks. measurements:101
