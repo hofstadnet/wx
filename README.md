@@ -34,6 +34,9 @@ repovariablene ([beslutning 0001](docs/decisions/0001-egen-vaertjeneste.md),
 
 Nettleseren snakker aldri med kildene. Stopper én kilde, virker resten videre.
 
+Siden kan også stå under en sti på en samlet side (forberedt, ikke i bruk): adressene i `public/` er relative, og service
+workeren gjelder bare sin sti ([docs/grunnsti.md](docs/grunnsti.md)).
+
 ## Legge inn en kilde
 
 1. Logg inn på tjenesten som eier (`OWNER_EMAIL`).

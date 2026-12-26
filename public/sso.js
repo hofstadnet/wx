@@ -54,7 +54,7 @@
         }
         if (!set(session, TRIED, '1')) return false;
         if (before) before();
-        loc.assign('/api/login');
+        loc.assign('api/login');
         return true;
       },
     };

@@ -26,25 +26,25 @@ function row(cells, action) {
 }
 
 async function showMine() {
-  const { tokens, limits } = await get('/api/me/tokens');
+  const { tokens, limits } = await get('api/me/tokens');
   $('#limits').textContent = `Høyst ${limits.per_minute} kall i minuttet og ${limits.daily} i døgnet per token, og høyst ${limits.max_tokens} tokener.`;
   const body = $('#token-list tbody');
   if (!tokens.length) { body.replaceChildren(row(['Ingen ennå', '', '', '', ''], el('span'))); return; }
   body.replaceChildren(...tokens.map((t) => row([`${t.name} (${t.hint})`, date(t.created_at), date(t.expires_at), when(t.last_used), t.calls_today],
     button('Trekk tilbake', async () => {
       if (!confirm(`Trekke tilbake «${t.name}»? Programmer som bruker det, slutter å virke med en gang.`)) return;
-      await send('DELETE', `/api/me/tokens/${encodeURIComponent(t.id)}`);
+      await send('DELETE', `api/me/tokens/${encodeURIComponent(t.id)}`);
       await refresh();
     }))));
 }
 
 async function showAll() {
-  const { tokens } = await get('/api/admin/tokens');
+  const { tokens } = await get('api/admin/tokens');
   $('#all-tokens').hidden = false;
   $('#all-list tbody').replaceChildren(...tokens.map((t) => row([t.email, t.name, date(t.expires_at), when(t.last_used), t.calls_today],
     button('Trekk tilbake', async () => {
       if (!confirm(`Trekke tilbake «${t.name}» for ${t.email}?`)) return;
-      await send('DELETE', `/api/admin/tokens/${encodeURIComponent(t.id)}`);
+      await send('DELETE', `api/admin/tokens/${encodeURIComponent(t.id)}`);
       await refresh();
     }))));
 }
@@ -58,7 +58,7 @@ function example(token = 'wxt_…') {
 
 async function main() {
   try {
-    const me = await get('/api/me');
+    const me = await get('api/me');
     owner = !!me.owner;
     $('#tokens').hidden = false;
     $('#mcp-url').textContent = `${location.origin}/api/mcp`;
@@ -67,7 +67,7 @@ async function main() {
       ev.preventDefault();
       const f = ev.target;
       try {
-        const t = await send('POST', '/api/me/tokens', { name: f.elements.name.value.trim(), days: Number(f.elements.days.value) });
+        const t = await send('POST', 'api/me/tokens', { name: f.elements.name.value.trim(), days: Number(f.elements.days.value) });
         $('#new-token').hidden = false;
         $('#new-token-value').textContent = t.token;
         example(t.token);
@@ -81,7 +81,7 @@ async function main() {
     });
     await refresh();
   } catch (e) {
-    if (e instanceof HttpError && e.status === 401) { location.replace('/'); return; }
+    if (e instanceof HttpError && e.status === 401) { location.replace('./'); return; }
     $('#denied').hidden = false;
     if (!(e instanceof HttpError && e.status === 403)) $('#denied').textContent = e.message;
   }

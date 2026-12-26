@@ -22,7 +22,7 @@ const hasImage = (c) => c.mode === 'image' && !!c.image;
 
 // Lenken til kamerakartet rundt stasjonen (GET /api/v1/camera-map), hentet én gang når den trengs
 let mapInfo = null;
-const cameraMapInfo = () => (mapInfo ??= fetch('/api/v1/camera-map', { credentials: 'same-origin' })
+const cameraMapInfo = () => (mapInfo ??= fetch('api/v1/camera-map', { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : { enabled: false })).catch(() => { mapInfo = null; return { enabled: false }; }));
 
 /** Fyller box med lenken «Webkameraer i nærheten» når kamerakartet er satt opp og stasjonen har posisjon. */

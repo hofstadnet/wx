@@ -110,7 +110,7 @@ test('mange stasjoner: tabellen viser 200 rader med «Vis flere», og lukkede gr
 
 test('flyværet står i menyen', async ({ page, api }) => {
   await page.goto('/');
-  await expect(page.locator('a[href="/flyvaer.html"]')).toHaveCount(1);
+  await expect(page.locator('a[href="flyvaer.html"]')).toHaveCount(1);
 });
 
 // Felles innlogging (public/sso.js): hintet fra en annen side på domenet gir én tur innom /api/login, aldri en løkke
@@ -169,7 +169,7 @@ test('logg ut fjerner hintet før Access logger ut', async ({ page, context, api
 test('menyen: statussiden og «Status og drift» har hver sin lenke', async ({ page, api }) => {
   await page.goto('/');
   await expect(page.locator('#groups')).toContainText('Testfjellet');
-  await expect(page.locator('#status-link')).toHaveAttribute('href', '/status.html');
+  await expect(page.locator('#status-link')).toHaveAttribute('href', 'status.html');
   await expect(page.locator('[id="status-link"]')).toHaveCount(1);
 });
 
@@ -225,7 +225,7 @@ test('termikken: sounding per time, bytte av modell og time, og lenke fra flyvæ
   await expect(page).toHaveURL(/modell=modell-c/);
   await expect(page.locator('#snd-models button[aria-pressed="true"]')).toHaveText('Modell C');
   await page.goto('/#/stasjon/testfjell');
-  await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', '/termikk.html#testfjell');
+  await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', 'termikk.html#testfjell');
 });
 
 test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er dårlig, og lenke bare for eieren', async ({ page, api }) => {
@@ -260,7 +260,7 @@ test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, 
   await page.evaluate(() => document.querySelector('.leaflet-container').dispatchEvent(new MouseEvent('contextmenu', { clientX: 200, clientY: 500, bubbles: true, cancelable: true })));
   const link = page.locator('.map-point a');
   await expect(link).toHaveText('Termikk og sounding her ›');
-  await expect(link).toHaveAttribute('href', /^\/termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
+  await expect(link).toHaveAttribute('href', /^termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
   await page.goto('/termikk.html?lat=68.8035&lon=16.3687');
   await expect(page).toHaveURL(/\/termikk(\.html)?\?lat=68\.80\d&lon=16\.369$/);
   await expect(page.locator('#snd-title')).toHaveText('Termikk ved 68,80° N 16,40° Ø');

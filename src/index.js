@@ -60,8 +60,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   const path = url.pathname;
   // Forsiden sender «Logg inn med Google» hit. Access står foran /api/ og logger inn; så tilbake til siden. Uten tilgang
   // vises forsiden med beskjed om det. Bare faste adresser, aldri en adresse fra forespørselen (ingen åpen omdirigering).
+  // Relative («../» fra /api/login er forsiden), så det virker også under en sti på en samlet side (docs/grunnsti.md).
   if (req.method === 'GET' && path === '/api/login') {
-    return new Response(null, { status: 302, headers: { Location: user ? '/' : '/?ingen-tilgang', 'Cache-Control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { Location: user ? '../' : '../?ingen-tilgang', 'Cache-Control': 'no-store' } });
   }
   if (!user) return json({ error: 'Ingen tilgang' }, 403);
   // Flylogg svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)

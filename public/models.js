@@ -11,7 +11,7 @@ let loading = null;
 
 /** Henter modellene én gang. Feiler kallet, er lista tom, og id-ene vises som de er. */
 export function loadModels() {
-  loading ||= get('/api/v1/models').then((r) => { info = normalize(r); return info; }).catch(() => { loading = null; return info; });
+  loading ||= get('api/v1/models').then((r) => { info = normalize(r); return info; }).catch(() => { loading = null; return info; });
   return loading;
 }
 
