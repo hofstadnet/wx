@@ -44,7 +44,7 @@ export function thermalLine(site, day) {
   if (t.wstar_ms != null) bits.push(`W* opptil ${num(t.wstar_ms)} m/s`);
   if (t.cape_max >= 300) bits.push('fare for byger');
   const link = el('a', null, 'Sounding ›');
-  link.href = `/termikk.html#${encodeURIComponent(site.station)}`;
+  link.href = `termikk.html#${encodeURIComponent(site.station)}`;
   return [el('p', 'ol-thermal', `${bits.join(' · ')} (${modelLabel(t.model)}) `, link)];
 }
 
@@ -110,7 +110,7 @@ export function staleText(d, date, today = osloDate(), now = Date.now()) {
 
 async function load() {
   try {
-    [data] = await Promise.all([get('/api/v1/outlook'), loadModels()]);
+    [data] = await Promise.all([get('api/v1/outlook'), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
     render();
   } catch (e) {

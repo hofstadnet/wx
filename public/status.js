@@ -108,7 +108,7 @@ function render(s) {
   const src = [table(['Format', 'Påslått', 'Ferske', 'Andel'], s.sources.formats.map((x) => [x.format, x.total, x.fresh, pct(x.total ? x.fresh / x.total : null, 0)]))];
   if (s.sources.stopped.length) {
     src.push(el('h3', null, 'Stoppet'), table(['Kilde', 'Format', 'Siste måling'], s.sources.stopped.map((x) => [x.feed, x.format, x.since ? ago(x.since) : 'Aldri'])),
-      el('p', 'quiet', null, link('/stasjoner.html', 'Se og test kildene under Stasjoner og kilder')));
+      el('p', 'quiet', null, link('stasjoner.html', 'Se og test kildene under Stasjoner og kilder')));
   } else if (total) src.push(el('p', 'quiet', 'Ingen kilder har stoppet.'));
   $('#st-sources').replaceChildren(...src);
 
@@ -149,7 +149,7 @@ function render(s) {
 async function load() {
   $('#st-msg').textContent = 'Henter …';
   try {
-    const s = await get('/api/admin/status');
+    const s = await get('api/admin/status');
     $('#status').hidden = false;
     render(s);
     $('#st-msg').textContent = `Oppdatert ${new Date(s.at * 1000).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' })}`;
@@ -162,6 +162,6 @@ async function load() {
 $('#st-reload').addEventListener('click', load);
 $('#st-measure').addEventListener('click', async (ev) => {
   ev.target.disabled = true;
-  try { await send('POST', '/api/admin/status', {}); await load(); } catch (e) { $('#st-msg').textContent = e.message; } finally { ev.target.disabled = false; }
+  try { await send('POST', 'api/admin/status', {}); await load(); } catch (e) { $('#st-msg').textContent = e.message; } finally { ev.target.disabled = false; }
 });
 load();

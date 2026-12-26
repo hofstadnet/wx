@@ -69,7 +69,7 @@ export function render(data, today = new Date().toISOString().slice(0, 10)) {
 
 async function load() {
   try {
-    render(await get('/api/v1/klaff'));
+    render(await get('api/v1/klaff'));
   } catch (e) {
     $('#kl-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se siden.'
       : e instanceof HttpError && e.status === 404 ? 'Siden er bare for eieren.'
@@ -80,5 +80,5 @@ async function load() {
 if (typeof document !== 'undefined') {
   if (document.querySelector('#kl-list')) load();
   const link = document.querySelector('#klaff-link');
-  if (link) get('/api/me').then((m) => { link.hidden = !m.owner; }).catch(() => {});
+  if (link) get('api/me').then((m) => { link.hidden = !m.owner; }).catch(() => {});
 }

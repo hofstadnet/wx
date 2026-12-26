@@ -5,6 +5,7 @@
 //   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
 
+import { isKontoPath, konto } from './konto.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -60,8 +61,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   const path = url.pathname;
   // Forsiden sender «Logg inn med Google» hit. Access står foran /api/ og logger inn; så tilbake til siden. Uten tilgang
   // vises forsiden med beskjed om det. Bare faste adresser, aldri en adresse fra forespørselen (ingen åpen omdirigering).
+  // Relative («../» fra /api/login er forsiden), så det virker også under en sti på en samlet side (docs/grunnsti.md).
   if (req.method === 'GET' && path === '/api/login') {
-    return new Response(null, { status: 302, headers: { Location: user ? '/' : '/?ingen-tilgang', 'Cache-Control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { Location: user ? '../' : '../?ingen-tilgang', 'Cache-Control': 'no-store' } });
   }
   if (!user) return json({ error: 'Ingen tilgang' }, 403);
   // Flylogg svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
@@ -293,6 +295,8 @@ export default {
         return json(body, body.ok ? 200 : 503);
       } catch { return json({ ok: false }, 503); }
     }
+    // Den felles kontoen (src/konto.js): /konto/ og /api/konto/
+    if (isKontoPath(path)) return konto(req, env);
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     // Svartid og status per del av API-et. Bare stien som fast navn, aldri spørrestrengen, brukeren eller innholdet.
     const t = Date.now();

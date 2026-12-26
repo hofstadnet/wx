@@ -118,6 +118,8 @@ export const NOTAMS = {
   notams: [
     { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b> FELT', qcode: 'QWULW', circle: { lat: 60.8, lon: 8.8, nm: 3 } },
     { id: 'n2', number: 'A0002/26', loc: 'XXAA', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '030', text: 'XX-D901 PRØVEFELT A ACT', qcode: 'QRDCA', circle: { lat: 61.5, lon: 10.25, nm: 8 } },
+    // Starter om fem dager: utenfor standarden (neste 48 timer)
+    { id: 'n4', number: 'A0004/26', loc: 'XXBB', fir: 'XXAA', starts: new Date(Date.now() + 5 * 864e5).toISOString().replace(/\.\d+Z$/, 'Z'), ends: new Date(Date.now() + 6 * 864e5).toISOString().replace(/\.\d+Z$/, 'Z'), estimated: false, schedule: null, lower: '000', upper: '020', text: 'OPPDIKTET SENERE ØVELSE', qcode: 'QWMLW', circle: { lat: 61.0, lon: 9.0, nm: 2 } },
     { id: 'n3', number: 'A0003/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: null, upper: null, text: 'OPPDIKTET DRIVSTOFF IKKE TILGJENGELIG', qcode: 'QFUAU', circle: { lat: 61.2, lon: 9.5, nm: 5 } },
   ],
 };

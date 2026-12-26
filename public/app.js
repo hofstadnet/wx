@@ -11,7 +11,7 @@ import { loadMeasurements, loadForecast } from './detail.js';
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
 const NEAREST = 3;
-const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace', asLayers: 'wx.airspaceLayers' };
+const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace', asLayers: 'wx.airspaceLayers', notamWhen: 'wx.notamWhen' };
 // Tabellen viser så mange rader først, og «Vis flere» legger til like mange
 const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
@@ -90,7 +90,7 @@ async function refresh() {
   try {
     // Hele lista ved start og hvert FULL_MS, ellers bare stasjonene som er endret siden lista vi har (since)
     const full = !built || !stations.length || Date.now() - fullAt > FULL_MS;
-    const got = await get(`/api/v1/stations?since=${full ? 0 : built}`, { revalidate: true });
+    const got = await get(`api/v1/stations?since=${full ? 0 : built}`, { revalidate: true });
     if (got.full) { stations = got.stations; fullAt = Date.now(); } else if (got.stations.length) {
       const by = new Map(got.stations.map((x) => [x.id, x]));
       const had = new Set(stations.map((x) => x.id));
@@ -129,7 +129,7 @@ async function loadSparks() {
   await Promise.all(want.map(async (s) => {
     const old = spark.get(s.id);
     try {
-      const got = await get(`/api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${sinceLast(old, from)}&to=${to}`);
+      const got = await get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${sinceLast(old, from)}&to=${to}`);
       spark.set(s.id, mergeRows(old, got, from));
     } catch { /* kortet klarer seg uten graf */ }
   }));
@@ -141,7 +141,7 @@ const peeking = new Map();
 function peekSparks(list) {
   const to = Math.floor(Date.now() / 1000), from = to - SPARK_H * 3600;
   return Promise.all(list.map((s) => {
-    if (!peeking.has(s.id)) peeking.set(s.id, get(`/api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${from}&to=${to}`)
+    if (!peeking.has(s.id)) peeking.set(s.id, get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${from}&to=${to}`)
       .then((got) => { if (!spark.has(s.id)) spark.set(s.id, mergeRows(null, got, from)); })
       .catch(() => { if (!spark.has(s.id)) spark.set(s.id, []); })
       .finally(() => peeking.delete(s.id)));
@@ -712,7 +712,7 @@ const overlay = { info: null, at: 0, day: 0, hour: 14 };
 async function loadOverlay() {
   if (Date.now() - overlay.at < 10 * 60e3) return overlay.info;
   overlay.at = Date.now();
-  try { const i = await get('/api/v1/overlay'); overlay.info = i && i.enabled ? i : null; } catch { overlay.info = null; }
+  try { const i = await get('api/v1/overlay'); overlay.info = i && i.enabled ? i : null; } catch { overlay.info = null; }
   return overlay.info;
 }
 // Kildene for lagene på kartet, til panelet «Kilder» (mapSrc i map.js)
@@ -765,7 +765,29 @@ for (const b of document.querySelectorAll('#as-layers button')) {
     setAirspaceLayers(v);
   });
 }
+// Tidsrommet for NOTAM (neste 48 timer som standard). En valgt dato som er passert, gir standarden igjen.
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const notamWhen = () => {
+  const w = { kind: '48h', date: null, ...(store.get(LS.notamWhen, null) || {}) };
+  return w.kind === 'date' && !(w.date >= today()) ? { kind: '48h', date: null } : w;
+};
+async function setWhen(w) {
+  store.set(LS.notamWhen, w);
+  renderAirspaceLayers();
+  const { setNotamWhen } = await import('./map.js');
+  setNotamWhen(w);
+}
+$('#notam-when').addEventListener('change', (e) => {
+  const kind = e.target.value;
+  if (kind === 'date') { const d = $('#notam-date'); d.hidden = false; d.min = today(); if (!d.value) d.value = today(); d.focus(); setWhen({ kind, date: d.value }); return; }
+  setWhen({ kind, date: null });
+});
+$('#notam-date').addEventListener('change', (e) => { if (e.target.value) setWhen({ kind: 'date', date: e.target.value }); });
 function renderAirspaceLayers() {
+  const w = notamWhen();
+  $('#notam-when').value = w.kind;
+  $('#notam-date').hidden = w.kind !== 'date';
+  if (w.kind === 'date') { $('#notam-date').value = w.date; $('#notam-date').min = today(); }
   const v = asLayers();
   for (const b of document.querySelectorAll('#as-layers button')) b.setAttribute('aria-pressed', String(!!v[b.dataset.layer]));
 }
@@ -781,8 +803,9 @@ async function renderAirspace() {
   $('#as-layers').hidden = !on;
   renderAirspaceLayers();
   note.hidden = !on;
-  const { setAirspace, setAirspaceLayers, asNote, notamPart } = await import('./map.js');
+  const { setAirspace, setAirspaceLayers, setNotamWhen, asNote, notamPart } = await import('./map.js');
   setAirspaceLayers(asLayers());
+  setNotamWhen(notamWhen());
   await setAirspace(on, (r, why) => {
     if (why === 'zoom') { note.replaceChildren('Zoom inn for å se luftrommet og NOTAM.'); return; }
     const show = r?.show || asLayers();
@@ -961,12 +984,13 @@ setInterval(() => {
 // Nye målinger hvert minutt mens siden er synlig. Grafene henter bare det som er nytt siden sist.
 setInterval(() => { if (document.visibilityState === 'visible' && !loggedOut && navigator.onLine !== false && Date.now() - Math.max(fetchedAt, triedAt) > REFRESH_MS - 5e3) refresh(); }, 10e3);
 
-/** Trusted Types krever en policy for adressen. Den eneste policyen på siden, og den slipper bare gjennom /sw.js. */
+/** Trusted Types krever en policy for adressen. Den eneste policyen på siden, og den slipper bare gjennom sw.js.
+ * Relativ, så omfanget blir mappen siden står i (hele siden på egen adresse, bare stien på en samlet side). */
 function registerWorker() {
   if (!navigator.serviceWorker) return;
   try {
-    const tt = window.trustedTypes?.createPolicy('sw', { createScriptURL: (u) => { if (u !== '/sw.js') throw new TypeError('ukjent'); return u; } });
-    navigator.serviceWorker.register(tt ? tt.createScriptURL('/sw.js') : '/sw.js').catch(() => { /* siden virker uten */ });
+    const tt = window.trustedTypes?.createPolicy('sw', { createScriptURL: (u) => { if (u !== 'sw.js') throw new TypeError('ukjent'); return u; } });
+    navigator.serviceWorker.register(tt ? tt.createScriptURL('sw.js') : 'sw.js').catch(() => { /* siden virker uten */ });
   } catch { /* siden virker uten */ }
 }
 
@@ -1021,10 +1045,10 @@ async function main() {
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.
   const useSources = (list, sets) => { setSources(list); setDatasets(sets); renderSourceNote(); if (route().view === 'sources') renderSources(); };
   useSources(store.get(LS.sources, []), store.get(LS.datasets, []));
-  const srcP = get('/api/v1/sources').then((r) => {
+  const srcP = get('api/v1/sources').then((r) => {
     if (Array.isArray(r?.sources)) { useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []); }
   }).catch(() => {});
-  const meP = get('/api/me').then((m) => {
+  const meP = get('api/me').then((m) => {
     me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner;
     // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
     window.HnSso?.signedIn();

@@ -110,7 +110,7 @@ test('mange stasjoner: tabellen viser 200 rader med «Vis flere», og lukkede gr
 
 test('flyværet står i menyen', async ({ page, api }) => {
   await page.goto('/');
-  await expect(page.locator('a[href="/flyvaer.html"]')).toHaveCount(1);
+  await expect(page.locator('a[href="flyvaer.html"]')).toHaveCount(1);
 });
 
 // Felles innlogging (public/sso.js): hintet fra en annen side på domenet gir én tur innom /api/login, aldri en løkke
@@ -169,7 +169,7 @@ test('logg ut fjerner hintet før Access logger ut', async ({ page, context, api
 test('menyen: statussiden og «Status og drift» har hver sin lenke', async ({ page, api }) => {
   await page.goto('/');
   await expect(page.locator('#groups')).toContainText('Testfjellet');
-  await expect(page.locator('#status-link')).toHaveAttribute('href', '/status.html');
+  await expect(page.locator('#status-link')).toHaveAttribute('href', 'status.html');
   await expect(page.locator('[id="status-link"]')).toHaveCount(1);
 });
 
@@ -225,7 +225,7 @@ test('termikken: sounding per time, bytte av modell og time, og lenke fra flyvæ
   await expect(page).toHaveURL(/modell=modell-c/);
   await expect(page.locator('#snd-models button[aria-pressed="true"]')).toHaveText('Modell C');
   await page.goto('/#/stasjon/testfjell');
-  await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', '/termikk.html#testfjell');
+  await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', 'termikk.html#testfjell');
 });
 
 test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er dårlig, og lenke bare for eieren', async ({ page, api }) => {
@@ -260,7 +260,7 @@ test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, 
   await page.evaluate(() => document.querySelector('.leaflet-container').dispatchEvent(new MouseEvent('contextmenu', { clientX: 200, clientY: 500, bubbles: true, cancelable: true })));
   const link = page.locator('.map-point a');
   await expect(link).toHaveText('Termikk og sounding her ›');
-  await expect(link).toHaveAttribute('href', /^\/termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
+  await expect(link).toHaveAttribute('href', /^termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
   await page.goto('/termikk.html?lat=68.8035&lon=16.3687');
   await expect(page).toHaveURL(/\/termikk(\.html)?\?lat=68\.80\d&lon=16\.369$/);
   await expect(page.locator('#snd-title')).toHaveText('Termikk ved 68,80° N 16,40° Ø');
@@ -594,8 +594,21 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await expect(page.locator('path.as-ntm')).toHaveCount(2);
   await expect(page.locator('.as-ntm-tag')).toHaveCount(2);
   await expect(page.locator('.as-ntm-tag').first()).toHaveText('NOTAM');
-  await expect(page.locator('.notam-list > summary')).toContainText('2 NOTAM om luftrom, aktivitet og hindre i utsnittet');
-  await expect(page.locator('.notam-rest > summary')).toHaveText('Vis alle: 1 til om flyplass, lys, navigasjon o.l.');
+  await expect(page.locator('.notam-list > summary')).toContainText('2 NOTAM om luftrom, aktivitet og hindre neste 48 timer');
+  await expect(page.locator('.notam-list .as-tag-now').first()).toHaveText('Aktiv nå');
+  // Tidsrommet: det som starter om fem dager, står under «Utenfor tidsrommet» og tegnes ikke før det er valgt
+  await expect(page.locator('.notam-rest > summary').first()).toHaveText('Utenfor tidsrommet: 1 til');
+  await page.locator('#notam-when').selectOption('7d');
+  await expect(page.locator('path.as-ntm')).toHaveCount(3);
+  await expect(page.locator('.notam-list > summary')).toContainText('3 NOTAM om luftrom, aktivitet og hindre neste 7 dager');
+  await page.locator('#notam-when').selectOption('date');
+  const later = await page.evaluate(() => { const d = new Date(Date.now() + 5.5 * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.locator('#notam-date').fill(later);
+  await page.locator('#notam-date').dispatchEvent('change');
+  await expect(page.locator('.notam-list')).toContainText('OPPDIKTET SENERE ØVELSE');
+  await page.locator('#notam-when').selectOption('48h');
+  await expect(page.locator('#notam-date')).toBeHidden();
+  await expect(page.locator('.notam-rest > summary').last()).toHaveText('Vis alle: 1 til om flyplass, lys, navigasjon o.l.');
   // Sonen som NOTAM-en nevner ved betegnelsen, er aktivert
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
   await expect(page.locator('path.as-zone.as-m')).toHaveCount(1);
@@ -1022,4 +1035,21 @@ test('kartet: favorittene vises selv når kildene er skjult, det står, og de ka
   await expect(page.locator('.mk')).toHaveCount(0);
   await expect(page.locator('#lp-on')).toContainText('Uten favoritter');
   await expect(page.locator('#map-filter')).toContainText('Ingen stasjoner vises');
+});
+
+test('kartet er mørkt i mørk visning og som før i lys, og kilden sier at fargene er snudd', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  const tiles = page.locator('.leaflet-tile-pane > .topo-tiles');
+  await expect(tiles).toHaveCount(1);
+  await expect.poll(() => tiles.evaluate((e) => getComputedStyle(e).filter)).toContain('invert(1)');
+  // Termikklaget og markørene ligger utenfor bakgrunnskartet og får ikke filteret
+  await expect(page.locator('.leaflet-tile-pane > .ov-layer')).toHaveCount(0);
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel .mc-dark')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('header.top:not(.pub-top) .mode').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(() => tiles.evaluate((e) => getComputedStyle(e).filter)).toBe('none');
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel .mc-dark')).toBeHidden();
 });

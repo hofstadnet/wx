@@ -1,0 +1,19 @@
+# Under en sti
+
+Været kan også stå under en sti på en annen adresse, for eksempel `/vaeret/` på en samlet side, i tillegg til på
+wx.hofstad.net. Det er forberedt, men ikke tatt i bruk. Den samlede siden sender da `/vaeret/…` videre hit uten stien,
+så Workeren ser de samme adressene som før. For at siden skal virke begge steder:
+
+- **Relative adresser i `public/`.** Egne filer, sider og API-et skrives uten skråstrek først: `style.css`,
+  `termikk.html`, `api/v1/stations`. Alle HTML-sidene ligger øverst, så det gir samme adresse som før på egen adresse.
+  `tests/unit/basepath.test.mjs` stopper adresser fra roten.
+- **Unntak:** `/cdn-cgi/access/…` hører til innloggingen på verten og står fra roten.
+- **Videresendinger fra Workeren** har relativ `Location` (`../` fra `/api/login`).
+- **Service workeren** registreres som `sw.js`, så omfanget blir mappen siden står i. Den regner adressene ut fra
+  omfanget, håndterer bare egen sti og rydder bare egne mellomlagre (`wx-shell-…`), fordi flere sider deler opphav
+  på en samlet side.
+- **Lagring i nettleseren:** alle nøkler begynner med `wx.`, så de ikke kolliderer med de andre sidene. Det som er
+  lagret på wx.hofstad.net, følger ikke med til en annen adresse. Hvordan favoritter og valg flyttes, avgjøres før en
+  samlet side tas i bruk.
+- **Videresendinger fra filene:** Cloudflare sender `flyvaer.html` videre til `/flyvaer` med en adresse fra roten. Det
+  kan ikke siden styre, så den samlede siden legger stien foran slike `Location` når den sender svaret tilbake.

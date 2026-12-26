@@ -3,9 +3,13 @@
 // lagres aldri her; siden har sin egen siste liste i localStorage. Bare vanlige svar fra egen opprinnelse lagres, aldri
 // en videresending til innloggingen.
 
-const CACHE = 'wx-shell-v18';
-const SHELL = ['/', '/app.js', '/card.js', '/camera.js', '/detail.js', '/lib.js', '/trace.js', '/wind.js', '/theme.js', '/sso.js', '/style.css', '/icon.svg',
-  '/vendor/fonts/fonts.css', '/map.js', '/table.js', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css'];
+// Adressene er relative til omfanget (mappen sw.js ligger i), så det samme virker på egen adresse og under en sti på en
+// samlet side. Der deler flere sider opphav, så bare egne mellomlagre (PREFIX) ryddes, og bare egen sti håndteres.
+const PREFIX = 'wx-shell-';
+const CACHE = `${PREFIX}v19`;
+const BASE = new URL('./', self.registration?.scope || self.location.href).pathname;
+const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'style.css', 'icon.svg',
+  'vendor/fonts/fonts.css', 'map.js', 'table.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'].map((p) => BASE + p);
 const TIMEOUT_MS = 6000;
 
 const storable = (r) => r && r.ok && r.type === 'basic' && !r.redirected;
@@ -22,21 +26,21 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith(PREFIX) && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
 
 async function networkFirst(req) {
   const url = new URL(req.url);
-  const key = req.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html') ? '/' : url.pathname + url.search;
+  const key = req.mode === 'navigate' && (url.pathname === BASE || url.pathname === `${BASE}index.html`) ? BASE : url.pathname + url.search;
   const c = await caches.open(CACHE);
   try {
     const r = await fetch(req, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (storable(r)) await c.put(key, r.clone());
     return r;
   } catch (err) {
-    const hit = (await c.match(key)) || (req.mode === 'navigate' ? await c.match('/') : null);
+    const hit = (await c.match(key)) || (req.mode === 'navigate' ? await c.match(BASE) : null);
     if (hit) return hit;
     throw err;
   }
@@ -45,6 +49,7 @@ async function networkFirst(req) {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/cdn-cgi/')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(BASE) || url.pathname.startsWith(`${BASE}api/`)
+    || url.pathname.startsWith('/cdn-cgi/')) return;
   e.respondWith(networkFirst(req));
 });
