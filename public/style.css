@@ -831,15 +831,28 @@ a.cam-row:hover { background: var(--surface-3); }
 .cam-n { position: absolute; right: 5px; top: 5px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--surface-3); color: var(--ink); font: 700 10px/15px var(--mono, inherit); text-align: center; }
 .cam-btn[aria-expanded="true"] .cam-n { background: var(--surface); }
 .row > .cam-inline { grid-column: 1 / -1; padding: 2px 12px 12px 20px; }
+/* Kameraene: ett om gangen med knapper under når det er smalt, alle ved siden av hverandre når det er plass. Aldri
+   vannrett rulling. */
+.cam-inline { container: cams / inline-size; display: grid; gap: 8px; }
+.cam-track { display: grid; gap: 10px; }
+.cam-track > :not(.on) { display: none; }
+.cam-shot { display: grid; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: zoom-in; font: inherit; min-width: 0; }
+.cam-shot .cam-frame { max-height: 42vh; }
+.cam-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cam-pick-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.cam-pick-btn .cam-ico { width: 15px; height: 15px; }
+.cam-pick-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+@container cams (min-width: 460px) {
+  .cam-track { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .cam-track > :not(.on) { display: grid; }
+  .cam-track > .cam-row:not(.on) { display: flex; }
+  .cam-pick { display: none; }
+}
 .card > .cam-inline { margin-top: 12px; }
-.cam-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 4px; scrollbar-width: thin; }
-.cam-shot { flex: 0 0 min(300px, 78%); scroll-snap-align: start; display: grid; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: zoom-in; font: inherit; }
-.cam-inline.big .cam-shot { flex-basis: min(380px, 86%); }
 .cam-shot:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 10px; }
 .cam-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; }
 .cam-cap .cam-name { font-size: 13.5px; }
 .cam-cap .cam-when { font-size: 12px; }
-.cam-track > .cam-row { flex: 0 0 min(300px, 78%); scroll-snap-align: start; }
 .cam-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
 .cam-foot .cam-note { padding: 4px 0 0; }
 .cam-foot.pad { padding: 0 16px 8px; }

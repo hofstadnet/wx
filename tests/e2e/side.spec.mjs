@@ -654,6 +654,41 @@ test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det for
   await expect(dlg.locator('.cam-frame')).not.toHaveClass(/stale/);
 });
 
+test('webkamera: ingen vannrett rulling, ett bilde om gangen på mobil med knapper for retningene, alle side om side på PC', async ({ page, api }) => {
+  const noSideScroll = () => page.evaluate(() => [...document.querySelectorAll('.cam-inline, .cam-track')].every((e) => e.scrollWidth <= e.clientWidth + 1));
+  await page.goto('/#/stasjon/testfjell');
+  const strip = page.locator('.cam-strip .cam-inline.big');
+  await expect(strip.locator('.cam-shot')).toHaveCount(2);
+  await expect(strip.locator('.cam-shot').first()).toBeVisible();
+  await expect(strip.locator('.cam-shot').nth(1)).toBeHidden();
+  const pick = strip.locator('.cam-pick-btn');
+  await expect(pick).toHaveText(['Vest', 'Øst']);
+  await pick.nth(1).click();
+  await expect(strip.locator('.cam-shot').nth(1)).toBeVisible();
+  await expect(strip.locator('.cam-shot').first()).toBeHidden();
+  await expect(pick.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  expect(await noSideScroll()).toBe(true);
+  // Valget huskes når siden tegnes på nytt (uten ny lasting)
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.evaluate(() => { location.hash = '#/stasjon/testfjell'; });
+  await expect(page.locator('.cam-strip .cam-inline.big .cam-shot').nth(1)).toBeVisible();
+  // Under raden i lista
+  const btn = page.locator('li.row[data-id="testfjell"] .cam-btn, article[data-id="testfjell"] .cam-btn').first();
+  await page.goto('/');
+  await btn.click();
+  expect(await noSideScroll()).toBe(true);
+  // Bred skjerm: begge ved siden av hverandre, uten knapper
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/#/stasjon/testfjell');
+  const wide = page.locator('.cam-strip .cam-inline.big');
+  await expect(wide.locator('.cam-shot').nth(0)).toBeVisible();
+  await expect(wide.locator('.cam-shot').nth(1)).toBeVisible();
+  await expect(wide.locator('.cam-pick')).toBeHidden();
+  const [a, b] = await wide.locator('.cam-shot').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+  expect(Math.abs(a - b)).toBeLessThan(2);
+  expect(await noSideScroll()).toBe(true);
+});
+
 test('webkamera: med 30 dagers lagring kan perioden byttes mellom 24 t, 7 d og 30 d', async ({ page, api }) => {
   api.state.longShots = true;
   await page.goto('/#/stasjon/testfjell');
