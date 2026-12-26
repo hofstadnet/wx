@@ -725,8 +725,9 @@ function renderOverlayBar() {
   if (!i.days.some((d) => d.day === overlay.day)) overlay.day = i.days[0].day;
   const day = i.days.find((d) => d.day === overlay.day);
   if (!day.hours.includes(overlay.hour)) overlay.hour = day.hours.reduce((a, b) => (Math.abs(b - 14) < Math.abs(a - 14) ? b : a));
+  $('#ov-title').textContent = i.title || 'Termikk';
   $('#ov-days').replaceChildren(...i.days.map((d) => {
-    const b = el('button', null, d.day === 0 ? 'I dag' : d.day === 1 ? 'I morgen' : new Date(`${d.date}T12:00:00Z`).toLocaleDateString('nb-NO', { weekday: 'short' }));
+    const b = el('button', null, d.day === 0 ? 'I dag' : d.day === 1 ? 'I morgen' : new Date(`${d.date}T12:00:00Z`).toLocaleDateString('nb-NO', { weekday: 'short' }).replace('.', ''));
     b.type = 'button';
     b.setAttribute('aria-pressed', String(d.day === overlay.day));
     b.addEventListener('click', () => { overlay.day = d.day; renderMap().catch(() => {}); });
@@ -735,6 +736,15 @@ function renderOverlayBar() {
   const r = $('#ov-hour');
   r.min = String(Math.min(...day.hours)); r.max = String(Math.max(...day.hours)); r.value = String(overlay.hour);
   $('#ov-hour-out').textContent = String(overlay.hour).padStart(2, '0');
+  // Timene som merker under glidebryteren, og fargeskalaen fra oppsettet (fargen settes gjennom CSSOM, ikke style-attributt)
+  $('#ov-ticks').replaceChildren(...day.hours.map((h) => el('span', h === overlay.hour ? 'on' : null, String(h).padStart(2, '0'))));
+  const lg = $('#ov-legend');
+  lg.hidden = !i.legend?.length;
+  lg.replaceChildren(...(i.legend || []).map((x) => {
+    const c = el('span', 'ov-lg', null, el('i'), el('span', null, x.label));
+    c.firstChild.style.setProperty('--c', x.color);
+    return c;
+  }));
   // Kilden står under «Kilder» nede til høyre, ikke ved valgene
   mapSrcSet('overlay', { label: i.name, href: i.url });
   $('#ov-time').textContent = day.calculated ? `· utregnet ${day.calculated.slice(5).replace('-', '.')} · sommertid` : '· sommertid';
@@ -743,8 +753,23 @@ function renderOverlayBar() {
 $('#ov-hour').addEventListener('input', (e) => {
   overlay.hour = Number(e.target.value);
   $('#ov-hour-out').textContent = String(overlay.hour).padStart(2, '0');
+  for (const t of document.querySelectorAll('#ov-ticks span')) t.classList.toggle('on', Number(t.textContent) === overlay.hour);
   clearTimeout(overlay.t);
   overlay.t = setTimeout(() => renderMap().catch(() => {}), 150);
+});
+// Avspilling: én time om gangen, og stopp ved siste time eller når laget slås av
+function stopPlay() { clearInterval(overlay.play); overlay.play = null; $('#ov-play').setAttribute('aria-pressed', 'false'); $('#ov-play').setAttribute('aria-label', 'Spill av timene'); }
+$('#ov-play').addEventListener('click', () => {
+  if (overlay.play) { stopPlay(); return; }
+  const r = $('#ov-hour');
+  if (Number(r.value) >= Number(r.max)) { r.value = r.min; r.dispatchEvent(new Event('input')); }
+  $('#ov-play').setAttribute('aria-pressed', 'true');
+  $('#ov-play').setAttribute('aria-label', 'Stopp avspillingen');
+  overlay.play = setInterval(() => {
+    if ($('#map-ov').hidden || Number(r.value) >= Number(r.max)) { stopPlay(); return; }
+    r.value = String(Number(r.value) + 1);
+    r.dispatchEvent(new Event('input'));
+  }, 1500);
 });
 for (const b of document.querySelectorAll('#map-mode button')) {
   b.addEventListener('click', () => { store.set(LS.mapMode, b.dataset.mode); renderMap().catch(() => {}); });

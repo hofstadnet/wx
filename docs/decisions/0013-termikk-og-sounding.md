@@ -43,4 +43,6 @@ innhold fra andre opprinnelser).
   enn piloter når; sammenligningen med turene skal vise hvor mye.
 - Grenselaget fra modellen (`bl_m`) finnes bare for noen modeller og vises bare som tillegg.
 - Et ekstra kartlag med termikk fra en ekstern kilde kan slås på uten endring i koden: kilden står bare i databasen
-  (`app_kv` `overlay`, `src/overlay.js`), og flisene går gjennom Workeren.
+  (`app_kv` `overlay`, `src/overlay.js`), og flisene går gjennom Workeren. Fargeskalaen (`title`, `legend`) står også
+  der. Mens laget er på, er bakgrunnskartet gråtonet og dempet, så bare prognosen har farge, og kartet zoomes ikke
+  forbi kildens fliser (`maxZoom`), fordi symbolene i flisene ellers bare blir forstørret.

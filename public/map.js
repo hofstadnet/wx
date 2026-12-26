@@ -129,7 +129,7 @@ export function sourcesPanel(layers = basemap || [], src = mapSrc) {
     const parts = [];
     maps.forEach((x, k) => { if (k) parts.push(' · '); parts.push(credit({ credit: x.credit, credit_url: x.credit_url })); });
     // Lisensen krever at endringer nevnes: i mørk visning snus fargene på kartet (style.css, .topo-tiles)
-    row('Kart', ...parts, el('span', 'mc-dark', ' (farger snudd i mørk visning)'));
+    row('Kart', ...parts, el('span', 'mc-dark', ' (farger snudd i mørk visning)'), el('span', 'mc-fc', ' (gråtonet mens prognosen vises)'));
   }
   if (src.overlay?.label) row('Termikk', extLink(src.overlay.label, src.overlay.href));
   const a = src.airspace;
@@ -304,18 +304,42 @@ function hidePeek(x) {
 // --- Kartlaget med termikk fra en ekstern kilde (GET /api/v1/overlay, flisene gjennom Workeren) ---
 let overlayLayer = null, overlayKey = '';
 
-/** Legger på laget for dag, time og kjøring, eller tar det bort (null). */
+/**
+ * Legger på laget for dag, time og kjøring, eller tar det bort (null). Mens laget er på:
+ * - er bakgrunnskartet grått og dempet (klassen fc-on), så bare prognosen har farge, i lys og mørk visning;
+ * - kan kartet ikke zoomes lenger inn enn kildens fliser (maxZoom), fordi pilene og tallene i flisene ellers
+ *   bare blir forstørret;
+ * - byttes time og dag uten blink: det gamle laget ligger til det nye er lastet.
+ */
 export async function setOverlay(o) {
   await ready;
   const key = o ? `${o.day}/${o.hour}/${o.g}` : '';
   if (key === overlayKey) return;
   overlayKey = key;
-  if (overlayLayer) { map.removeLayer(overlayLayer); overlayLayer = null; }
-  if (!o) return;
-  overlayLayer = L.tileLayer(`api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
-    minZoom: 0, maxZoom: 17, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, opacity: 0.75, className: 'ov-layer', zIndex: 5,
-  }).addTo(map);
+  const box = map.getContainer();
+  const old = overlayLayer;
+  overlayLayer = null;
+  if (!o) {
+    if (old) map.removeLayer(old);
+    box.classList.remove('fc-on');
+    map.setMaxZoom(FREE_ZOOM);
+    return;
+  }
+  box.classList.add('fc-on');
+  map.setMaxZoom(o.maxZoom);
+  if (map.getZoom() > o.maxZoom) map.setZoom(o.maxZoom);
+  const layer = L.tileLayer(`api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
+    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer', zIndex: 5,
+  });
+  overlayLayer = layer;
+  if (old) {
+    const done = () => { if (map.hasLayer(old)) map.removeLayer(old); };
+    layer.once('load', done);
+    setTimeout(done, 4000);
+  }
+  layer.addTo(map);
 }
+const FREE_ZOOM = 17;
 
 // --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---
 // Sonene hentes for utsnittet når kartet flyttes, fra zoom 7. Fargen følger hva slags sone det er, og navnet,

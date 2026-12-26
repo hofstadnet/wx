@@ -299,6 +299,7 @@ body[data-view="map"] main { max-width: none; padding: 0; }
 :root[data-theme="dark"] #map { background: #1E2D38; }
 :root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
 :root:not([data-theme="dark"]) .mc-dark { display: none; }
+body:not(:has(.fc-on)) .mc-fc { display: none; }
 .mc-btn { min-height: 20px; padding: 0 4px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
 .mc-list { overflow: hidden; text-overflow: ellipsis; }
 .mc-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(320px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); white-space: normal; font-size: 12px; line-height: 1.45; }
@@ -722,12 +723,36 @@ body.split #map { height: 100%; }
 .ol-thermal { margin: 4px 0 0; font-size: 14px; }
 
 /* Kartlaget med termikk fra en ekstern kilde */
-.map-ov { position: absolute; left: 10px; right: 64px; bottom: 80px; z-index: 600; max-width: 460px; display: grid; gap: 6px; padding: 8px 10px; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 14px; }
-.map-ov .seg button { min-height: 34px; }
-.ov-hour { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.ov-hour output { font: 600 14px var(--mono); min-width: 2ch; }
-.ov-hour input { flex: 1; accent-color: var(--primary); }
-.ov-credit { margin: 0; font-size: 12px; color: var(--soft); }
+/* Prognoselaget på kartet (termikk): panel nederst, og grått, dempet bakgrunnskart mens laget er på */
+.map-ov { position: absolute; left: 10px; right: 64px; bottom: 80px; z-index: 600; max-width: 440px; display: grid; gap: 4px; padding: 10px 12px 8px;
+  border-radius: 16px; border: 1px solid var(--rule); background: color-mix(in srgb, var(--surface) 88%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  color: var(--ink); box-shadow: var(--shadow-hi); font-size: 14px; }
+.ov-head { display: flex; align-items: center; gap: 8px; }
+.ov-title { font: 700 13px var(--body); letter-spacing: .02em; color: var(--ink); white-space: nowrap; }
+.ov-days { display: flex; gap: 4px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+.ov-days button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font: 600 13px var(--body); white-space: nowrap; cursor: pointer; }
+.ov-days button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.ov-days button:hover { color: var(--ink); }
+.ov-play { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; cursor: pointer; }
+.ov-play svg { width: 18px; height: 18px; fill: currentColor; }
+.ov-play .i-pause, .ov-play[aria-pressed="true"] .i-play { display: none; }
+.ov-play[aria-pressed="true"] .i-pause { display: inline; }
+.ov-hour { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 10px; font-weight: 600; margin-top: 2px; }
+.ov-clock { white-space: nowrap; font-size: 13px; color: var(--soft); }
+.ov-hour output { font: 700 16px var(--mono); color: var(--ink); }
+.ov-hour input { width: 100%; margin: 0; accent-color: var(--primary); min-height: 28px; }
+.ov-ticks { grid-column: 2; display: flex; justify-content: space-between; margin-top: -4px; padding: 0 2px; font: 10px var(--mono); color: var(--soft); }
+.ov-ticks .on { color: var(--ink); font-weight: 700; }
+.ov-legend { display: flex; gap: 2px; margin-top: 2px; }
+.ov-lg { flex: 1; display: grid; gap: 2px; min-width: 0; font-size: 10px; color: var(--soft); text-align: center; white-space: nowrap; }
+.ov-lg i { display: block; height: 6px; background: var(--c); }
+.ov-lg:first-child i { border-radius: 3px 0 0 3px; }
+.ov-lg:last-child i { border-radius: 0 3px 3px 0; }
+.ov-credit { margin: 0; font-size: 11px; color: var(--soft); }
+:root:not([data-theme="dark"]) .fc-on .leaflet-tile-pane > .topo-tiles { filter: grayscale(1) contrast(.8) brightness(1.08); }
+:root[data-theme="dark"] .fc-on .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(.78) contrast(.85); }
+:root:not([data-theme="dark"]) .fc-on .ov-layer { opacity: .85; mix-blend-mode: multiply; }
+:root[data-theme="dark"] .fc-on .ov-layer { opacity: .85; filter: drop-shadow(0 0 1px rgba(255, 255, 255, .85)) drop-shadow(0 0 1px rgba(255, 255, 255, .6)); }
 #map-view:has(#map-sheet:not([hidden])) .map-ov { display: none; }
 .source-note .credit a { font-weight: 400; color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }
 .src-name .credit { color: var(--ink); }

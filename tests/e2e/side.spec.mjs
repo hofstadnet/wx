@@ -304,8 +304,20 @@ test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra 
   expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/14\.png\?g=1000$/.test(u))).toBe(true);
   await page.locator('#ov-days button', { hasText: 'I morgen' }).click();
   await expect.poll(() => tiles.some((u) => /\/api\/v1\/overlay\/1\//.test(u) && u.endsWith('g=1001'))).toBe(true);
+  // Grått bakgrunnskart, fargeskala fra oppsettet, ingen zoom forbi kildens fliser, og avspilling av timene
+  await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
+  await expect(page.locator('#ov-title')).toHaveText('Teststyrke');
+  await expect(page.locator('#ov-legend .ov-lg')).toHaveCount(4);
+  await expect(page.locator('#ov-ticks span.on')).toHaveText('14');
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await expect.poll(() => tiles.filter((u) => /\/overlay\/\d\/(9|1\d)\//.test(u)).length).toBe(0);
+  await page.locator('#ov-play').click();
+  await expect(page.locator('#ov-hour-out')).toHaveText('15', { timeout: 4000 });
+  await page.locator('#ov-play').click();
+  await expect(page.locator('#ov-play')).toHaveAttribute('aria-pressed', 'false');
   await page.locator('#map-mode button[data-mode="wind"]').click();
   await expect(page.locator('#map-ov')).toBeHidden();
+  await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
 });
 
 test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {
