@@ -108,7 +108,7 @@ function thermal(id, model, now = Date.now()) {
 
 /** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
 export const AIRSPACE = {
-  at: '2026-12-26T06:00:00Z', stale: false, missing: false,
+  at: '2026-12-26T06:00:00Z', stale: false, missing: false, coverage: 'full', truncated: false, old: false,
   credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/', license: 'CC BY-NC 4.0', license_url: 'https://lisens.example.invalid/' },
   control_credit: { label: 'Kontrollkilden', href: 'https://kontroll.example.invalid/', license: null, license_url: null },
   notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',

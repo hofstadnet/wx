@@ -518,7 +518,7 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
 });
 
 test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
-  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } });
+  api.set({ airspace: { at: null, stale: false, missing: true, coverage: 'unknown', truncated: false, old: false, credit: null, control_credit: null, notice: null, zones: [] } });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -527,6 +527,27 @@ test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes no
     await page.waitForTimeout(400);
   }
   await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
+
+// Funn fra en uavhengig gjennomgang: ukjent dekning så ut som «ingen soner», og et område som feilet ble ikke spurt
+// om igjen.
+test('luftrommet: ukjent dekning sies fra om, og et område som feilet, spørres om igjen', async ({ page, api }) => {
+  api.set({ airspace: { ...api.state.airspace, coverage: 'unknown', zones: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  let failNext = true;
+  await page.route('**/api/v1/airspace?*', (r) => { if (failNext) { failNext = false; return r.fulfill({ status: 503, json: { error: 'nede' } }); } return r.fallback(); });
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler nå'); i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('#as-note')).toContainText('Luftrommet mangler nå');
+  // Samme utsnitt igjen etter at kartet er flyttet litt fram og tilbake
+  await page.getByRole('button', { name: 'Zoom ut' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await expect(page.locator('#as-note')).toContainText('Dekningen er ukjent her, så soner kan mangle.');
 });
 
 test('webkamera: knappen ved stjerna viser bildene rett under raden, sveipbare, og stasjonssiden har dem åpne', async ({ page, api }) => {

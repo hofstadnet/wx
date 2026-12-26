@@ -43,6 +43,14 @@ test('svaret følger kontrakten og har kreditering og merknad', async () => {
   assert.equal(r.body.zones[0].check.other, 'C');
   assert.equal('bb' in r.body.zones[0], false);
   assert.equal(r.body.control_credit, null);
+  assert.equal(r.body.coverage, 'unknown', 'en tjeneste uten feltet gir ukjent dekning');
+});
+
+test('dekningen fra tjenesten føres videre', async () => {
+  const env = { AIRSPACE: { zones: async () => ({ ...ok, coverage: 'partial', truncated: true, old: false }) } };
+  const r = await airspace(env, '16,68,17,69', { caches: memCache() });
+  valid(r.body);
+  assert.deepEqual([r.body.coverage, r.body.truncated, r.body.old], ['partial', true, false]);
 });
 
 test('soner som bare finnes i kontrollkilden, kommer med merket og med krediteringen for den', async () => {
