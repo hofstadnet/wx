@@ -103,14 +103,23 @@
     </div>
     <section id="map-view" hidden aria-label="Kart">
       <div id="map" aria-label="Kart over stasjonene"></div>
-      <div id="map-src" class="map-src" role="group" aria-label="Vis kilder på kartet"></div>
+      <div class="map-tools">
+        <button id="lp-btn" type="button" class="chip-btn lp-btn" aria-expanded="false" aria-controls="lp-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5"/></svg><span>Lag og filtre</span><span id="lp-count" class="count" hidden></span></button>
+        <div id="lp-on" class="lp-on" role="group" aria-label="Slått på"></div>
+      </div>
+      <section id="lp-box" class="lp-box" hidden aria-labelledby="lp-title">
+        <div class="lg-head"><h2 id="lp-title">Lag og filtre</h2><button id="lp-close" type="button" class="icon-btn" aria-label="Lukk lag og filtre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="lp-group" id="lp-country"><h3 class="lg-title">Land</h3><div id="map-country" class="lp-chips" role="group" aria-label="Land på kartet"></div></div>
+        <div class="lp-group"><h3 class="lg-title">Stasjoner</h3><div id="map-src" class="lp-chips" role="group" aria-label="Vis kilder på kartet"></div></div>
+        <div class="lp-group" id="lp-airspace"><h3 class="lg-title">Luftrom</h3><div class="lp-chips"><button id="as-btn" type="button" class="chip-btn as-btn" aria-pressed="false">Luftrom</button></div></div>
+        <p class="lp-foot"><button id="lp-reset" type="button" class="link-btn" hidden>Vis alle stasjoner</button></p>
+      </section>
       <p id="map-filter" class="map-filter" role="status" hidden></p>
       <div id="map-mode" class="seg map-mode" role="group" aria-label="Vis på kartet">
         <button type="button" data-mode="wind">Vind</button>
         <button type="button" data-mode="temp">Temperatur</button>
         <button type="button" data-mode="thermal" hidden>Termikk</button>
       </div>
-      <button id="as-btn" type="button" class="chip-btn as-btn" aria-pressed="false">Luftrom</button>
       <div id="as-note" class="as-note" role="status" hidden></div>
       <div id="map-ov" class="map-ov" hidden>
         <div id="ov-days" class="seg ov-days" role="group" aria-label="Dag for termikkartet"></div>
