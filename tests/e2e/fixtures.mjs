@@ -136,7 +136,8 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 })));
 
 /**
- * api.set({ me, offline, fail }) styrer svarene: me = 200 | 401, offline = alle kall feiler som uten nett,
+ * api.set({ me, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, offline = alle kall feiler som uten nett,
+ * stationsFail = stasjonslista svarer 500,
  * fail = id-er der målingene svarer 503.
  */
 export const test = base.extend({
@@ -150,6 +151,7 @@ export const test = base.extend({
       if (u.pathname === '/api/login') { state.logins++; if (state.loginGives) state.me = state.loginGives; return r.fulfill({ status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } }); }
       if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
       // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.
+      if (u.pathname === '/api/v1/stations' && state.stationsFail) return r.fulfill({ status: 500, json: { error: 'Intern feil', trace_id: 'ab12cd34'.repeat(4), code: 'ab12cd34' } });
       if (u.pathname === '/api/v1/stations') return r.fulfill({ json: u.searchParams.has('since') ? { built: ++state.built, full: true, stations: state.list } : state.list });
       const m = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/);
       if (m) {

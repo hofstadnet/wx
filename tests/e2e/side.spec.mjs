@@ -454,7 +454,7 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   await expect(page.locator('#source-note')).toContainText('Målinger fra Kilde B.');
   await expect(page.locator('#source-note a').first()).toHaveAttribute('href', 'https://b.example.invalid/');
   await page.goto('/#/kart');
-  await expect(page.locator('.map-credit')).toContainText('© Testkart · Reservekart');
+  await expect(page.locator('.map-credit')).toContainText('© Testkart · © Reservekart');
   await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
   // Gruppene i filteret er de fra API-et, og veibryteren finnes bare med veistasjoner
   const chips = page.locator('#map-src .chip-btn');
@@ -705,4 +705,38 @@ test('Flylogg svarer ikke: siden sier at tilgangen ikke kan sjekkes, ikke at bru
   await expect(page.locator('body')).toContainText('Kan ikke sjekke tilgangen akkurat nå');
   await expect(page.locator('#login-denied')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('hn_ingen_tilgang'))).toBeNull();
+});
+
+test('kartet: feilstripen skyver ikke knappene ut av bildet, og krediteringen er én linje', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/#/kart');
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+  const credit = page.locator('.map-credit');
+  await expect(credit).toContainText('© Testkart');
+  // Én linje: ikke en løs © og ikke lenkene under hverandre
+  expect((await credit.boundingBox()).height).toBeLessThan(26);
+  await expect(credit.locator('.mc-btn')).toBeHidden();
+  expect(await credit.locator('.mc-list').innerText()).toBe('© Testkart · © Reservekart');
+  api.set({ stationsFail: true });
+  await page.locator('#refresh').click();
+  await expect(page.locator('#offline')).toContainText('(500)');
+  await expect(page.locator('#offline')).toContainText('Feilkode: ab12cd34');
+  // Kartet krymper med stripen: ingen rulling, og knappene nederst er inne i bildet
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  const mode = await page.locator('#map-mode').boundingBox();
+  expect(mode.y + mode.height).toBeLessThanOrEqual(800);
+  const box = await credit.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(800);
+});
+
+test('kartet på mobil: krediteringen er foldet til ©, og åpnes med et trykk', async ({ page, api }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/kart');
+  const btn = page.locator('.map-credit .mc-btn');
+  await expect(btn).toBeVisible();
+  await expect(page.locator('.map-credit .mc-list')).toBeHidden();
+  await btn.click();
+  await expect(btn).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
+  await expect(page.locator('.map-credit .mc-list')).toBeVisible();
 });
