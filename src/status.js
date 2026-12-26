@@ -10,6 +10,7 @@
 // om alt er i orden, og et samlet nivå (ok, degraded, down). Ingen jobbnavn, tall, tider, id-er eller tekst.
 
 import { stoppedFeeds } from './health.js';
+import { OBS_SINCE } from './history.js';
 
 const DAY = 86400, KEEP_DAYS = 90;
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -129,8 +130,8 @@ export async function measure(db, at = nowS()) {
     feeds: await count('SELECT COUNT(*) AS n FROM feeds'),
     feedsOn: await count('SELECT COUNT(*) AS n FROM feeds WHERE enabled = 1'),
     obs: await count('SELECT COUNT(*) AS n FROM obs'),
-    // Indeksen obs_time, så ikke hele tabellen leses
-    obsDay: await count('SELECT COUNT(*) AS n FROM obs WHERE time >= ?', at - DAY),
+    // Stasjon for stasjon i primærnøkkelen, så ikke hele tabellen leses
+    obsDay: await count(`SELECT COUNT(*) AS n ${OBS_SINCE} AND o.time >= ?`, at - DAY),
     obsHour: await count('SELECT COUNT(*) AS n FROM obs_hour'),
     modelDays: await count('SELECT COUNT(*) AS n FROM model_days'),
     tokens: await count('SELECT COUNT(*) AS n FROM api_tokens'),
