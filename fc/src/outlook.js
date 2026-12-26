@@ -106,12 +106,27 @@ export function meanDir(list) {
   return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
 }
 
+/**
+ * Sammenhengende tidsrom av timene (gyldighetstid, ms, sortert). Hver time slutter ved gyldighetstiden. Gir
+ * [{ from, to }] i UTC (ISO), så to atskilte tidsrom aldri blir til ett, og klokkeomstillingen ikke flytter dem.
+ */
+export function periodsOf(times) {
+  const out = [];
+  for (const t of times) {
+    const last = out.at(-1);
+    if (last && t - last.end === 3600e3) last.end = t;
+    else out.push({ start: t - 3600e3, end: t });
+  }
+  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return out.map((p) => ({ from: iso(p.start), to: iso(p.end) }));
+}
+
 const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 
 /**
  * Dagene for ett sted. hours: timene fra ahead (kontraktformat, modellnavn som i kontrakten). bias: { kontraktnavn:
- * { lead: { wind, gust } } }. Gir [{ date, score, agree, models, hours_n, best, wind, gust, dir, reason, corrected }].
+ * { lead: { wind, gust } } }. Gir [{ date, score, agree, models, hours_n, best, periods, wind, gust, dir, reason, corrected }].
  */
 export function rateSite(p, hours, bias, now = Date.now()) {
   const today = osloOf(now).date, dates = [];
@@ -135,7 +150,7 @@ export function rateSite(p, hours, bias, now = Date.now()) {
       const m = byModel.get(h.model) || { model: h.model, n: 0, ok: 0, hours: [], why: {}, w: [], g: [], d: [], corrected: false };
       m.n++; m.ok += f.ok;
       if (c.wind_ms !== h.wind_ms || c.gust_ms !== h.gust_ms) m.corrected = true;
-      if (f.ok >= 0.5) m.hours.push(o.hour);
+      if (f.ok >= 0.5) m.hours.push(t);
       for (const y of f.why) m.why[y] = (m.why[y] || 0) + 1;
       if (c.wind_ms != null) m.w.push(c.wind_ms);
       if (c.gust_ms != null) m.g.push(c.gust_ms);
@@ -145,7 +160,7 @@ export function rateSite(p, hours, bias, now = Date.now()) {
     if (!seen.size) return;
     const ms = [...byModel.values()].filter((m) => m.n);
     if (!ms.length) {
-      out.push({ date, lead_d: lead, today: date === today, score: null, agree: 0, yes: [], models: seen.size, hours_n: 0, best: null,
+      out.push({ date, lead_d: lead, today: date === today, score: null, agree: 0, yes: [], models: seen.size, hours_n: 0, best: null, periods: [],
         wind_ms: null, gust_max_ms: null, dir_deg: null, reason: anyLight ? 'past' : 'dark', corrected: false });
       return;
     }
@@ -153,8 +168,9 @@ export function rateSite(p, hours, bias, now = Date.now()) {
     const yes = ms.filter((m) => m.hours.length >= MIN_HOURS).map((m) => m.model).sort(), agree = yes.length;
     // Timene flest modeller er enige om
     const count = new Map();
-    for (const m of ms) for (const hr of m.hours) count.set(hr, (count.get(hr) || 0) + 1);
-    const good = [...count.entries()].filter(([, n]) => n >= Math.max(1, Math.ceil(ms.length / 2))).map(([hr]) => hr).sort((a, b) => a - b);
+    for (const m of ms) for (const t of m.hours) count.set(t, (count.get(t) || 0) + 1);
+    const good = [...count.entries()].filter(([, n]) => n >= Math.max(1, Math.ceil(ms.length / 2))).map(([t]) => t).sort((a, b) => a - b);
+    const periods = periodsOf(good);
     const why = {};
     for (const m of ms) for (const [k, n] of Object.entries(m.why)) why[k] = (why[k] || 0) + n;
     const reason = Object.entries(why).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
@@ -162,7 +178,7 @@ export function rateSite(p, hours, bias, now = Date.now()) {
     const w = all('w'), g = all('g');
     out.push({
       date, lead_d: lead, today: date === today, score, agree, yes, models: ms.length, hours_n: Math.max(...ms.map((m) => m.n)),
-      best: good.length ? [good[0], good[good.length - 1]] : null,
+      best: good.length ? [osloOf(good[0]).hour, osloOf(good[good.length - 1]).hour] : null, periods,
       wind_ms: w.length ? [r1(Math.min(...w)), r1(median(w)), r1(Math.max(...w))] : null,
       gust_max_ms: g.length ? r1(Math.max(...g)) : null,
       dir_deg: meanDir(all('d')), reason: score >= 50 ? null : reason, corrected: ms.some((m) => m.corrected),

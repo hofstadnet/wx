@@ -95,6 +95,7 @@
                 "models",
                 "hours_n",
                 "best",
+                "periods",
                 "wind_ms",
                 "gust_max_ms",
                 "dir_deg",
@@ -152,7 +153,31 @@
                   "items": {
                     "type": "integer"
                   },
-                  "description": "Første og siste time (norsk tid, timen slutter da) som minst halvparten av modellene har innenfor grensene"
+                  "description": "Første og siste time (norsk tid, timen slutter da) som minst halvparten av modellene har innenfor grensene. Kan spenne over timer utenfor grensene: bruk periods"
+                },
+                "periods": {
+                  "type": "array",
+                  "description": "De sammenhengende tidsrommene som minst halvparten av modellene har innenfor grensene, i tidsrekkefølge. Tom når ingen timer er innenfor",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Start (UTC)"
+                      },
+                      "to": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Slutt (UTC)"
+                      }
+                    }
+                  }
                 },
                 "wind_ms": {
                   "type": [
