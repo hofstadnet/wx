@@ -10,12 +10,15 @@
 //   i Cloudflare-hurtiglageret noen minutter, og med no_cache = 1 ikke der heller. Krediteringen (credit) vises når den
 //   er satt; kilder som krever det, skal ha den.
 // - Tidslinja (archive_h > 0, av som standard): cameraArchiveJob tar vare på bildene i R2 (RAW, cam/<id>/<ms>) i så
-//   mange timer, høyst 72, og sletter dem etterpå. Slås bare på der vilkårene eller eieren tillater lagring. Bildene
+//   mange timer, høyst 24, og sletter dem etterpå. Slås bare på der vilkårene eller eieren tillater lagring. Bildene
 //   hentes bak innloggingen med samme synlighet som kameraet (cameraShots, cameraShot).
 // - Adressen til bildet (image_url) går aldri ut av Workeren.
-// - Kameraer med posisjon (lat, lon) vises ved stasjonene som står innenfor near_m meter (standard 1500). Det gjelder
-//   kameraene fra en kameraliste (app_kv 'camera_sources', cameraJob), og kameraer med stasjon eller sted når near_m er
-//   satt. Slike kameraer er åpne for alle som er logget inn, også når stasjonen eller stedet er privat.
+// - Hvem som ser kameraet (audience): 'station' (standard) betyr at det følger stasjonen eller stedet det hører til, så
+//   et kamera ved en privat stasjon er like privat som stasjonen. 'all' betyr alle som er logget inn, og settes bare når
+//   eieren har sagt ja. Kameraer fra en kameraliste (app_kv 'camera_sources') har ingen stasjon og er åpne.
+// - Åpne kameraer med posisjon (lat, lon) vises også ved stasjonene innenfor near_m meter (standard 1500). Nærheten
+//   avgjør bare hvor kameraet vises, aldri hvem som ser det: et kamera med audience 'station' vises aldri via nærhet.
+// - Samme regel gjelder lista, siste bilde og tidslinja (isOpen, visibleCamera).
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
@@ -52,7 +55,7 @@ export async function camerasFor(db, rows) {
   let list;
   try {
     ({ results: list } = await db.prepare(
-      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m, archive_h FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
+      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m, archive_h, audience FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
   } catch { return new Map(); }
   const out = new Map();
   if (!list.length) return out;
@@ -62,7 +65,7 @@ export async function camerasFor(db, rows) {
   const add = (id, c) => { const l = out.get(id) || []; if (l.length < 12 && !l.includes(c.out)) l.push(c.out); out.set(id, l); };
   for (const r of rows) for (const c of fixed) if (c.station === r.id || (c.place && c.place === r.place)) add(r.id, c);
   // Kameraer med posisjon: stasjonene i et rutenett (ca. 2 km), så hvert kamera bare ser på stasjonene rundt seg
-  const geo = cams.filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon) && ((!c.station && !c.place) || c.near_m != null));
+  const geo = cams.filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon) && isOpen(c));
   if (geo.length) {
     const cell = (lat, lon) => `${Math.floor(lat * 50)}:${Math.floor(lon * 20)}`;
     const grid = new Map();
@@ -90,6 +93,8 @@ export async function camerasFor(db, rows) {
 }
 
 const NEAR_M = 1500;
+/** Åpent for alle som er logget inn: eieren har sagt ja (audience 'all'), eller kameraet hører ikke til en stasjon. */
+export const isOpen = (c) => c.audience === 'all' || (!c.station && !c.place);
 const rad = (d) => (d * Math.PI) / 180;
 function meters(a, b) {
   const x = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
@@ -121,7 +126,7 @@ async function visibleCamera(db, id, owner) {
   return db.prepare(
     `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h FROM cameras c
       WHERE c.id = ?2 AND c.enabled = 1
-        AND ((c.lat IS NOT NULL AND c.lon IS NOT NULL AND ((c.station IS NULL AND c.place IS NULL) OR c.near_m IS NOT NULL))
+        AND ((c.audience = 'all' OR (c.station IS NULL AND c.place IS NULL))
           OR EXISTS (SELECT 1 FROM stations s WHERE (s.id = c.station OR (c.place IS NOT NULL AND s.place = c.place))
                     AND s.duplicate_of IS NULL AND (?1 = 1 OR s.visibility = 'all')))`).bind(owner ? 1 : 0, String(id)).first();
 }
@@ -149,46 +154,74 @@ async function fetchImage(env, c, fetcher) {
 
 // Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller
 // når det ble hentet. Ingen kopi i D1: lista over bildene er lista i R2.
-const MAX_KEEP_H = 72;
+// Høyst ett døgn, som personvernsiden lover. R2 sletter også alt under cam/ etter ett døgn (infra/main.tf).
+const MAX_KEEP_H = 24;
 const SHOTS = 'cam/';
 const archiveHours = (c) => (Number.isInteger(c.archive_h) && c.archive_h > 0 ? Math.min(MAX_KEEP_H, c.archive_h) : 0);
 const shotKey = (id, at) => `${SHOTS}${id}/${String(at).padStart(13, '0')}`;
 
-async function listShots(bucket, prefix) {
+async function listShots(bucket, prefix, max = 2000) {
   const out = [];
   let cursor;
   do {
     const l = await bucket.list({ prefix, cursor, limit: 1000, include: ['customMetadata'] });
     out.push(...l.objects);
     cursor = l.truncated ? l.cursor : null;
-  } while (cursor && out.length < 20000);
+  } while (cursor && out.length < max);
   return out;
 }
 
+const ARCHIVE_PER_RUN = 30;
+const SWEEP_PER_RUN = 1000;
+
 /**
- * Tar vare på bildene fra kameraene med tidslinje (archive_h > 0), og sletter bilder som er eldre enn archive_h timer
- * eller fra kameraer der tidslinja er slått av. Kjøres hvert femte minutt; et nytt bilde hentes når forrige er minst
- * én oppdateringstakt gammelt, og lagres bare når det er nytt.
+ * Tidslinja, hvert femte minutt:
+ * 1. Kameraene med tidslinje (archive_h > 0) gås gjennom i tur og orden, høyst 30 per kjøring, de som har ventet lengst
+ *    først. For hvert kamera listes bare dets egne bilder: de som er for gamle, slettes, og et nytt bilde hentes når
+ *    forrige er minst én takt gammelt. Det lagres bare når det er nytt.
+ * 2. En feiing fortsetter gjennom hele cam/ fra der forrige stoppet (app_kv 'camera_sweep'), 1000 om gangen, og sletter
+ *    alt som er eldre enn kameraets archive_h, eller som hører til et kamera uten tidslinje.
+ * R2 sletter i tillegg alt under cam/ etter ett døgn (infra/main.tf), så bildene forsvinner også når jobben svikter.
  */
 export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() } = {}) {
   if (!env.RAW) return { saved: 0, removed: 0 };
-  const { results } = await env.WX_DB.prepare(
+  const db = env.WX_DB;
+  const { results } = await db.prepare(
     "SELECT id, mode, image_url, refresh_s, no_cache, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0").all();
   const cams = new Map(results.filter((c) => ID.test(String(c.id)) && toCamera(c).mode === 'image').map((c) => [c.id, c]));
-  const all = await listShots(env.RAW, SHOTS);
-  const last = new Map();
-  const old = [];
-  for (const o of all) {
-    const [, id, ms] = o.key.split('/');
+  const keepOf = (id) => { const c = cams.get(id); return c ? archiveHours(c) * 3600e3 : 0; };
+  let removed = 0, saved = 0;
+
+  // 2. Feiingen først, så gamle bilder slettes selv om hentingen under feiler
+  let mark = null;
+  try { mark = (await db.prepare("SELECT v FROM app_kv WHERE k = 'camera_sweep'").first())?.v || null; } catch { mark = null; }
+  const page = await env.RAW.list({ prefix: SHOTS, cursor: mark || undefined, limit: SWEEP_PER_RUN });
+  const stale = page.objects.map((o) => o.key).filter((k) => {
+    const [, id, ms] = k.split('/');
     const at = Number(ms);
-    const c = cams.get(id);
-    if (!c || !Number.isFinite(at) || at < now - archiveHours(c) * 3600e3) { old.push(o.key); continue; }
-    if (!last.has(id) || at > last.get(id).at) last.set(id, { at, sha: o.customMetadata?.sha || null, got: Number(o.customMetadata?.got) || at });
+    return !Number.isFinite(at) || at < now - keepOf(id);
+  });
+  if (stale.length) { await env.RAW.delete(stale); removed += stale.length; }
+  const next = page.truncated ? page.cursor : '';
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('camera_sweep', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(next).run();
+
+  // 1. Kameraene som har ventet lengst, først
+  const order = [];
+  for (const c of cams.values()) {
+    const objs = await listShots(env.RAW, `${SHOTS}${c.id}/`);
+    const keep = keepOf(c.id);
+    const old = objs.filter((o) => !(Number(o.key.split('/')[2]) >= now - keep)).map((o) => o.key);
+    if (old.length) { await env.RAW.delete(old); removed += old.length; }
+    let prev = null;
+    for (const o of objs) {
+      const at = Number(o.key.split('/')[2]);
+      if (!(at >= now - keep)) continue;
+      if (!prev || at > prev.at) prev = { at, sha: o.customMetadata?.sha || null, got: Number(o.customMetadata?.got) || at };
+    }
+    order.push([prev ? prev.got : 0, c, prev]);
   }
-  for (let i = 0; i < old.length; i += 1000) await env.RAW.delete(old.slice(i, i + 1000));
-  let saved = 0;
-  for (const c of [...cams.values()].slice(0, 30)) {
-    const prev = last.get(c.id);
+  order.sort((a, b) => a[0] - b[0]);
+  for (const [, c, prev] of order.slice(0, ARCHIVE_PER_RUN)) {
     const step = Math.max(300, c.refresh_s || 600) * 1000;
     // Hentes igjen når forrige bilde er en takt gammelt, men ikke oftere enn hvert femte minutt
     if (prev && (now - prev.at < step - 60e3 || now - prev.got < 290e3)) continue;
@@ -196,11 +229,12 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
     if (!got) continue;
     const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', got.body))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
     const at = got.lm != null && got.lm <= now + 60e3 ? got.lm : now;
-    if (prev && (sha === prev.sha || at <= prev.at)) continue;
+    // Et bilde som alt er for gammelt til å tas vare på, eller som vi har, lagres ikke
+    if (at < now - keepOf(c.id) || (prev && (sha === prev.sha || at <= prev.at))) continue;
     await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata: { sha, got: String(now) } });
     saved++;
   }
-  return { saved, removed: old.length };
+  return { saved, removed };
 }
 
 /** Bildene i tidslinja til et kamera: { camera, archive_h, shots: [{ at, image }] }, eldste først. null som cameraImage. */

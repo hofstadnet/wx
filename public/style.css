@@ -117,7 +117,12 @@ svg { flex: none; }
   .round { width: 32px; height: 32px; margin: 0 1px; }
   .mode { margin-left: 4px; }
 }
-@media (max-width: 350px) { .brand .svc { display: none; } }
+/* Toppfeltet skjuler ting etter sin egen bredde (container query), ikke skjermens: et synlig rullefelt tar 15 px, og da
+   ble temabryteren kuttet på 360 px. Først lenken Hofstad.NET på den åpne forsiden (den står også nederst), så navnet
+   ved logoen (lenken har det som aria-label). */
+.top { container: top / inline-size; }
+@container top (max-width: 370px) { #login-home { display: none; } }
+@container top (max-width: 290px) { .brand .svc { display: none; } .nav > a { padding: 0 6px; } }
 .seg { display: flex; gap: 2px; background: var(--surface-3); border-radius: 999px; padding: 3px; }
 .seg button { flex: 1; min-height: 40px; border: 0; border-radius: 999px; background: transparent; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--text); padding: 0 12px; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
@@ -853,3 +858,4 @@ a.cam-row:hover { background: var(--surface-3); }
   .cam-range { order: -1; flex-basis: 100%; }
   .cam-tl-when { margin-left: auto; }
 }
+.cam-frame.stale .cam-img { opacity: .35; }

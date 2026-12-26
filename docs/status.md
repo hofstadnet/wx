@@ -47,6 +47,8 @@ adresser eller feiltekst.
 
 - `state`: `ok`, `degraded` (én jobb feiler, mange feil i API-et eller for få ferske kilder) eller `down` (flere).
 - `sources`, `backup` og `size` er `null` når de ikke finnes. Andelene i `slo_28d` er 0–1 eller `null` uten data.
+- Tallene i `api_24h` er `null` når tjenesten ikke måler kall, og `errors.api` utelates da. Statussiden viser det som
+  «ikke målt», ikke som null kall. `api_24h` gjelder i dag og i går etter UTC-døgn.
 - `detail` (valgfritt) gir grafene og den samlede loggen i Avansert på statussiden: `api_days` (kall, feil, trege og
   snitt per dag, 30 dager), `areas_7d` (per del av API-et), `size_days`, `harvest_days` (wx), `jobs` (per jobb: tilstand,
   sist kjørt, sist i orden, neste, tid, antall, takt og kort feiltekst uten adresser) og `events` (revisjon og feil:

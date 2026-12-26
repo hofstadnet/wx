@@ -54,6 +54,14 @@ resource "cloudflare_r2_bucket_lifecycle" "raw" {
       conditions                = { prefix = "raw/" }
       delete_objects_transition = { condition = { type = "Age", max_age = var.raw_days * 86400 } }
     },
+    # Tidslinja til webkameraene (src/cameras.js): Workeren sletter bildene etter archive_h timer (høyst 24). Denne
+    # regelen er reserven når jobben svikter: R2 sletter alt under cam/ som er eldre enn ett døgn.
+    {
+      id                        = "kamera-1-dag"
+      enabled                   = true
+      conditions                = { prefix = "cam/" }
+      delete_objects_transition = { condition = { type = "Age", max_age = 86400 } }
+    },
   ]
 }
 

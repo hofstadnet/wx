@@ -529,7 +529,7 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
 });
 
 test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
-  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } });
+  api.set({ airspace: { at: null, stale: false, missing: true, coverage: 'unknown', truncated: false, old: false, credit: null, control_credit: null, notice: null, zones: [] } });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -538,6 +538,27 @@ test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes no
     await page.waitForTimeout(400);
   }
   await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
+
+// Funn fra en uavhengig gjennomgang: ukjent dekning så ut som «ingen soner», og et område som feilet ble ikke spurt
+// om igjen.
+test('luftrommet: ukjent dekning sies fra om, og et område som feilet, spørres om igjen', async ({ page, api }) => {
+  api.set({ airspace: { ...api.state.airspace, coverage: 'unknown', zones: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  let failNext = true;
+  await page.route('**/api/v1/airspace?*', (r) => { if (failNext) { failNext = false; return r.fulfill({ status: 503, json: { error: 'nede' } }); } return r.fallback(); });
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler nå'); i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('#as-note')).toContainText('Luftrommet mangler nå');
+  // Samme utsnitt igjen etter at kartet er flyttet litt fram og tilbake
+  await page.getByRole('button', { name: 'Zoom ut' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await expect(page.locator('#as-note')).toContainText('Dekningen er ukjent her, så soner kan mangle.');
 });
 
 test('webkamera: knappen ved stjerna viser bildene rett under raden, sveipbare, og stasjonssiden har dem åpne', async ({ page, api }) => {
@@ -612,6 +633,37 @@ test('webkamera: tidslinja i det store bildet spoler, blar og spiller av bildene
   expect(new Set(api.state.camShots).size).toBe(3);
   await page.keyboard.press('Escape');
   await expect(dlg).toHaveCount(0);
+});
+
+test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det forrige bildet stå uten ny tid', async ({ page, api }) => {
+  api.state.shotFail = true;
+  await page.goto('/#/stasjon/testfjell');
+  await page.locator('.cam-strip .cam-inline.big .cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('input.cam-range')).toBeEnabled();
+  const live = await dlg.locator('img.cam-img').getAttribute('src');
+  const liveWhen = await dlg.locator('figcaption .cam-when').textContent();
+  await dlg.getByRole('button', { name: 'Forrige bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/fikk ikke hentet bildet$/);
+  await expect(dlg.locator('.cam-frame')).toHaveClass(/stale/);
+  expect(await dlg.locator('img.cam-img').getAttribute('src')).toBe(live);
+  expect(await dlg.locator('figcaption .cam-when').textContent()).toBe(liveWhen);
+  // Tilbake til nå: alt som før
+  await dlg.getByRole('button', { name: 'Neste bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  await expect(dlg.locator('.cam-frame')).not.toHaveClass(/stale/);
+});
+
+test('webkamera: tiden i tidslinja sier i dag, i går eller dato', async ({ page, api }) => {
+  await page.goto('/');
+  const r = await page.evaluate(async () => {
+    const { shotTime } = await import('/camera.js');
+    const now = new Date(2026, 0, 10, 12, 0).getTime();
+    return [shotTime(now - 3600e3, now), shotTime(now - 20 * 3600e3, now), shotTime(now - 3 * 86400e3, now)];
+  });
+  expect(r[0]).toMatch(/^kl\. 11:00$/);
+  expect(r[1]).toMatch(/^i går kl\. 16:00$/);
+  expect(r[2]).toMatch(/^7\.1\. kl\. 12:00$/);
 });
 
 test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting når det ikke er satt opp', async ({ page, api }) => {

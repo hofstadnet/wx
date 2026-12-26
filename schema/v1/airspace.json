@@ -5,11 +5,14 @@
   "description": "Luftrommet i et område (GET /api/v1/airspace?bbox=vest,sør,øst,nord), fra den felles luftromstjenesten. Bare soner som starter under 6000 m. Hvor luftrommet kommer fra, står i credit, fra tjenestens database. notice og credit skal vises ved kartet. missing: tjenesten svarte ikke, og det finnes ingen kopi; stale: kopien er fra før, se at.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["at", "stale", "missing", "credit", "control_credit", "notice", "zones"],
+  "required": ["at", "stale", "missing", "coverage", "truncated", "old", "credit", "control_credit", "notice", "zones"],
   "properties": {
     "at": { "type": ["string", "null"], "format": "date-time", "description": "Når luftrommet sist ble hentet av tjenesten (eldste land)" },
     "stale": { "type": "boolean" },
     "missing": { "type": "boolean" },
+    "coverage": { "enum": ["full", "partial", "unknown", "none"], "description": "Hvor godt området er dekket hos tjenesten. none: ingenting er hentet ennå. unknown: ingen hentede land dekker området, eller tjenesten svarte ikke. partial: avkortet, gammelt eller feilet. Bare full betyr at det ikke er flere soner her." },
+    "truncated": { "type": "boolean", "description": "Flere soner enn tjenesten gir i ett svar" },
+    "old": { "type": "boolean", "description": "Et land i området er mer enn dobbelt så gammelt som det skal være" },
     "credit": {
       "type": ["object", "null"],
       "additionalProperties": false,

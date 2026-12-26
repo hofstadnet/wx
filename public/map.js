@@ -288,7 +288,14 @@ export function asNote(r) {
   if (when) p.append(` (hentet ${when}${r.stale ? ', tjenesten svarer ikke nå' : ''})`);
   const u = r.control_credit;
   if (u?.label) p.append('. Ubekreftede soner: ', link(u.label, u.href));
-  p.append('. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
+  const gap = r.coverage === 'none' ? 'Luftrommet er ikke hentet ennå, så soner mangler.'
+    : r.truncated ? 'Det er for mange soner her: bare de laveste vises. Zoom inn.'
+      : r.old ? 'Luftrommet her er gammelt.'
+        : r.coverage === 'unknown' ? 'Dekningen er ukjent her, så soner kan mangle.'
+          : r.coverage === 'partial' ? 'Dekningen er ufullstendig her, så soner kan mangle.' : null;
+  if (gap) p.append('. ', el('strong', null, gap));
+  if (r.clipped) p.append(' Viser luftrommet for midten av kartet. Zoom inn for resten.');
+  p.append(gap ? ' ' : '. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
   return p;
 }
 async function asDraw() {
@@ -296,6 +303,7 @@ async function asDraw() {
   if (map.getZoom() < AS_MIN_ZOOM) { asLayer?.clearLayers(); asKey = ''; asNoteFn?.(null, 'zoom'); return; }
   const b = map.getBounds(), r2 = (x) => Math.round(x * 4) / 4;
   const box = [r2(b.getWest()) - 0.25, r2(b.getSouth()) - 0.25, r2(b.getEast()) + 0.25, r2(b.getNorth()) + 0.25];
+  const clipped = box[2] - box[0] > 8 || box[3] - box[1] > 8;
   if (box[2] - box[0] > 8) { const c = (box[0] + box[2]) / 2; box[0] = c - 4; box[2] = c + 4; }
   if (box[3] - box[1] > 8) { const c = (box[1] + box[3]) / 2; box[1] = c - 4; box[3] = c + 4; }
   const key = box.join(',');
@@ -304,6 +312,9 @@ async function asDraw() {
   let r;
   try { r = await get(`/api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
   if (!asOn || key !== asKey) return;
+  // Feilet det, prøves samme område igjen neste gang kartet flyttes
+  if (r.missing) asKey = '';
+  r = { ...r, clipped };
   asLayer.clearLayers();
   for (const z of r.zones || []) {
     const poly = L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: 0.12 });

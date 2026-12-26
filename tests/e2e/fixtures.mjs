@@ -113,7 +113,7 @@ function thermal(id, model, now = Date.now()) {
 
 /** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
 export const AIRSPACE = {
-  at: '2026-12-26T06:00:00Z', stale: false, missing: false,
+  at: '2026-12-26T06:00:00Z', stale: false, missing: false, coverage: 'full', truncated: false, old: false,
   credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/', license: 'CC BY-NC 4.0', license_url: 'https://lisens.example.invalid/' },
   control_credit: { label: 'Kontrollkilden', href: 'https://kontroll.example.invalid/', license: null, license_url: null },
   notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',
@@ -142,7 +142,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [],
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [], shotFail: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -168,6 +168,7 @@ export const test = base.extend({
         return r.fulfill({ json: { camera: 'kam-a', archive_h: 24, shots } });
       }
       const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-a\/shots\/(\d+)$/);
+      if (shot && state.shotFail) { state.camShots.push(shot[1]); return r.fulfill({ status: 404, json: { error: 'Ikke funnet' } }); }
       if (shot) { state.camShots.push(shot[1]); return r.fulfill({ contentType: 'image/jpeg', body: CAM[state.camShots.length % 2 ? 'kam-b' : 'kam-a'] }); }
       const cam = u.pathname.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/);
       if (cam) {

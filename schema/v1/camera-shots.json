@@ -8,7 +8,7 @@
   "required": ["camera", "archive_h", "shots"],
   "properties": {
     "camera": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
-    "archive_h": { "type": "integer", "minimum": 1, "maximum": 72, "description": "Hvor mange timer bildene tas vare på" },
+    "archive_h": { "type": "integer", "minimum": 1, "maximum": 24, "description": "Hvor mange timer bildene tas vare på" },
     "shots": {
       "type": "array",
       "maxItems": 20000,
