@@ -56,3 +56,11 @@ adresser eller feiltekst.
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations
   (`contracts.json`) melder fra når de ikke er like. Eksemplene i skjemaet sjekkes her og mot mottaket i statussiden.
+
+## Sporings-ID og feilkode
+
+Siden sender en ny W3C `traceparent` på hvert kall til API-et (`public/trace.js`, kopi fra hofstadnet/status). Ved en
+intern feil logger Workeren `trace_id` og `span_id` med feltnavn fra OpenTelemetry (`event.name`
+`hofstadnet.api.failed`, `severity_text`, `service.name`, `error.type`, `http.route`) og svarer med `code`, de 8 første
+tegnene. Siden viser «Feilkode: …», som kan slås opp under Avansert på statussiden. ID-en er tilfeldig per kall, lagres
+ikke i nettleseren og kobles aldri til bruker, IP eller nettleserinfo (hofstadnet/guidelines, `observability.md`).
