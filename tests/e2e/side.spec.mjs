@@ -269,6 +269,14 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await page.locator('#fc-days button').nth(1).click();
   await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#fc-hour-out')).toHaveText('14');
+  // Heldekkende varselkart: lag, fargeskala, timen i UTC til flisene og gråtonet bakgrunn
+  await expect(page.locator('#fc-fields button[aria-pressed="true"]')).toHaveText('Vind');
+  await expect(page.locator('#fc-legend .ov-lg')).toHaveCount(2);
+  await expect.poll(() => api.state.fieldTiles.length).toBeGreaterThan(0);
+  expect(api.state.fieldTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}$/.test(u))).toBe(true);
+  await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
+  await page.locator('#fc-fields button', { hasText: 'Uten kart' }).click();
+  await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
   await page.locator('#map-mode button[data-mode="wind"]').click();
   await expect(page.locator('#map-fc')).toBeHidden();
   await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);

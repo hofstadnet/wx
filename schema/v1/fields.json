@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:fields",
+  "title": "Heldekkende varselkart",
+  "type": "object",
+  "required": ["enabled", "layers"],
+  "properties": {
+    "enabled": { "type": "boolean" },
+    "name": { "type": "string", "description": "Kreditering av kilden, fra databasen" },
+    "url": { "type": "string", "format": "uri" },
+    "model": { "type": ["string", "null"] },
+    "minZoom": { "type": "integer" },
+    "maxZoom": { "type": "integer" },
+    "from": { "type": "string", "description": "Første time, ISO UTC" },
+    "to": { "type": "string", "description": "Siste time, ISO UTC" },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "unit", "legend"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,20}$" },
+          "label": { "type": "string" },
+          "unit": { "type": "string" },
+          "legend": { "type": "array", "items": { "type": "object", "required": ["color", "label"], "properties": { "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "label": { "type": "string" } } } }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -113,7 +113,7 @@ async function loadBasemap() {
 
 // Kildene for det kartet viser akkurat nå. Lagene melder seg her (termikk, luftrom, NOTAM), og panelet «Kilder» nede til
 // høyre leser herfra når det åpnes. Navn, lenker og lisenser kommer fra API-et, aldri fra koden.
-export const mapSrc = { overlay: null, airspace: null, notam: null };
+export const mapSrc = { overlay: null, fields: null, airspace: null, notam: null };
 
 const extLink = (text, href) => {
   if (!href || !/^https?:\/\//.test(href)) return el('span', null, text);
@@ -132,6 +132,7 @@ export function sourcesPanel(layers = basemap || [], src = mapSrc) {
     row('Kart', ...parts, el('span', 'mc-dark', ' (farger snudd i mørk visning)'), el('span', 'mc-fc', ' (gråtonet mens prognosen vises)'));
   }
   if (src.overlay?.label) row('Termikk', extLink(src.overlay.label, src.overlay.href));
+  if (src.fields?.label) row('Varselkart', extLink(src.fields.label, src.fields.href));
   const a = src.airspace;
   if (a?.credit?.label) {
     row('Luftrom', extLink(a.credit.label, a.credit.href), a.credit.license ? ', ' : null,
@@ -325,18 +326,14 @@ export async function setOverlay(o) {
   const key = o ? `${o.day}/${o.hour}/${o.g}` : '';
   if (key === overlayKey) return;
   overlayKey = key;
-  const box = map.getContainer();
   const old = overlayLayer;
   overlayLayer = null;
   if (!o) {
     if (old) map.removeLayer(old);
-    box.classList.remove('fc-on');
-    map.setMaxZoom(FREE_ZOOM);
+    fcState('overlay', null);
     return;
   }
-  box.classList.add('fc-on');
-  map.setMaxZoom(o.maxZoom);
-  if (map.getZoom() > o.maxZoom) map.setZoom(o.maxZoom);
+  fcState('overlay', o.maxZoom);
   const layer = L.tileLayer(`api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
     minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer', zIndex: 5,
   });
@@ -349,6 +346,40 @@ export async function setOverlay(o) {
   layer.addTo(map);
 }
 const FREE_ZOOM = 17;
+// Gråtonet bakgrunn og zoomgrense mens et prognoselag (termikklaget eller varselkartet) er på
+const fcOn = { overlay: null, field: null };
+function fcState(k, maxZoom) {
+  fcOn[k] = maxZoom;
+  const zs = Object.values(fcOn).filter((v) => v != null);
+  map.getContainer().classList.toggle('fc-on', zs.length > 0);
+  const max = zs.length ? Math.min(...zs) : FREE_ZOOM;
+  map.setMaxZoom(max);
+  if (map.getZoom() > max) map.setZoom(max);
+}
+
+// --- Heldekkende varselkart (GET /api/v1/fields, flisene gjennom Workeren under /api/v1/overlay/fields/) ---
+let fieldLayer = null, fieldKey = '';
+/** Legger på varselkartet for lag og time ({ id, t: 'YYYY-MM-DDTHH', minZoom, maxZoom }), eller tar det bort (null). */
+export async function setField(o) {
+  await ready;
+  const key = o ? `${o.id}/${o.t}` : '';
+  if (key === fieldKey) return;
+  fieldKey = key;
+  const old = fieldLayer;
+  fieldLayer = null;
+  if (!o) { if (old) map.removeLayer(old); fcState('field', null); return; }
+  fcState('field', o.maxZoom);
+  const layer = L.tileLayer(`api/v1/overlay/fields/${encodeURIComponent(o.id)}/{z}/{x}/{y}.png?t=${encodeURIComponent(o.t)}`, {
+    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer fd-layer', zIndex: 4,
+  });
+  fieldLayer = layer;
+  if (old) {
+    const done = () => { if (map.hasLayer(old)) map.removeLayer(old); };
+    layer.once('load', done);
+    setTimeout(done, 4000);
+  }
+  layer.addTo(map);
+}
 
 // --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---
 // Sonene hentes for utsnittet når kartet flyttes, fra zoom 7. Fargen følger hva slags sone det er, og navnet,
