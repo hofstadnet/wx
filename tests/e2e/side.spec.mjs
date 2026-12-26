@@ -987,15 +987,15 @@ test('lag og filtre: valgene ligger i ett panel, linja med antall forsvinner av 
 
 test('to målere på samme sted: begge finnes i søket, og den andre kan få stjerne også når den første er favoritt', async ({ page, api }) => {
   const base = { ...api.state.list[0], kind: 'private', source: null, credit: null, credit_url: null, place: 'sted-9', cameras: [] };
-  api.set({ list: [...api.state.list, { ...base, id: 'privat-7', name: 'Toppmast (Vaisala)', sensor: 'ultrasonic' }, { ...base, id: 'privat-8', name: 'Toppmast (Davis)', sensor: 'cup' }] });
+  api.set({ list: [...api.state.list, { ...base, id: 'privat-7', name: 'Toppmast (nord)', sensor: 'ultrasonic' }, { ...base, id: 'privat-8', name: 'Toppmast (sør)', sensor: 'cup' }] });
   await page.goto('/');
   await page.locator('#search').fill('Toppmast');
   const hits = page.locator('#groups .place-group .row');
   await expect(hits).toHaveCount(2);
-  await page.getByRole('button', { name: 'Legg Toppmast (Vaisala) til favoritter' }).first().click();
+  await page.getByRole('button', { name: 'Legg Toppmast (nord) til favoritter' }).first().click();
   await page.locator('#search').fill('');
   // Stedet står nå i et kort øverst, og vises ikke igjen lenger ned: den andre måleren har egen stjerne i kortet
-  const other = page.locator('.also-line').filter({ hasText: 'Davis' }).getByRole('button', { name: 'Legg Toppmast (Davis) til favoritter' });
+  const other = page.locator('.also-line').filter({ hasText: 'sør' }).getByRole('button', { name: 'Legg Toppmast (sør) til favoritter' });
   await expect(other.first()).toBeVisible();
   await other.first().click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.favorites')))).toEqual(expect.arrayContaining(['privat-7', 'privat-8']));
