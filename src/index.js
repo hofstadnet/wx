@@ -5,6 +5,7 @@
 //   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
 
+import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
@@ -28,7 +29,7 @@ import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
-import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus } from './status.js';
+import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
 import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
 
 // Stasjonslista per visning (eier / andre) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
@@ -49,7 +50,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 
-async function handleApi(req, env) {
+async function handleApi(req, env, trace = traceFrom(null)) {
   const url = new URL(req.url);
   const user = await userFor(req, env);
   const path = url.pathname;
@@ -261,8 +262,9 @@ async function handleApi(req, env) {
     return json({ error: 'Ikke funnet' }, 404);
   } catch (e) {
     if (e instanceof RangeError || e instanceof SyntaxError) return json({ error: e.message }, 400);
-    console.log(JSON.stringify({ job: 'api', error: 'intern feil', code: errorCode(e) }));
-    return json({ error: 'Intern feil' }, 500);
+    // Feltnavn fra OpenTelemetry, med sporings-ID-en fra nettleseren (src/trace.js), så feilkoden kan slås opp
+    console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'http.route': areaOf(path), ...traceFields(trace) });
+    return json({ error: 'Intern feil', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
   }
 }
 
@@ -283,7 +285,7 @@ export default {
     let res;
     try {
       // Tokenene først: disse adressene ser aldri på innloggingen fra Access
-      res = isTokenPath(path) ? await tokenRoutes(req, env) : await handleApi(req, env);
+      res = isTokenPath(path) ? await tokenRoutes(req, env) : await handleApi(req, env, traceFrom(req.headers.get('traceparent')));
       // Også etter skrivingen, så en liste bygget mens den pågikk, ikke blir stående
       if (res.ok && req.method !== 'GET' && req.method !== 'HEAD' && path.startsWith('/api/admin/')) stationCache(env).invalidate();
     } catch (e) {
