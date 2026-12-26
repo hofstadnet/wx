@@ -1,4 +1,5 @@
 // Oppdiktede stasjoner og et falskt API for nettlesertestene. Ingen ekte stasjoner, steder eller adresser.
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 
 export function stations(now = Date.now()) {
@@ -10,11 +11,17 @@ export function stations(now = Date.now()) {
     ...o,
   });
   return [
-    st('testfjell', 'Testfjellet'),
+    st('testfjell', 'Testfjellet', { cameras: [
+      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+      { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: 'https://kamera.example.invalid/b', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+    ] }),
     st('feilstasjon', 'Feilfjellet', { lat: 61.3, lon: 9.6 }),
     st('off-1', 'Målestasjon Øst', { source: 'kilde-b', credit: 'Kilde B', site: 'valley', lat: 60.9, lon: 10.1, resolution_s: 3600 }),
     st('se-1', 'Gränsfjäll', { source: 'kilde-c', credit: 'Kilde C', site: 'mountain', lat: 63.1, lon: 12.6, tz: 'Europe/Stockholm' }),
-    st('privat-1', 'Privat testmast', { kind: 'private', source: 'private', visibility: 'owner', lat: 61.1, lon: 9.4 }),
+    st('privat-1', 'Privat testmast', { kind: 'private', source: 'private', visibility: 'owner', lat: 61.1, lon: 9.4, cameras: [
+      { id: 'kam-p1', name: 'Mot nord', mode: 'link', image: null, page_url: 'http://privatkamera.example.invalid/side', credit: 'Mastens eier', credit_url: null, refresh_s: 1800 },
+      { id: 'kam-p2', name: 'Mot sør', mode: 'link', image: null, page_url: 'http://privatkamera.example.invalid/side', credit: 'Mastens eier', credit_url: null, refresh_s: 1800 },
+    ] }),
   ];
 }
 
@@ -29,6 +36,8 @@ export const BASEMAP = { layers: [
   { credit: 'Testkart', credit_url: 'https://kart.example.invalid/', min_zoom: 0, max_zoom: 17 },
   { credit: 'Reservekart', credit_url: null, min_zoom: 0, max_zoom: 17 },
 ] };
+/** Oppdiktede kamerabilder (tegnet, ingen ekte steder). */
+const CAM = { 'kam-a': readFileSync(new URL('./kamera-a.jpg', import.meta.url)), 'kam-b': readFileSync(new URL('./kamera-b.jpg', import.meta.url)) };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 function rows(to) {
@@ -112,7 +121,8 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [] };
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], camImages: [],
+      cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
       if (state.offline) return r.abort('internetdisconnected');
@@ -129,6 +139,12 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
+      if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
+      const cam = u.pathname.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/);
+      if (cam) {
+        state.camImages.push(cam[1]);
+        return CAM[cam[1]] ? r.fulfill({ contentType: 'image/jpeg', body: CAM[cam[1]], headers: { 'Last-Modified': new Date(Date.now() - 7 * 60e3).toUTCString() } }) : r.fulfill({ status: 404, json: { error: 'Ikke funnet' } });
+      }
       if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
       if (u.pathname === '/api/v1/overlay') {
         const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
