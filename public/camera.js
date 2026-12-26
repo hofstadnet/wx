@@ -1,6 +1,7 @@
 // Webkameraene ved stasjonene (station.cameras fra API-et, src/cameras.js). Diskret, men rett i siden:
 // - En kameraknapp ved stjerna på raden og i kortet. Med mus vises en forhåndsvisning ved peking; et klikk eller trykk
-//   åpner bildene rett under raden, der man kan sveipe mellom kameraene. Et nytt trykk lukker.
+//   åpner bildene rett under raden: ett om gangen med knapper for retningene når det er smalt, alle side om side når
+//   det er plass. Aldri vannrett rulling. Et nytt trykk lukker.
 // - Stasjonssiden har bildene åpne under kortet. Trykk på et bilde åpner det stort.
 // - Bildene lastes først når de vises, bare fra egen opprinnelse, og holdes bare i minnet på siden en kort stund.
 // - Kameraer som ikke viser bilder hos oss, er en lenke til kilden.
@@ -247,28 +248,66 @@ function timeline(c, fig, when, host) {
   return () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
 }
 
-/** Bildene i en rad som kan sveipes (scroll-snap). Brukes under raden, i kortet og på stasjonssiden. */
+/** Bildene ved en stasjon, uten vannrett rulling. Brukes under raden, i kortet og på stasjonssiden. */
 export function camStrip(s, { big = false } = {}) {
   if (!s.cameras?.length) return null;
   const box = el('div', `cam-inline${big ? ' big' : ''}`);
   box.addEventListener('click', (e) => e.stopPropagation());
+  // Smalt: ett bilde om gangen i full bredde, og knapper for de andre retningene under. Bredt (CSS, @container): alle
+  // ved siden av hverandre. Aldri vannrett rulling.
   const track = el('div', 'cam-track');
+  const items = [];
   for (const c of s.cameras) {
+    let item;
     if (hasImage(c)) {
       const when = el('span', 'cam-when');
-      const b = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
-      b.type = 'button';
-      b.setAttribute('aria-label', c.shots ? `Vis større bilde og tidslinje fra ${c.name}` : `Vis større bilde fra ${c.name}`);
-      if (c.shots) b.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h >= 48 ? `${Math.round(c.archive_h / 24)} d` : `${c.archive_h} t`}`));
-      b.addEventListener('click', () => openBig(s, c));
-      track.append(b);
-    } else track.append(linkRow(c));
+      item = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
+      item.type = 'button';
+      item.setAttribute('aria-label', c.shots ? `Vis større bilde og tidslinje fra ${c.name}` : `Vis større bilde fra ${c.name}`);
+      if (c.shots) item.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h >= 48 ? `${Math.round(c.archive_h / 24)} d` : `${c.archive_h} t`}`));
+      item.addEventListener('click', () => openBig(s, c));
+    } else item = linkRow(c);
+    items.push(item);
+    track.append(item);
   }
+  const pickIdx = Math.min(chosen.get(s.id) ?? 0, items.length - 1);
+  items[pickIdx].classList.add('on');
   box.append(track);
+  if (items.length > 1) {
+    const names = shortNames(s.cameras.map((c) => c.name));
+    const pick = el('div', 'cam-pick');
+    pick.setAttribute('role', 'group');
+    pick.setAttribute('aria-label', 'Velg kamera');
+    const btns = names.map((n, i) => {
+      const b = el('button', 'cam-pick-btn', null, camIcon(), el('span', null, n));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(i === pickIdx));
+      b.addEventListener('click', () => {
+        chosen.set(s.id, i);
+        items.forEach((x, j) => x.classList.toggle('on', j === i));
+        btns.forEach((x, j) => x.setAttribute('aria-pressed', String(j === i)));
+      });
+      return b;
+    });
+    pick.append(...btns);
+    box.append(pick);
+  }
   const foot = el('div', 'cam-foot', null, creditLine(s.cameras));
   box.append(foot);
   nearbyLink(s, foot);
   return box;
+}
+
+// Valgt kamera per stasjon, så oppdateringen hvert minutt ikke bytter tilbake
+const chosen = new Map();
+
+/** Kortere navn på knappene: felles ord foran alle navnene tas bort («Sted mot nord», «Sted mot sør» → «mot nord»). */
+export function shortNames(names) {
+  if (names.length < 2) return names;
+  const words = names.map((n) => n.split(' '));
+  let k = 0;
+  while (words.every((w) => w.length > k + 1 && w[k] === words[0][k])) k++;
+  return words.map((w) => { const t = w.slice(k).join(' '); return t.charAt(0).toUpperCase() + t.slice(1); });
 }
 
 // Stasjonene der bildene er åpnet under raden eller i kortet. Huskes mens siden er åpen, så oppdateringen hvert
