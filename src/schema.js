@@ -37,6 +37,10 @@ const TABLES = [
     param2 TEXT, extra TEXT)`,
   // Små tilstander for jobbene (for eksempel fremdriften i sikkerhetskopien, src/backup.js)
   `CREATE TABLE IF NOT EXISTS app_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+  // Steder (byer, tettsteder, grender) med posisjon, for nærmeste sted ved stasjonene (src/places.js). Lastes inn
+  // utenfra én gang, står aldri i repoet.
+  `CREATE TABLE IF NOT EXISTS places (id INTEGER PRIMARY KEY, cc TEXT, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, pop INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS places_lat ON places (lat)`,
   // Områdene som åpne stasjoner hentes automatisk for (src/discover.js): punkt og radius i km
   `CREATE TABLE IF NOT EXISTS areas (id TEXT PRIMARY KEY, name TEXT, lat REAL NOT NULL, lon REAL NOT NULL,
     km REAL NOT NULL DEFAULT 30, enabled INTEGER NOT NULL DEFAULT 1, last_at INTEGER, last_error TEXT)`,
@@ -114,6 +118,7 @@ const COLUMNS = [
   ['stations', 'county', 'TEXT'],
   ['stations', 'municipality', 'TEXT'],
   ['stations', 'locality', 'TEXT'],
+  ['stations', 'locality_at', 'INTEGER'],
   ['stations', 'geo_at', 'INTEGER'],
   // Fast stasjonsnummer hos oss, fra 10001 (src/numbers.js)
   ['stations', 'number', 'INTEGER'],

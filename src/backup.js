@@ -24,14 +24,14 @@ import { ensureSchema } from './schema.js';
 // Hemmelighetene selv (nøklene til kildene) ligger i Workeren og må legges inn på nytt (docs/drift.md).
 export const PLAN = {
   stations: 'copy', feeds: 'copy', areas: 'copy', obs_hour: 'copy', obs: 'copy', backfill: 'copy', model_days: 'copy',
-  sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy',
+  sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy', places: 'copy',
   model_need: 'rebuild',
   api_tokens: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
 };
 export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
 const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
-  backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'] };
+  backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'], places: ['id'] };
 // Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien, siste kjøring, pauser og testvarsel)
 // hører til databasen de ble laget i
 const SKIP = { app_kv: `k <> 'backup' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };

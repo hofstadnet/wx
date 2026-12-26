@@ -38,10 +38,24 @@ export async function loadSources(db, now = Date.now()) {
 }
 export const resetSources = () => { cache = { at: 0, db: null, list: null }; };
 
-/** Det API-et viser: alle kildene uten oppsettet, de innebygde sist. */
+/**
+ * Andre datasett siden bruker og må kreditere (grenser, stedsnavn), fra app_kv 'datasets':
+ * [{ "credit": "...", "credit_url": lenke, "description": "..." }]. Tom liste når det mangler.
+ */
+async function datasets(db) {
+  try {
+    const r = await db.prepare('SELECT v FROM app_kv WHERE k = ?').bind('datasets').first();
+    const list = r ? JSON.parse(r.v) : [];
+    return (Array.isArray(list) ? list : []).filter((d) => d && typeof d.credit === 'string' && d.credit).slice(0, 20)
+      .map((d) => ({ credit: d.credit.slice(0, 120), credit_url: https(d.credit_url),
+        description: typeof d.description === 'string' ? d.description.slice(0, 200) : null }));
+  } catch { return []; }
+}
+
+/** Det API-et viser: alle kildene uten oppsettet, de innebygde sist, og krediteringen for andre datasett. */
 export async function publicSources(db) {
   const list = await loadSources(db);
-  return { sources: [...list.map(({ config: _c, ...s }) => s), ...BUILTIN] };
+  return { sources: [...list.map(({ config: _c, ...s }) => s), ...BUILTIN], datasets: await datasets(db) };
 }
 
 /** Oppsettet for automatisk innlegging av stasjoner fra en kilde, eller null. */

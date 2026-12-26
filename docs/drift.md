@@ -10,7 +10,7 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 
 | Valg | Tabeller | Ved gjenoppretting |
 |---|---|---|
-| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
 | Kopieres ikke | `api_tokens`, `metrics_*` | Brukerne lager nye tokens, så utløpte eller slettede tilganger ikke kommer tilbake. Driftstallene begynner på nytt |
 
@@ -175,6 +175,14 @@ Jobben `geo` (hvert tiende minutt) slår opp land, landsdel, fylke og kommune fo
 og lagrer dem på stasjonen. Oppslagene, kodene og landsdelene står i `app_kv` `geo` (se `src/geo.js`). Uten oppsettet
 gjør jobben ingenting. Flyttes en stasjon, slås den opp på nytt. En stasjon som ikke traff noe oppslag, får `geo_at`
 uten land og prøves ikke igjen før den flyttes. Sett `geo_at` til null for å prøve på nytt.
+
+## Nærmeste sted
+
+Jobben `places` (hvert tiende minutt, inntil 400 stasjoner) setter `locality` til nærmeste by, tettsted eller grend fra
+tabellen `places`, innen `max_km` i `app_kv` `places` (standard 15 km). Den gjør ingen kall ut. Stedene lastes inn
+utenfra én gang (id, land, navn, posisjon, folketall) og står aldri i repoet. Er tabellen tom, gjør jobben ingenting.
+Flyttes en stasjon, slås den opp på nytt. Sett `locality_at` til null for å slå opp alle på nytt etter at stedene er
+byttet. Krediteringen for stedsnavn og grenser står i `app_kv` `datasets` og vises fra `GET /api/v1/sources`.
 
 ## Stasjonsnummer
 

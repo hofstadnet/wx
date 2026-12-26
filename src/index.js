@@ -27,6 +27,7 @@ import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
 import { geoJob } from './geo.js';
 import { numberJob } from './numbers.js';
+import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
@@ -338,6 +339,8 @@ export default {
     // Stedsnivåene (land, fylke, kommune) for stasjoner som ikke er slått opp, hvert tiende minutt
     if (min % 10 === 6) ctx.waitUntil(runJob(env, 'geo', () => geoJob(env)));
     if (min % 10 === 9) ctx.waitUntil(runJob(env, 'numbers', () => numberJob(env)));
+    // Nærmeste by eller sted fra tabellen places, uten kall ut, hvert tiende minutt
+    if (min % 10 === 4) ctx.waitUntil(runJob(env, 'places', () => localityJob(env)));
     // Historikk bakover (src/history.js): tidsseriene hvert andre minutt, arkivet hvert femte. Uten oppsett: ingenting.
     if (min % 2 === 0) ctx.waitUntil(runJob(env, 'backfill', () => backfillJob(env)));
     if (min % 5 === 1) ctx.waitUntil(runJob(env, 'backfill-archive', () => archiveBackfillJob(env)));
