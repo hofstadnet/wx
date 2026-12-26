@@ -48,3 +48,27 @@ test('intern feil i API-et gir feilkode fra traceparent og logger trace_id', asy
   assert.equal(line.trace_id, tp.slice(3, 35));
   assert.ok(!JSON.stringify(line).includes('example.invalid'));
 });
+
+test('Flylogg svarer ikke: 503 med egen kode, ikke 403, og ingen data', async () => {
+  const { register } = await import('node:module');
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
+    if (s === 'cloudflare:workers') return { url: 'data:text/javascript,export class WorkerEntrypoint {}', shortCircuit: true };
+    return next(s, c);
+  }`));
+  const { default: worker } = await import('../../src/index.js');
+  const db = { prepare() { throw new Error('skal ikke leses'); }, batch() { throw new Error('skal ikke leses'); }, exec() { throw new Error('skal ikke leses'); } };
+  const down = { hasWeatherAccess: async () => { throw new Error('nede'); } };
+  const env = { WX_DB: db, OWNER_EMAIL: 'eier@example.invalid', DEV_USER: 'pilot@example.invalid', FLIGHTS: down };
+  const logged = [];
+  const orig = console.log;
+  console.log = (x) => logged.push(String(x));
+  let res;
+  try { res = await worker.fetch(new Request('http://localhost/api/v1/stations'), env, { waitUntil() {} }); }
+  finally { console.log = orig; }
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.code, 'access_unavailable');
+  assert.ok(!('stations' in body));
+  assert.ok(logged.some((l) => l.includes('flights_unavailable')), 'telles i loggen');
+  assert.ok(!logged.some((l) => l.includes('example.invalid')), 'uten adresse');
+});

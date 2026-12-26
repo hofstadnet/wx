@@ -41,7 +41,7 @@ test('eier, vanlig bruker via Flylogg, og bruker uten tilgang', async () => {
   assert.deepEqual(await userFor(req(await jwt(good())), { ...env, FLIGHTS: flights }), { email: 'pilot@example.invalid', owner: false });
   assert.equal(await userFor(req(await jwt(good('fremmed@example.invalid'))), { ...env, FLIGHTS: flights }), null);
   const down = { hasWeatherAccess: async () => { throw new Error('nede'); } };
-  assert.equal(await userFor(req(await jwt(good())), { ...env, FLIGHTS: down }), null, 'Flylogg svarer ikke: ingen tilgang');
+  assert.deepEqual(await userFor(req(await jwt(good())), { ...env, FLIGHTS: down }), { unavailable: true }, 'Flylogg svarer ikke: tilgangen er ukjent, ikke avslått');
   // Testbrukeren gjelder bare på localhost
   assert.equal(await userFor(req(null), { ...env, DEV_USER: 'eier@example.invalid' }), null);
   assert.equal((await userFor(req(null, 'localhost'), { ...env, DEV_USER: 'eier@example.invalid' })).owner, true);

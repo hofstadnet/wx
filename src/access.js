@@ -57,13 +57,17 @@ export async function accessEmail(req, env) {
 
 const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
-/** Gir { email, owner } for innlogget bruker med tilgang, ellers null. */
+/**
+ * Gir { email, owner } for innlogget bruker med tilgang, ellers null. Svarer ikke Flylogg, gis { unavailable: true }:
+ * da er tilgangen ukjent, ikke avslått. Ingen data gis ut, men siden sier at tilgangen ikke kan sjekkes akkurat nå, i
+ * stedet for at brukeren ikke har tilgang. En tidligere avgjørelse huskes ikke.
+ */
 export async function userFor(req, env) {
   let email = await accessEmail(req, env);
   // Bare lokalt (wrangler dev): testbruker fra .dev.vars
   if (!email && env.DEV_USER && new URL(req.url).hostname === 'localhost') email = String(env.DEV_USER).toLowerCase();
   if (!email) return null;
-  return accessFor(email, env);
+  try { return await accessFor(email, env, { strict: true }); } catch { return { unavailable: true }; }
 }
 
 /** Gir { email, owner } når adressen har tilgang nå, ellers null. Brukes også for tokenene (src/tokenapi.js). */

@@ -676,3 +676,13 @@ test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting n
   await page.waitForTimeout(300);
   await expect(page.locator('.cam-only-near')).toHaveCount(0);
 });
+
+test('Flylogg svarer ikke: siden sier at tilgangen ikke kan sjekkes, ikke at brukeren mangler tilgang', async ({ page, api }) => {
+  const down = { status: 503, json: { error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' } };
+  await page.route('**/api/me', (r) => r.fulfill(down));
+  await page.route('**/api/v1/stations*', (r) => r.fulfill(down));
+  await page.goto('/');
+  await expect(page.locator('body')).toContainText('Kan ikke sjekke tilgangen akkurat nå');
+  await expect(page.locator('#login-denied')).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('hn_ingen_tilgang'))).toBeNull();
+});

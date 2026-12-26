@@ -82,8 +82,11 @@ export async function get(path, { revalidate = false } = {}) {
   const r = await fetch(path, { credentials: 'same-origin', headers: { traceparent: tp }, cache: revalidate ? 'no-cache' : 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (r.type === 'opaqueredirect' || r.status === 401) throw new HttpError(401, LOGIN_TEXT);
   if (!r.ok) {
-    const code = r.status >= 500 ? errorCode(await r.json().catch(() => null), tp) : null;
-    throw new HttpError(r.status, r.status === 403 ? 'Du har ikke tilgang til værsiden' : `Værtjenesten svarte med en feil (${r.status})`, code);
+    const body = r.status >= 500 ? await r.json().catch(() => null) : null;
+    const code = r.status >= 500 ? errorCode(body, tp) : null;
+    // Tilgangen kunne ikke sjekkes (Flylogg svarer ikke): ikke det samme som at brukeren mangler tilgang
+    const text = r.status === 403 ? 'Du har ikke tilgang til værsiden' : body?.code === 'access_unavailable' ? body.error : `Værtjenesten svarte med en feil (${r.status})`;
+    throw new HttpError(r.status, text, code);
   }
   return r.json();
 }
