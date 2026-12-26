@@ -21,7 +21,7 @@ const VISIBLE = `(?1 = 1 OR s.visibility = 'all')`;
 export async function stations(db, { owner = false } = {}) {
   await ensureSchema(db);
   const { results } = await db.prepare(
-    `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.sectors, s.source_status,
+    `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.country, s.region, s.county, s.municipality, s.locality, s.sectors, s.source_status,
             s.source_ref, s.site, s.site_auto, s.place, s.sensor, s.info_url, s.alert, s.notify, s.owner_name, s.owner_url, s.battery_v AS batt_v, s.battery_at AS batt_at, s.battery_trend AS batt_trend,
             s.res_s, s.source, o.time, ${OBS_FIELDS.map((c) => 'o.' + c).join(', ')}, o.flags
        FROM stations s
@@ -205,7 +205,8 @@ export async function putStation(db, id, body) {
   m.visibility = m.visibility || (m.kind === 'private' ? 'owner' : 'all');
   const v = STATION_COLS.map((c) => m[c] ?? null);
   await db.prepare(`INSERT INTO stations (id, ${STATION_COLS.join(', ')}) VALUES (?, ${STATION_COLS.map(() => '?').join(', ')})
-                    ON CONFLICT (id) DO UPDATE SET ${STATION_COLS.map((c) => `${c} = excluded.${c}`).join(', ')}`)
+                    ON CONFLICT (id) DO UPDATE SET ${STATION_COLS.map((c) => `${c} = excluded.${c}`).join(', ')},
+                      geo_at = CASE WHEN stations.lat IS excluded.lat AND stations.lon IS excluded.lon THEN stations.geo_at END`)
     .bind(id, ...v).run();
 }
 
