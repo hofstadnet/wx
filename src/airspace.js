@@ -46,7 +46,9 @@ export async function airspace(env, bboxParam, { caches: cs = globalThis.caches,
       if (hit) { const j = await hit.json(); if (j?.r?.ok && now - j.saved < KEEP) { r = j.r; stale = true; } }
     } catch { /* ingen kopi */ }
   }
-  if (!r) return { status: 200, body: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } };
+  if (!r) return { status: 200, body: { at: null, stale: false, missing: true, coverage: 'unknown', truncated: false, old: false, credit: null, control_credit: null, notice: null, zones: [] } };
   const at = r.at ? new Date(r.at).toISOString().replace('.000Z', 'Z') : null;
-  return { status: 200, body: { at, stale, missing: false, credit: credit(r.credit), control_credit: credit(r.controlCredit), notice: r.notice ?? null, zones: (r.zones || []).map(toZone) } };
+  // Dekningen fra tjenesten. En eldre tjeneste uten feltet gir ukjent dekning.
+  const coverage = ['full', 'partial', 'unknown', 'none'].includes(r.coverage) ? r.coverage : 'unknown';
+  return { status: 200, body: { at, stale, missing: false, coverage, truncated: !!r.truncated, old: !!r.old, credit: credit(r.credit), control_credit: credit(r.controlCredit), notice: r.notice ?? null, zones: (r.zones || []).map(toZone) } };
 }
