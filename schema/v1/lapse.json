@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:lapse",
+  "title": "Målt temperaturfall nær et sted",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "time"
+  ],
+  "properties": {
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Tidspunktet som er spurt om, UTC"
+    },
+    "none": {
+      "const": true,
+      "description": "Verken to stasjoner for temperaturfallet eller en stasjon for skybasen passer"
+    },
+    "low": {
+      "$ref": "#/$defs/station"
+    },
+    "high": {
+      "$ref": "#/$defs/station"
+    },
+    "lapse_c_per_km": {
+      "type": "number",
+      "description": "Temperaturfallet fra lav til høy stasjon, grader per km"
+    },
+    "air": {
+      "enum": [
+        "nesten tørradiabatisk",
+        "middels",
+        "stabilt"
+      ]
+    },
+    "base_m": {
+      "type": "integer",
+      "description": "Skybasen regnet fra temperatur og duggpunkt (middel over timen) på den lave stasjonen som ikke er veistasjon, meter over havet"
+    },
+    "base_station": {
+      "$ref": "#/$defs/station"
+    }
+  },
+  "$defs": {
+    "station": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "masl",
+        "km",
+        "t"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "masl": {
+          "type": "number",
+          "description": "Høyde over havet, m"
+        },
+        "km": {
+          "type": "number",
+          "description": "Avstand fra punktet, km"
+        },
+        "t": {
+          "type": "number",
+          "description": "Temperatur, °C"
+        },
+        "dewpoint_c": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Duggpunkt, °C"
+        }
+      }
+    }
+  }
+}

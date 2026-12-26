@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:forecast",
+  "title": "Varsel",
+  "description": "Et lagret varsel for ett punkt og én time, slik det så ut da det ble laget (varselmodulen i fc/, beslutning 0011).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lat",
+    "lon",
+    "model",
+    "issued",
+    "valid",
+    "wind_ms",
+    "gust_ms",
+    "dir_deg",
+    "temp_c",
+    "cloudbase_m",
+    "thermal_top_m"
+  ],
+  "properties": {
+    "station": {
+      "type": "string",
+      "description": "Stasjonen varselet gjelder, når punktet er en stasjon"
+    },
+    "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,20}$",
+      "description": "Kortnavnet til modellen (GET /api/v1/models). «samlet» er vår egen modell"
+    },
+    "lead_d": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "description": "Hvor mange døgn før timen varselet ble laget"
+    },
+    "issued": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Når modellen ble kjørt, UTC. Fra arkivet med ledetid: tidligst mulige kjøring, timen minus lead_d døgn."
+    },
+    "valid": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Timen varselet gjelder, UTC"
+    },
+    "wind_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "gust_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "dir_deg": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 360
+    },
+    "temp_c": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "dewpoint_c": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cloud_low_pct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "precip_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Nedbør timen før"
+    },
+    "cloudbase_m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "thermal_top_m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Toppen av termikken, meter over havet"
+    }
+  }
+}

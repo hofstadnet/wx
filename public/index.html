@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="nb" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B141B">
+  <meta name="color-scheme" content="light dark">
+  <title>Vær</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <script src="/sso.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <!-- Forsiden for den som ikke er logget inn. Åpen for alle, uten målinger, stasjoner eller kilder: alt det kommer
+       bare fra API-et bak innloggingen. «Logg inn med Google» går til /api/login, der Access logger inn. -->
+  <div id="login" class="pub" hidden>
+    <header class="top pub-top">
+      <a class="brand" href="/" aria-label="Været, forsiden"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 12h13a4 4 0 1 0-4-4M6 17h18a4 4 0 1 1-4 4M6 22h9"/></svg></span><span class="svc">Været</span></a>
+      <nav class="nav" aria-label="Hovedmeny">
+        <a id="login-home" href="/" hidden>Hofstad.NET</a>
+        <a href="/api/login">Logg inn</a>
+        <button class="mode" type="button" role="switch" aria-checked="true" aria-label="Bytt til lys visning" data-theme-toggle><svg class="ico i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ico i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      </nav>
+    </header>
+    <main class="pub-main">
+      <section class="pub-hero">
+        <div>
+          <h1>Vinden der du skal fly</h1>
+          <p class="pub-lead">Vind, kast og retning fra værstasjonene på startsteder, fjell og langs veien, på kart og i liste. Laget for mobilen når du er på farten.</p>
+        </div>
+        <section class="login-card" aria-labelledby="login-h">
+          <h2 id="login-h">Logg inn</h2>
+          <a class="sso" id="login-google" href="/api/login"><svg class="sso-ico" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Logg inn med Google</span></a>
+          <p class="alert" id="login-denied" hidden>Du er logget inn med en Google-konto som ikke har tilgang. Be eieren om tilgang, eller <a href="/cdn-cgi/access/logout">logg ut</a> og prøv en annen konto.</p>
+          <p class="fine">Værsiden er for piloter som er invitert, med samme innlogging som Flylogg.</p>
+        </section>
+      </section>
+      <section class="pub-features" aria-label="Hva værsiden gjør">
+        <div class="pub-feature"><h2>Nå og nærmest</h2><p>Favorittene øverst, så stasjonene nærmest deg. Fargen viser om vinden er passe, og pila om den står rett inn på starten.</p></div>
+        <div class="pub-feature"><h2>Kart</h2><p>Alle stasjonene på topografisk kart, med vind og retning i fargen og tallet. Lokale og egne stasjoner er runde, offisielle stasjoner og vei mindre grå firkanter.</p></div>
+        <div class="pub-feature"><h2>Grafer</h2><p>Vind, kast og retning siste timer og dager for hver stasjon, oppdatert hvert minutt mens siden er åpen.</p></div>
+      </section>
+    </main>
+    <footer class="pub-foot"><span>Været på samme innlogging som Flylogg</span><span class="foot-links"><a id="foot-privacy" href="/" hidden>Personvern</a> <a id="foot-home" href="/" hidden>Del av Hofstad.NET</a></span></footer>
+  </div>
+  <a class="skip" href="#main">Hopp til innholdet</a>
+  <!-- Toppfeltet som på hofstad.net: logo til venstre, en pille med lenker, «Mer» og bryteren for mørk/lys -->
+  <header class="top">
+    <a class="brand" href="#/" aria-label="Været, forsiden"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 12h13a4 4 0 1 0-4-4M6 17h18a4 4 0 1 1-4 4M6 22h9"/></svg></span><span class="svc">Været</span></a>
+    <nav class="nav" aria-label="Hovedmeny">
+      <a href="#/liste" data-view="list">Liste</a>
+      <a href="#/kart" data-view="map">Kart</a>
+      <a href="#/begge" data-view="both" class="wide-only">Begge</a>
+      <button id="refresh" type="button" class="round" aria-label="Oppdater nå" title="Oppdater nå"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg></button>
+      <details class="menu">
+        <summary class="round" aria-label="Mer" title="Mer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></summary>
+        <div class="menu-panel">
+          <a id="manage" class="menu-item" href="/stasjoner.html" hidden>Stasjoner og kilder</a>
+          <a id="status-link" class="menu-item" href="/status.html" hidden>Status og drift</a>
+          <a class="menu-item" href="/flyvaer.html">Flyvær de neste dagene</a>
+          <a class="menu-item" href="/tokener.html">API og tokener</a>
+          <a class="menu-item" href="#/om">Slik leser du siden</a>
+          <hr class="menu-sep">
+          <a id="flights-link" class="menu-item" href="/" hidden>Flylogg ↗</a>
+          <a id="home-link" class="menu-item" href="/" hidden>Hofstad.NET ↗</a>
+          <a id="hub-status-link" class="menu-item" href="/" hidden>Status ↗</a>
+          <a id="privacy-link" class="menu-item" href="/" hidden>Personvern ↗</a>
+          <a class="menu-item" href="/cdn-cgi/access/logout">Logg ut</a>
+        </div>
+      </details>
+      <button class="mode" type="button" role="switch" aria-checked="true" aria-label="Bytt til lys visning" data-theme-toggle><svg class="ico i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ico i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+    </nav>
+  </header>
+  <p id="offline" class="banner" role="status" hidden></p>
+  <main id="main">
+    <div id="overview">
+      <h1 class="visually-hidden">Vær nå</h1>
+      <div class="toolbar">
+        <label class="search"><span class="visually-hidden">Søk etter stasjon eller område</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>
+          <input id="search" type="search" placeholder="Søk stasjon eller område" autocomplete="off" enterkeyhint="search"></label>
+        <button id="near" type="button" class="pill" aria-pressed="false" aria-label="Nærmest"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg><span>Nærmest</span></button>
+        <button id="filter-btn" type="button" class="pill" aria-expanded="false" aria-controls="filters" aria-label="Filter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filter</span><span id="filter-count" class="count" hidden></span></button>
+      </div>
+      <div id="quick" class="quick" role="group" aria-label="Hurtigvalg"></div>
+      <section id="filters" class="filters" hidden aria-label="Filter"></section>
+      <div class="list-head">
+        <p id="updated" class="updated"></p>
+        <div id="list-view" class="seg" role="group" aria-label="Visning av lista">
+          <button type="button" data-list="cards">Kort</button>
+          <button type="button" data-list="table">Tabell</button>
+        </div>
+      </div>
+      <div id="groups"></div>
+      <p id="status" class="quiet"></p>
+      <p class="source-note" id="source-note">Krediteringen står ved tallene.</p>
+    </div>
+    <section id="map-view" hidden aria-label="Kart">
+      <div id="map" aria-label="Kart over stasjonene"></div>
+      <div id="map-src" class="map-src" role="group" aria-label="Vis kilder på kartet"></div>
+      <p id="map-filter" class="map-filter" role="status" hidden></p>
+      <div id="map-mode" class="seg map-mode" role="group" aria-label="Vis på kartet">
+        <button type="button" data-mode="wind">Vind</button>
+        <button type="button" data-mode="temp">Temperatur</button>
+        <button type="button" data-mode="thermal" hidden>Termikk</button>
+      </div>
+      <div id="map-ov" class="map-ov" hidden>
+        <div id="ov-days" class="seg ov-days" role="group" aria-label="Dag for termikkartet"></div>
+        <label class="ov-hour">Kl. <output id="ov-hour-out">14</output><input id="ov-hour" type="range" min="10" max="19" step="1" value="14" aria-label="Time for termikkartet"></label>
+        <p class="ov-credit">Termikk: <a id="ov-credit" href="/" rel="noopener noreferrer" target="_blank"></a> <span id="ov-time"></span></p>
+      </div>
+      <button id="lg-btn" type="button" class="icon-btn lg-btn" aria-expanded="false" aria-controls="lg-box" aria-label="Tegnforklaring" title="Tegnforklaring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+      <section id="lg-box" class="lg-box" hidden aria-label="Tegnforklaring">
+        <div class="lg-head"><h2>Tegnforklaring</h2><button id="lg-close" type="button" class="icon-btn" aria-label="Lukk tegnforklaringen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div id="lg-body"></div>
+      </section>
+      <p id="map-legend" class="map-legend" hidden><span class="t1">−10</span><span class="t2">−3</span><span class="t3">1</span><span class="t4">6</span><span class="t5">12</span><span class="t6">20</span><span class="t7">°C</span></p>
+      <p class="map-credit"></p>
+      <div id="map-sheet" class="sheet" hidden></div>
+    </section>
+    <section id="detail" hidden>
+      <a class="back" href="#/">← Alle stasjoner</a>
+      <div class="detail-card"></div>
+      <div class="period">
+        <div class="seg ranges" role="group" aria-label="Tidsrom">
+          <button type="button" data-h="3">3 t</button>
+          <button type="button" data-h="12">12 t</button>
+          <button type="button" data-h="24">24 t</button>
+          <button type="button" data-h="72">3 d</button>
+          <button type="button" data-h="168">7 d</button>
+        </div>
+        <form id="custom-range" class="custom-range">
+          <label>Fra <input type="date" name="from" required></label>
+          <label>Til <input type="date" name="to" required></label>
+          <button type="submit" class="pill">Vis</button>
+        </form>
+      </div>
+      <div id="charts"></div>
+      <details class="table-box">
+        <summary>Målinger i tabell</summary>
+        <p id="table-caption" class="quiet"></p>
+        <div class="table-wrap"><table><thead></thead><tbody></tbody></table></div>
+      </details>
+      <p id="detail-status" class="quiet"></p>
+      <section id="fc-box" class="fc-box" hidden aria-label="Varsel"></section>
+    </section>
+    <section id="about" hidden>
+      <a class="back" href="#/">← Alle stasjoner</a>
+      <h1>Slik leser du siden</h1>
+      <section class="lg-about" aria-label="Symbolene på kartet">
+        <h2>Symbolene på kartet</h2>
+        <div id="lg-about-wind" class="lg-cols"></div>
+        <h2>Når kartet viser temperatur</h2>
+        <div id="lg-about-temp" class="lg-cols"></div>
+      </section>
+      <h2>Lista og kortene</h2>
+      <ul class="legend">
+        <li><span class="lvl lvl-calm">○ Svak</span> under 2 m/s</li>
+        <li><span class="lvl lvl-ok">● Passe</span> 2–6 m/s</li>
+        <li><span class="lvl lvl-warn">▲ Frisk</span> 6–9 m/s, eller kast fra 8 m/s</li>
+        <li><span class="lvl lvl-bad">■ Sterk</span> fra 9 m/s, eller kast fra 11 m/s</li>
+        <li>Pila viser hvor vinden blåser. Grønt felt i ringen er retninger som passer stedet, gult er grenseretninger.</li>
+        <li>✓ Rett inn: retningen ligger i en grønn sektor. ≈ Grenseretning: i en gul sektor, eller nesten inn. ✗ Utenfor.</li>
+        <li>«Jevn», «Litt byig» og «Byig» kommer av forskjellen mellom kast og snittvind.</li>
+        <li>Målinger blir grå og merket «Gammel» etter 30 minutter, eller etter halvannen måleperiode for stasjoner som måler sjeldnere (timeverdier blir grå etter 90 minutter). Stasjoner uten ferske målinger ligger samlet nederst.</li>
+        <li>Startsteder og fjellstasjoner står først. Veistasjoner kan slås av og på.</li>
+        <li>På kartet viser merket hvem som måler: lokale og egne stasjoner er runde og mørke, offisielle stasjoner og vei er mindre grå firkanter med kilden ved tallet. Fargen på kanten og hakket er vinden, og hakket peker dit vinden blåser. En gammel måling er hul og stiplet, uten farge. Symbolene står øverst på denne siden, og bak ⓘ på kartet. I lista viser formen hva stasjonen er og hvor den står: trekant er fjell og startsted, sirkel er landing, firkant er dal og kyst, rute er veistasjoner. Hvem som leverer målingene står som lenke ved tallene, og på kortet står hvor ofte stasjonen måler. «Bare deg» betyr en privat stasjon som bare du ser.</li>
+        <li>Står flere målere på samme sted, vises de sammen. Ultralydmåleren er hovedtallet, og ⚠ betyr at målerne spriker eller at en kan være iset.</li>
+        <li>«Nærmest» bruker posisjonen bare i nettleseren. Den sendes ikke til serveren.</li>
+        <li>Siden husker siste målinger, favoritter og filtre i nettleseren, så den virker også uten dekning.</li>
+      </ul>
+      <p class="quiet">Tallene er målinger, ikke en vurdering av om det er trygt å fly.</p>
+    </section>
+  </main>
+</body>
+</html>

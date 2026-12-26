@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:blend-weights",
+  "title": "Vektene i den samlede modellen",
+  "description": "Per felt (wind, gust, temp, dir) og modell: vekten (summert til 1 per felt), skjevheten som trekkes fra (samme enhet som feltet) og antallet timer ved stedet den bygger på. null når stasjonen ikke er et sted i varselmodulen.",
+  "type": [
+    "object",
+    "null"
+  ],
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weight",
+        "bias",
+        "n"
+      ],
+      "properties": {
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bias": {
+          "type": "number"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:outlook",
+  "title": "Flyvær",
+  "description": "Flyværet de neste dagene per startsted, fra varselmodulen (fc/src/outlook.js). Et grunnlag for egen vurdering, ikke et klarsignal.",
+  "type": [
+    "object",
+    "null"
+  ],
+  "additionalProperties": false,
+  "required": [
+    "generated",
+    "limits",
+    "hours",
+    "sites"
+  ],
+  "properties": {
+    "generated": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "limits": {
+      "type": "object",
+      "description": "Grensene som ble brukt (m/s, mm og meter over stedet)",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "hours": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 23
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Timene som kan vurderes, norsk tid. Bare timer med dagslys tas med"
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "station",
+          "name",
+          "lat",
+          "lon",
+          "elevation_m",
+          "sectors",
+          "days"
+        ],
+        "properties": {
+          "station": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "elevation_m": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sectors": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "lead_d",
+                "today",
+                "score",
+                "agree",
+                "yes",
+                "models",
+                "hours_n",
+                "best",
+                "wind_ms",
+                "gust_max_ms",
+                "dir_deg",
+                "reason",
+                "corrected"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Norsk dato"
+                },
+                "lead_d": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "today": {
+                  "type": "boolean"
+                },
+                "score": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Snittet av andelen timer innenfor grensene i hver modell. null når ingen timer med dagslys er igjen"
+                },
+                "agree": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Modeller med minst tre timer innenfor grensene"
+                },
+                "yes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Modellene som har minst tre timer innenfor grensene (navn som i forecast)"
+                },
+                "models": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "hours_n": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Timer med dagslys som er vurdert (flest i en modell)"
+                },
+                "best": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "Første og siste time (norsk tid, timen slutter da) som minst halvparten av modellene har innenfor grensene"
+                },
+                "wind_ms": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Laveste, midterste og høyeste vind i timene, alle modellene"
+                },
+                "gust_max_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "dir_deg": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "enum": [
+                    null,
+                    "wind",
+                    "gust",
+                    "rain",
+                    "base",
+                    "dir",
+                    "unknown",
+                    "dark",
+                    "past"
+                  ],
+                  "description": "Det som oftest stopper når score er under 50. unknown: varselet mangler felt. dark: ingen timer med dagslys. past: timene har vært"
+                },
+                "corrected": {
+                  "type": "boolean",
+                  "description": "Om varselet er gjort strengere fordi modellen har varslet for lite vind eller kast ved stedet"
+                },
+                "thermal": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Termikken samlet for dagen fra standardmodellen (schema/v1/sounding.json), eller null når den ikke finnes. Et anslag fra modellen, ikke en måling.",
+                  "required": [
+                    "ceiling_m",
+                    "top_m",
+                    "base_m",
+                    "at",
+                    "wstar_ms",
+                    "hours_up",
+                    "cu_hours",
+                    "cape_max",
+                    "wind_ms",
+                    "dir_deg",
+                    "model"
+                  ],
+                  "properties": {
+                    "ceiling_m": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Høyeste tak for termikken, meter over havet (skybasen ved cumulus, ellers toppen)"
+                    },
+                    "top_m": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Termikktoppen den timen, meter over havet"
+                    },
+                    "base_m": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Skybasen den timen, meter over havet"
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 23,
+                      "description": "Timen med høyest tak, norsk tid (timen slutter da)"
+                    },
+                    "wstar_ms": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Høyeste W* (anslag på termikkstyrken) i løpet av dagen"
+                    },
+                    "hours_up": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "Timer med tak minst 500 m over stedet"
+                    },
+                    "cu_hours": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Timer med cumulus (skybasen under toppen)"
+                    },
+                    "cape_max": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Høyeste CAPE (J/kg): over ca. 300 kan det bli byger"
+                    },
+                    "wind_ms": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Snittvinden fra bakken til taket timen med høyest tak"
+                    },
+                    "dir_deg": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Retningen på den vinden"
+                    },
+                    "model": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,20}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

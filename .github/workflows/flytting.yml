@@ -1,0 +1,138 @@
+name: Flytting
+
+# Kopierer hemmelighetene til et nytt repo når repoet flyttes til et nytt (scripts/move-repo.mjs i hofstadnet/operations).
+# Én jobb per miljø: den får bare hemmelighetene som står for miljøet i github.json (operations), krypterer dem med den
+# offentlige nøkkelen til miljøet i det nye repoet (scripts/flytting/seal.mjs) og lagrer bare de krypterte verdiene
+# som artefakt i én dag. Skriptet legger dem inn i det nye repoet og sletter artefakten. Klartekst forlater aldri
+# Actions, og loggen viser bare navnene. Listene under holdes like med github.json: det som mangler, meldes av
+# kontrollen i skriptet.
+#
+# Miljøet «flytting» krever godkjenning fra maintainers før noe kjøres, fordi planen med nøklene kommer utenfra. Uten
+# det kunne alle med skrivetilgang fått hemmelighetene kryptert til en nøkkel de selv har.
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Planen fra move-repo.mjs (JSON med de offentlige nøklene og navnene)
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: flytting
+  cancel-in-progress: false
+
+jobs:
+  approve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: flytting
+    steps:
+      - run: echo "Godkjent."
+
+  tofu-plan:
+    needs: approve
+    if: contains(fromJSON(inputs.plan).order, 'tofu-plan')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: tofu-plan
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/flytting
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Pakken til krypteringen
+        working-directory: scripts/flytting
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Krypter
+        working-directory: scripts/flytting
+        env:
+          PLAN: ${{ inputs.plan }}
+          CLOUDFLARE_API_TOKEN_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TOFU_STATE_PASSPHRASE: ${{ secrets.TOFU_STATE_PASSPHRASE }}
+        run: node seal.mjs tofu-plan "$RUNNER_TEMP/sealed.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-tofu-plan
+          path: ${{ runner.temp }}/sealed.json
+          retention-days: 1
+          if-no-files-found: error
+
+  cloudflare:
+    needs: approve
+    if: contains(fromJSON(inputs.plan).order, 'cloudflare')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/flytting
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Pakken til krypteringen
+        working-directory: scripts/flytting
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Krypter
+        working-directory: scripts/flytting
+        env:
+          PLAN: ${{ inputs.plan }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TOFU_STATE_PASSPHRASE: ${{ secrets.TOFU_STATE_PASSPHRASE }}
+        run: node seal.mjs cloudflare "$RUNNER_TEMP/sealed.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-cloudflare
+          path: ${{ runner.temp }}/sealed.json
+          retention-days: 1
+          if-no-files-found: error
+
+  production:
+    needs: approve
+    if: contains(fromJSON(inputs.plan).order, 'production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/flytting
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Pakken til krypteringen
+        working-directory: scripts/flytting
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Krypter
+        working-directory: scripts/flytting
+        env:
+          PLAN: ${{ inputs.plan }}
+          ALERT_FROM: ${{ secrets.ALERT_FROM }}
+          ALERT_TO: ${{ secrets.ALERT_TO }}
+          ALLOWED_USERS: ${{ secrets.ALLOWED_USERS }}
+          CLOUDFLARE_API_TOKEN_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+          CLOUDFLARE_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          FEED_KEYS: ${{ secrets.FEED_KEYS }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          USER_AGENT: ${{ secrets.USER_AGENT }}
+          # Mangler ALERT_FROM, lager seal.mjs den av WX_HOSTNAME som utrullingen gjør.
+          WX_HOSTNAME: ${{ vars.WX_HOSTNAME }}
+        run: node seal.mjs production "$RUNNER_TEMP/sealed.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-production
+          path: ${{ runner.temp }}/sealed.json
+          retention-days: 1
+          if-no-files-found: error

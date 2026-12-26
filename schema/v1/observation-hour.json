@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:observation-hour",
+  "title": "Timeverdi",
+  "description": "Én time fra én stasjon, bygd av målingene eller hentet som timeverdi fra kilden. time er timens start i UTC. Vind og temperatur er middel, kast er høyeste, minste vind er laveste, retning er vektormiddel, nedbør er sum og snødybde er siste.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "station",
+    "time",
+    "wind_ms",
+    "gust_ms",
+    "wind_min_ms",
+    "dir_deg",
+    "temp_c",
+    "dewpoint_c",
+    "rh_pct",
+    "pressure_hpa",
+    "precip_mm",
+    "snow_cm",
+    "radiation_wm2",
+    "battery_v",
+    "n",
+    "quality"
+  ],
+  "properties": {
+    "station": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": ":00:00Z$",
+      "description": "Timens start i UTC"
+    },
+    "wind_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "gust_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 120
+    },
+    "wind_min_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "dir_deg": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 360
+    },
+    "temp_c": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -80,
+      "maximum": 60
+    },
+    "dewpoint_c": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -90,
+      "maximum": 50
+    },
+    "rh_pct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "pressure_hpa": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 800,
+      "maximum": 1100
+    },
+    "precip_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 500
+    },
+    "snow_cm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 2000
+    },
+    "radiation_wm2": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1600
+    },
+    "battery_v": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 30,
+      "description": "Laveste batterispenning i timen, V"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Antall målinger timen er bygd av (1 for timeverdier fra kilden)"
+    },
+    "quality": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

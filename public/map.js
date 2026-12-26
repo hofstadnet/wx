@@ -1,0 +1,441 @@
+// Kartet: ett merke per stasjon, vinden i fargen og tallet ved siden av. Trykk gir kortet i et ark nederst.
+// Leaflet lastes først når kartet åpnes. Siden har Trusted Types på, så alt bygges som elementer: egne knapper for
+// zoom, egen kreditering under kartet og markører som elementer (scripts/vendor.mjs).
+
+import { el, svgEl, num, get, credit } from './lib.js';
+import { windLevel, freshness, siteRank, doubtful, sourceKind, SOURCE_TAG, compareSensors, siteLabel, isLocal, mapTag } from './wind.js';
+
+let L = null;
+let map = null;
+let layer = null;
+let fitted = false;
+let markers = []; // [{ s, rank, ll, m }]: m lages først når stasjonen skal tegnes
+let latest = null;
+let mode = 'wind'; // «wind» eller «temp»
+let ready = null; // kartet lages bare én gang, selv om showMap kalles igjen før Leaflet er lastet
+
+/** Temperaturen i bånd med egen fargeskala (blå til rød), så den ikke forveksles med vindfargene. */
+export function tempBand(t) {
+  if (t == null || !Number.isFinite(t)) return null;
+  return t <= -10 ? 't1' : t <= -3 ? 't2' : t <= 1 ? 't3' : t <= 6 ? 't4' : t <= 12 ? 't5' : t <= 20 ? 't6' : 't7';
+}
+
+/**
+ * Lokale stasjoner (kilden er merket local i API-et: måler ofte, står der flygerne er) er en mørk sirkel, offisielle
+ * stasjoner og vei en mindre grå firkant med kildens korte merke (tag) i etiketten. Fargen på kanten og hakket er
+ * vinden, hakket peker dit vinden blåser, og tallet inni er snittvinden avrundet. En sen måling blir hul og stiplet
+ * uten farge, så grått betyr alltid offisiell og aldri gammel.
+ */
+const isClub = isLocal;
+
+function dialEl(s, cls, inner) {
+  const club = isClub(s);
+  const wrap = el('div', `mk ${club ? 'mk-club' : 'mk-off'}${cls ? ' ' + cls : ''}`);
+  const svg = svgEl('svg', { viewBox: '0 0 40 40', 'aria-hidden': 'true' });
+  wrap.title = `${s.name} · ${siteLabel(s)} · ${SOURCE_TAG[sourceKind(s)] || ''}${s.alert ? ` · ⚠ ${s.alert}` : ''}`;
+  if (inner.dir != null) {
+    // Hakket ligger under skiva og peker ut fra den, dit vinden blåser (som pila før: fra vest peker mot øst)
+    const g = svgEl('g', { transform: `rotate(${Math.round(inner.dir)} 20 20)` });
+    g.append(svgEl('path', { d: club ? 'M20 42.5 L12.5 30 H27.5 Z' : 'M20 40.5 L13.5 28.5 H26.5 Z', class: 'mk-notch' }));
+    svg.append(g);
+  }
+  svg.append(club ? svgEl('circle', { cx: 20, cy: 20, r: 13.5, class: 'mk-bg' }) : svgEl('rect', { x: 9, y: 9, width: 22, height: 22, rx: 6, class: 'mk-bg' }));
+  const t = svgEl('text', { x: 20, y: 20.5, class: 'mk-n' });
+  t.textContent = inner.text;
+  svg.append(t);
+  wrap.append(svg);
+  const label = el('span', 'mk-v');
+  if (!club && mapTag(s)) label.append(el('small', 'mk-tag', mapTag(s)));
+  label.append(inner.label);
+  wrap.append(label);
+  return wrap;
+}
+
+const hasWind = (x) => x.latest && freshness(x) !== 'old' && Number.isFinite(x.latest.wind_ms);
+
+/**
+ * Teksten ved siden av merket. Vind: snitt (kast), eller alle verdiene når flere målere står på samme sted,
+ * «13,3 / 14,8». Temperatur: «3,4°». Brukes også til å anslå bredden når kartet tynnes (render).
+ */
+function labelText(s) {
+  const all = [s, ...(s.also || [])];
+  if (mode === 'temp') {
+    return all.map((x) => { const v = x.latest && freshness(x) !== 'old' ? x.latest.temp_c : null; return v == null ? '–' : `${num(v)}°`; }).join(' / ');
+  }
+  const o = s.latest;
+  const warn = s.also?.some((x) => compareSensors(s, x)) || all.some((x) => x.alert);
+  const text = all.length > 1 ? all.map((x) => (hasWind(x) ? num(x.latest.wind_ms) : '–')).join(' / ')
+    : hasWind(s) ? `${num(o.wind_ms)}${Number.isFinite(o.gust_ms) ? ` (${num(o.gust_ms)})` : ''}` : '–';
+  return `${text}${warn ? ' ⚠' : ''}`;
+}
+
+/** Omtrent hvor bred markøren med etiketten er, i piksler til høyre for punktet (tall ~7,5 px, kilden ~30 px). */
+const labelWidth = (s) => 22 + 7.5 * labelText(s).length + (!isClub(s) && mapTag(s) ? 32 : 0);
+
+function markerEl(s) {
+  if (mode === 'temp') return tempMarker(s);
+  const o = s.latest;
+  const fr = freshness(s);
+  const level = o && fr === 'fresh' && !doubtful(s) ? windLevel(o.wind_ms, o.gust_ms) : null;
+  const calm = !o || o.dir_deg == null || (o.wind_ms === 0 && o.gust_ms === 0);
+  const cls = `${level ? 'lvl-' + level : ''}${fr !== 'fresh' ? ' stale' : ''}`;
+  return dialEl(s, cls.trim(), {
+    dir: fr === 'fresh' && !calm ? o.dir_deg : null,
+    text: hasWind(s) ? String(Math.round(o.wind_ms)) : '–',
+    label: labelText(s),
+  });
+}
+
+/** Temperaturmerket: samme merke (hvem som måler), skiva i temperaturfargen, uten hakk. Uten temperatur: hul og stiplet. */
+function tempMarker(s) {
+  const fr = freshness(s);
+  const t = s.latest && fr !== 'old' ? s.latest.temp_c : null;
+  const band = tempBand(t);
+  return dialEl(s, `mk-temp${band ? ' ' + band : ' mk-none'}${fr !== 'fresh' ? ' stale' : ''}`, {
+    dir: null,
+    text: band ? String(Math.round(t)) : '–',
+    label: labelText(s),
+  });
+}
+
+// Bakgrunnskartet kommer gjennom Workeren (GET /api/v1/basemap og /api/v1/basemap/<lag>/<z>/<x>/<y>.png), så siden
+// bare laster fra egen opprinnelse. Hvilke kart det er, og krediteringen, står i databasen, ikke her.
+let basemap = null;
+async function loadBasemap() {
+  try {
+    const b = await get('/api/v1/basemap');
+    basemap = Array.isArray(b?.layers) ? b.layers.map((x, i) => ({
+      i, credit: typeof x.credit === 'string' ? x.credit : '', credit_url: typeof x.credit_url === 'string' ? x.credit_url : null,
+      min: Number.isFinite(x.min_zoom) ? x.min_zoom : 0, max: Number.isFinite(x.max_zoom) ? x.max_zoom : 17,
+    })) : [];
+  } catch { basemap = []; }
+  return basemap;
+}
+
+/** Krediteringen av bakgrunnskartet, som lenker: «© A · B». */
+export function basemapCredit(layers = basemap || []) {
+  const parts = layers.filter((x) => x.credit).map((x) => credit({ credit: x.credit, credit_url: x.credit_url }));
+  if (!parts.length) return [];
+  const out = [document.createTextNode('© ')];
+  parts.forEach((p, k) => { if (k) out.push(document.createTextNode(' · ')); out.push(p); });
+  return out;
+}
+
+function loadImg(url) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = fail;
+    img.src = url;
+  });
+}
+
+/** Har flisen hull (gjennomsiktige punkter)? Da tegnes neste lag under. */
+function hasHoles(img) {
+  const probe = document.createElement('canvas');
+  probe.width = 64; probe.height = 64;
+  const pg = probe.getContext('2d', { willReadFrequently: true });
+  pg.drawImage(img, 0, 0, 64, 64);
+  const a = pg.getImageData(0, 0, 64, 64).data;
+  for (let k = 3; k < a.length; k += 4) if (a[k] < 250) return true;
+  return false;
+}
+
+/**
+ * Topokartet: første lag er hovedlaget. Der flisen har hull (utenfor dekningen, havet), hentes neste lag og tegnes
+ * under. Neste lag hentes bare da.
+ */
+function topoLayer(layers) {
+  const Topo = L.GridLayer.extend({
+    createTile(c, done) {
+      const size = this.getTileSize();
+      const canvas = document.createElement('canvas');
+      canvas.width = size.x; canvas.height = size.y;
+      const g = canvas.getContext('2d');
+      const usable = layers.filter((x) => c.z >= x.min && c.z <= x.max);
+      (async () => {
+        const got = [];
+        for (const x of usable) {
+          let img = null;
+          try { img = await loadImg(`/api/v1/basemap/${x.i}/${c.z}/${c.x}/${c.y}.png`); } catch { /* prøv neste lag */ }
+          if (img) got.push(img);
+          if (img && !hasHoles(img)) break;
+        }
+        for (const img of got.reverse()) g.drawImage(img, 0, 0, size.x, size.y);
+        done(null, canvas);
+      })();
+      return canvas;
+    },
+  });
+  return new Topo({ maxZoom: Math.max(17, ...layers.map((x) => x.max)) });
+}
+
+// --- Oversikten ved peking ---
+
+let peekBox = null, peekFn = null, peekTimer = 0, peekAt = null;
+const canHover = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+/**
+ * Venter litt før oversikten vises, så en peker som streifer over mange markører ikke gir et kall for hver.
+ * onPeek(s, update) gir innholdet, og kan kalle update() når vindgrafen er hentet.
+ */
+function schedulePeek(x, wait = 250) {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => showPeek(x), wait);
+}
+
+function showPeek(x) {
+  if (!peekFn || !peekBox || !map) return;
+  peekAt = x;
+  const fill = () => {
+    if (peekAt !== x) return;
+    peekBox.replaceChildren(...peekFn(x.s, fill));
+    placePeek(x);
+  };
+  peekBox.hidden = false;
+  fill();
+}
+
+/** Ved siden av markøren og tallet, aldri over dem, og innenfor kartet: til høyre, ellers til venstre, ellers over eller under. */
+function placePeek(x) {
+  const size = map.getSize();
+  const box = map.getContainer().getBoundingClientRect();
+  // Hele markøren med tallet ved siden av, i kartets koordinater
+  const p = map.latLngToContainerPoint(x.ll);
+  let mk = { l: p.x - 20, r: p.x + 20, t: p.y - 20, b: p.y + 20 };
+  const node = x.m?.getElement();
+  if (node) for (const n of [node, ...node.querySelectorAll('*')]) {
+    const r = n.getBoundingClientRect();
+    if (!r.width) continue;
+    mk = { l: Math.min(mk.l, r.left - box.left), r: Math.max(mk.r, r.right - box.left), t: Math.min(mk.t, r.top - box.top), b: Math.max(mk.b, r.bottom - box.top) };
+  }
+  const w = peekBox.offsetWidth, h = peekBox.offsetHeight, gap = 10, pad = 8;
+  const fitY = (y) => Math.max(pad, Math.min(y, size.y - h - pad));
+  const fitX = (v) => Math.max(pad, Math.min(v, size.x - w - pad));
+  let left, top = fitY((mk.t + mk.b) / 2 - h / 2);
+  if (mk.r + gap + w <= size.x - pad) left = mk.r + gap;
+  else if (mk.l - gap - w >= pad) left = mk.l - gap - w;
+  else {
+    left = fitX((mk.l + mk.r) / 2 - w / 2);
+    top = mk.t - gap - h >= pad ? mk.t - gap - h : fitY(mk.b + gap);
+  }
+  // Plassen settes som CSS-variabler gjennom CSSOM (ikke style-attributt i HTML), som Leaflet selv gjør
+  const r = (n) => `${Math.round(n)}px`;
+  peekBox.style.setProperty('--peek-x', r(left));
+  peekBox.style.setProperty('--peek-y', r(top));
+}
+
+function hidePeek(x) {
+  if (x && peekAt && x !== peekAt) return;
+  clearTimeout(peekTimer);
+  peekAt = null;
+  if (peekBox) peekBox.hidden = true;
+}
+
+// --- Kartlaget med termikk fra en ekstern kilde (GET /api/v1/overlay, flisene gjennom Workeren) ---
+let overlayLayer = null, overlayKey = '';
+
+/** Legger på laget for dag, time og kjøring, eller tar det bort (null). */
+export async function setOverlay(o) {
+  await ready;
+  const key = o ? `${o.day}/${o.hour}/${o.g}` : '';
+  if (key === overlayKey) return;
+  overlayKey = key;
+  if (overlayLayer) { map.removeLayer(overlayLayer); overlayLayer = null; }
+  if (!o) return;
+  overlayLayer = L.tileLayer(`/api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
+    minZoom: 0, maxZoom: 17, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, opacity: 0.75, className: 'ov-layer', zIndex: 5,
+  }).addTo(map);
+}
+
+/** Viser stasjonene på kartet. onPick(s) kalles når en markør trykkes. */
+export async function showMap(container, stations, { onPick, onPeek, here, focus = [], view = 'wind' }) {
+  peekFn = onPeek || null;
+  mode = view === 'temp' ? 'temp' : 'wind';
+  // Bare det siste kallet tegnes: kalles showMap flere ganger mens Leaflet lastes, vinner den nyeste lista
+  const mine = (latest = Symbol('kall'));
+  ready ??= setup(container, onPick);
+  await ready;
+  if (mine === latest) draw(stations, { onPick, here, focus });
+}
+
+async function setup(container, onPick) {
+  const [lf, layers] = await Promise.all([import('/vendor/leaflet/leaflet.js'), loadBasemap()]);
+  L = lf;
+  {
+    map = L.map(container, { zoomControl: false, attributionControl: false, worldCopyJump: true });
+    topoLayer(layers).addTo(map);
+    for (const c of document.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit(layers));
+    // Et utsnitt fra start, så markører kan legges til før stasjonene er hentet (kartet åpnet direkte)
+    map.setView([64, 12], 4);
+    layer = L.layerGroup().addTo(map);
+    const zoom = el('div', 'map-zoom');
+    const btn = (t, label, f) => { const b = el('button', 'icon-btn', t); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', f); return b; };
+    zoom.append(btn('+', 'Zoom inn', () => map.zoomIn()), btn('−', 'Zoom ut', () => map.zoomOut()));
+    container.parentElement.append(zoom);
+    map.on('click', () => onPick(null));
+    map.on('moveend', render);
+    // Oversikten ved peking eller fokus: én boks som flyttes, skjules når kartet flyttes eller zoomes
+    peekBox = el('div', 'map-peek');
+    peekBox.hidden = true;
+    peekBox.setAttribute('role', 'tooltip');
+    peekBox.id = 'map-peek';
+    container.parentElement.append(peekBox);
+    map.on('movestart zoomstart', hidePeek);
+  }
+}
+
+// Ett element per stasjon, men markøren lages og legges på kartet først når den er i utsnittet og ikke skjules
+// av tynningen (render). Med over tusen stasjoner er det mye raskere enn å tegne alle.
+// Kartet tegnes hvert 30. sekund og ved hver oppdatering. Markøren for en stasjon som ikke er endret (samme objekt,
+// samme visning og like fersk), beholdes, så bare de endrede lages på nytt.
+function draw(stations, { onPick, here, focus }) {
+  hidePeek();
+  const prev = new Map(markers.map((x) => [x.s.id, x]));
+  markers = [];
+  const pts = [];
+  for (const s of stations) {
+    if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
+    const fr = freshness(s);
+    const old = prev.get(s.id);
+    prev.delete(s.id);
+    if (old && old.s === s && old.mode === mode && old.fr === fr) { old.rank = rank(s); old.onPick = onPick; markers.push(old); }
+    else {
+      if (old?.m) layer.removeLayer(old.m);
+      markers.push({ s, rank: rank(s), ll: L.latLng(s.lat, s.lon), m: null, onPick, mode, fr });
+    }
+    pts.push([s.lat, s.lon]);
+  }
+  for (const x of prev.values()) if (x.m) layer.removeLayer(x.m);
+  markers.sort((a, b) => a.rank - b.rank);
+  // Størrelsen er først kjent når kartet vises, så utsnittet settes etter invalidateSize
+  const fit = !fitted && pts.length;
+  fitted ||= fit;
+  setTimeout(() => {
+    map.invalidateSize();
+    if (fit) {
+      // Først der piloten er: posisjonen, så favorittene, ellers alle stasjonene
+      const fav = stations.filter((s) => focus.includes(s.id) && Number.isFinite(s.lat)).map((s) => [s.lat, s.lon]);
+      if (here) map.setView([here.lat, here.lon], 9);
+      else if (fav.length) map.fitBounds(fav, { padding: [60, 60], maxZoom: 10 });
+      else map.fitBounds(pts, { padding: [30, 30], maxZoom: 11 });
+    }
+    render();
+  }, 0);
+}
+
+function markerFor(x) {
+  if (x.m) return x.m;
+  const s = x.s;
+  const icon = L.divIcon({ html: markerEl(s), className: 'mk-wrap', iconSize: [40, 40], iconAnchor: [20, 20] });
+  // Varselet («står fast», ising) står i navnet, så det også leses opp og vises ved peking
+  const alerts = [s, ...(s.also || [])].map((a) => a.alert).filter(Boolean);
+  const m = L.marker(x.ll, { icon, title: [s.name, ...alerts.map((a) => `⚠ ${a}`)].join(' · '), keyboard: true, riseOnHover: true });
+  m.on('click', (e) => { L.DomEvent.stopPropagation(e); hidePeek(); x.onPick(s); });
+  m.on('keypress', (e) => { if (e.originalEvent.key === 'Enter') { hidePeek(); x.onPick(s); } });
+  // Bare med mus eller penn som kan peke (ikke trykk på mobil, der trykket åpner arket), og ved tastaturfokus
+  m.on('mouseover', () => { if (canHover()) schedulePeek(x); });
+  m.on('mouseout', () => hidePeek(x));
+  m.on('add', () => {
+    const node = m.getElement();
+    if (!node) return;
+    node.setAttribute('aria-describedby', 'map-peek');
+    node.addEventListener('focus', () => schedulePeek(x, 0));
+    node.addEventListener('blur', () => hidePeek(x));
+  });
+  x.m = m;
+  return m;
+}
+
+/**
+ * Tegner det som er i utsnittet. Markører som ligger oppå hverandre, blir små prikker uten tall; den viktigste i hver
+ * klynge beholder pil og tall. Prikker som ville ligget nesten oppå en annen prikk, tegnes ikke, så et tett kart
+ * zoomet ut ikke blir tusen elementer.
+ */
+function render() {
+  if (!map || !markers) return;
+  const view = map.getBounds().pad(0.25);
+  const kept = []; // { l, r, y }: plassen merket og etiketten tar
+  const dots = new Set();
+  for (const x of markers) {
+    let show = false, dot = false;
+    if (view.contains(x.ll)) {
+      const p = map.latLngToLayerPoint(x.ll);
+      // Etiketten står til høyre, så et merke tar plass fra 20 px til venstre til enden av tallet
+      const box = { l: p.x - 22, r: p.x + labelWidth(x.s), y: p.y };
+      const crowded = kept.some((q) => box.l < q.r && q.l < box.r && Math.abs(q.y - box.y) < 30);
+      if (!crowded) { kept.push(box); show = true; } else {
+        const cell = `${Math.round(p.x / 14)},${Math.round(p.y / 14)}`;
+        if (!dots.has(cell)) { dots.add(cell); show = true; dot = true; }
+      }
+    }
+    if (!show) { if (x.m && layer.hasLayer(x.m)) layer.removeLayer(x.m); continue; }
+    const m = markerFor(x);
+    if (!layer.hasLayer(m)) m.addTo(layer);
+    m.getElement()?.firstElementChild?.classList.toggle('mk-dot', dot);
+    m.setZIndexOffset(dot ? -1000 : 0);
+  }
+}
+
+// Lavere tall vises først: ferske målinger, så lokale stasjoner (offisielle tynnes ut der det er tett), så startsteder og fjell, så sterkest vind.
+function rank(s) {
+  const fr = freshness(s);
+  const f = fr === 'fresh' ? 0 : fr === 'stale' ? 1 : 2;
+  const v = mode === 'temp' ? (s.latest?.temp_c == null ? 5 : 0) : 0;
+  const c = isClub(s) ? 0 : 1;
+  return f * 10000 + v * 5000 + c * 1000 + siteRank(s) * 100 - Math.min(99, mode === 'temp' ? 0 : (s.latest?.wind_ms ?? 0));
+}
+
+
+/**
+ * Tegnforklaringen: de samme merkene som på kartet (markerEl), laget av oppdiktede eksempler, med tekst. view er
+ * «wind» eller «temp», som valget på kartet. Brukes i boksen på kartet og på «Slik leser du siden».
+ */
+export function legend(view = 'wind') {
+  const now = Date.now();
+  const ex = (o = {}, latest = {}) => ({
+    id: 'eksempel', name: 'Eksempel', site: 'takeoff', source: 'private', kind: 'private', resolution_s: 600, alert: null, status: null,
+    ...o, latest: { time: new Date(now - 5 * 60e3).toISOString(), wind_ms: 4, gust_ms: 5, dir_deg: 270, temp_c: 3, quality: [], ...latest },
+  });
+  const was = mode;
+  mode = view === 'temp' ? 'temp' : 'wind';
+  const item = (s, text, { dot = false } = {}) => {
+    const mk = markerEl(s);
+    if (dot) mk.classList.add('mk-dot');
+    // Bare symbolet: tallet ved siden av forklares for seg
+    mk.querySelector('.mk-v')?.remove();
+    mk.setAttribute('aria-hidden', 'true');
+    mk.removeAttribute('title');
+    return el('li', 'lg-item', null, el('span', 'lg-sym', null, mk), el('span', 'lg-text', text));
+  };
+  const group = (title, ...items) => el('div', 'lg-group', null, el('p', 'lg-title', title), el('ul', 'lg-list', null, ...items));
+  const out = [];
+  out.push(group('Merket: hvem som måler',
+    item(ex(), 'Rund og mørk: lokale og egne stasjoner, som måler ofte og står der det flys'),
+    item(ex({ source: 'other', kind: 'official', site: null }), 'Liten grå firkant: offisielle stasjoner og veistasjoner. Kilden står ved tallet')));
+  if (mode === 'wind') {
+    out.push(group('Fargen: vinden nå',
+      item(ex({}, { wind_ms: 1, gust_ms: 1.5 }), 'Svak: under 2 m/s'),
+      item(ex({}, { wind_ms: 4, gust_ms: 5 }), 'Passe: 2–6 m/s'),
+      item(ex({}, { wind_ms: 7, gust_ms: 9 }), 'Frisk: 6–9 m/s, eller kast fra 8'),
+      item(ex({}, { wind_ms: 10, gust_ms: 13 }), 'Sterk: fra 9 m/s, eller kast fra 11')));
+    out.push(group('Hakket og tallene',
+      item(ex({}, { dir_deg: 270 }), 'Hakket peker dit vinden blåser (her fra vest)'),
+      item(ex({}, { wind_ms: 0, gust_ms: 0, dir_deg: null }), 'Uten hakk: stille eller ukjent retning'),
+      el('li', 'lg-item', null, el('span', 'lg-sym lg-num', '4'), el('span', 'lg-text', 'Inni merket: snittvinden i m/s, avrundet')),
+      el('li', 'lg-item', null, el('span', 'lg-sym lg-num', '4,2 (6)'), el('span', 'lg-text', 'Ved siden av: snitt og kast i m/s. Flere målere på samme sted: «4,2 / 3,9»'))));
+  } else {
+    const t = (c, text) => item(ex({}, { temp_c: c }), text);
+    out.push(group('Fargen: temperaturen nå',
+      t(-12, 'Under −10 °C'), t(-5, '−10 til −3 °C'), t(0, '−3 til 1 °C'), t(4, '1 til 6 °C'),
+      t(9, '6 til 12 °C'), t(16, '12 til 20 °C'), t(24, 'Over 20 °C'),
+      item(ex({}, { temp_c: null }), 'Hul og stiplet: måler ikke temperatur'),
+      el('li', 'lg-item', null, el('span', 'lg-sym lg-num', '3'), el('span', 'lg-text', 'Temperaturen i °C står ved siden av'))));
+  }
+  out.push(group('Ellers',
+    item(ex({}, { time: new Date(now - 2 * 3600e3).toISOString() }), 'Hul og stiplet, uten farge: gammel måling (over 30 min, eller halvannen måleperiode)'),
+    item(ex(), 'Liten: stasjoner tett i tett. Zoom inn for hakk og tall', { dot: true }),
+    el('li', 'lg-item', null, el('span', 'lg-sym lg-num', '⚠'), el('span', 'lg-text', 'Usikker måling: fastlåst, mulig ising, eller målerne på samme sted spriker'))));
+  mode = was;
+  return out;
+}

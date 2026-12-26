@@ -1,0 +1,429 @@
+// Feil som er funnet i drift eller i vurderingene, så de ikke kommer tilbake. Bare oppdiktede data (fixtures.mjs).
+import { test, expect, stations } from './fixtures.mjs';
+
+test('mørk visning er standard fra første maling, og bryteren husker lys', async ({ page, api }) => {
+  let first = null;
+  page.on('domcontentloaded', async () => { first = await page.evaluate(() => document.documentElement.dataset.theme).catch(() => null); });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(first).toBe('dark');
+  await page.locator('header.top:not(.pub-top) .mode').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('alderen teller uten nett: en måling blir gammel etter to timer', async ({ page, api }) => {
+  await page.clock.install();
+  await page.goto('/#/stasjon/testfjell');
+  await page.clock.runFor(3000);
+  const card = page.locator('#detail .card').first();
+  await expect(card).toBeVisible();
+  await expect(card).not.toHaveClass(/stale/);
+  api.set({ offline: true });
+  await page.clock.runFor(2 * 3600e3);
+  await expect(card).toHaveClass(/stale/);
+});
+
+test('503 ved bytte av stasjon: grafene tømmes og feilen sies som feil, ikke som manglende dekning', async ({ page, api }) => {
+  api.set({ fail: ['feilstasjon'] });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#charts .chart-box').first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/stasjon/feilstasjon'; });
+  await expect(page.locator('#charts .chart-box')).toHaveCount(0);
+  await expect(page.locator('#detail-status')).toContainText('kunne ikke hentes');
+  await expect(page.locator('#detail-status')).not.toContainText('dekning');
+});
+
+test('delt enhet: private stasjoner lagres aldri, og en gammel lagret liste renses også uten nett', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('wx.stations')));
+  expect(saved.stations.some((s) => s.visibility === 'owner')).toBe(false);
+  // En eldre versjon lagret private stasjoner. Åpnes siden uten nett, vises de ikke, og lageret renses straks.
+  await page.evaluate((list) => localStorage.setItem('wx.stations', JSON.stringify({ at: Date.now(), stations: list })), stations());
+  api.set({ offline: true });
+  await page.reload();
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#groups')).not.toContainText('Privat testmast');
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('wx.stations')));
+  expect(after.stations.some((s) => s.visibility === 'owner')).toBe(false);
+});
+
+test('utlogget: forsiden vises og ingen lagrede målinger blir liggende', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  api.set({ me: 401 });
+  await page.reload();
+  await expect(page.locator('#login')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('wx.stations'))).toBe('null');
+});
+
+test('kildene kan slås av på kartet, og valget gjelder også lista', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  const chips = page.locator('#map-src .chip-btn');
+  await expect(chips.filter({ hasText: 'Sverige' })).toBeVisible();
+  // Fem oppdiktede stasjoner, alle med posisjon
+  await expect(page.locator('.mk')).toHaveCount(5);
+  await chips.filter({ hasText: 'Sverige' }).click();
+  await expect(page.locator('#map-filter')).toContainText('Skjult: Sverige');
+  await expect(page.locator('.mk')).toHaveCount(4);
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.locator('#groups')).not.toContainText('Gränsfjäll');
+});
+
+test('varselet: modellene stiplet oppå målt vind, og ingen varsel fra en annen stasjon når varslene svarer 503', async ({ page, api }) => {
+  api.set({ fail: ['feilstasjon'] });
+  await page.goto('/#/stasjon/testfjell');
+  const box = page.locator('#fc-box');
+  await expect(box).toBeVisible();
+  await expect(box.locator('polyline.fc')).toHaveCount(3);
+  await expect(box.locator('polyline.fc-own')).toHaveCount(1);
+  // Navnene, fargene og krediteringen kommer fra API-et (oppdiktede modeller)
+  await expect(box.locator('polyline.fc-1')).toHaveCount(1);
+  await expect(box.locator('.fc-credit a')).toHaveText('Kilde A');
+  await expect(box.locator('.fc-blend')).toContainText('vår egen modell');
+  await expect(box.locator('.fc-verify tbody tr')).toHaveCount(2);
+  await expect(box.locator('.fc-verify tbody tr').first()).toContainText('Modell B');
+  await expect(box).toContainText('Modell, ikke måling');
+  await page.evaluate(() => { location.hash = '#/stasjon/feilstasjon'; });
+  await expect(box).toBeHidden();
+});
+
+test('mange stasjoner: tabellen viser 200 rader med «Vis flere», og lukkede grupper har ingen rader', async ({ page, api }) => {
+  const base = stations()[0];
+  api.set({ list: Array.from({ length: 450 }, (_, i) => ({ ...base, id: `t-${i}`, name: `Teststasjon ${i}`, lat: 58 + (i % 30) * 0.3, lon: 6 + Math.floor(i / 30) * 0.4, latest: { ...base.latest, station: `t-${i}` } })) });
+  await page.goto('/');
+  await expect(page.locator('#groups details.fold-group').first()).toBeVisible();
+  expect(await page.locator('#groups details.fold-group:not([open]) .row').count()).toBe(0);
+  await page.locator('#list-view button[data-list="table"]').click();
+  await expect(page.locator('.st-table tbody tr')).toHaveCount(200);
+  await page.getByRole('button', { name: /Vis flere \(250 til\)/ }).click();
+  await expect(page.locator('.st-table tbody tr')).toHaveCount(400);
+  await page.locator('#list-view button[data-list="cards"]').click();
+  await page.fill('#search', 'Teststasjon');
+  await expect(page.locator('#groups')).toContainText('Viser 60 av 450 treff');
+});
+
+test('flyværet står i menyen', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.locator('a[href="/flyvaer.html"]')).toHaveCount(1);
+});
+
+// Felles innlogging (public/sso.js): hintet fra en annen side på domenet gir én tur innom /api/login, aldri en løkke
+const hint = (context) => context.addCookies([{ name: 'hn_innlogget', value: '1', domain: 'localhost', path: '/' }]);
+const hasHint = async (context) => (await context.cookies()).some((c) => c.name === 'hn_innlogget');
+
+test('innlogget på en annen side: siden logger inn selv, uten et trykk, og husker hvor man var', async ({ page, context, api }) => {
+  await hint(context);
+  api.set({ me: 401, loginGives: 200 });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail .card').first()).toBeVisible();
+  await expect(page.locator('#login')).toBeHidden();
+  expect(api.state.logins).toBe(1);
+  expect(await hasHint(context)).toBe(true);
+});
+
+test('hintet gir ingen økt: forsiden etter ett forsøk, hintet fjernes, og det blir ingen løkke', async ({ page, context, api }) => {
+  await hint(context);
+  api.set({ me: 401 });
+  await page.goto('/');
+  await expect(page.locator('#login')).toBeVisible();
+  expect(api.state.logins).toBe(1);
+  expect(await hasHint(context)).toBe(false);
+  await page.reload();
+  await expect(page.locator('#login')).toBeVisible();
+  expect(api.state.logins).toBe(1);
+});
+
+test('uten nett og uten tilgang: ingen omdirigering, og hintet blir stående for de andre sidene', async ({ page, context, api }) => {
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  expect(await hasHint(context)).toBe(true);
+  api.set({ offline: true });
+  await page.context().setOffline(true);
+  await page.reload().catch(() => {});
+  await page.context().setOffline(false);
+  expect(api.state.logins).toBe(0);
+  api.set({ offline: false, me: 403 });
+  await page.goto('/');
+  await expect(page.locator('#login-denied')).toBeVisible();
+  expect(api.state.logins).toBe(0);
+  expect(await hasHint(context)).toBe(true);
+});
+
+test('logg ut fjerner hintet før Access logger ut', async ({ page, context, api }) => {
+  await page.route('**/cdn-cgi/access/logout', (r) => r.fulfill({ body: 'logget ut' }));
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  expect(await hasHint(context)).toBe(true);
+  await page.locator('header.top:not(.pub-top) details.menu summary').click();
+  await page.locator('.menu-panel a[href="/cdn-cgi/access/logout"]').click();
+  await expect(page.locator('body')).toHaveText('logget ut');
+  expect(await hasHint(context)).toBe(false);
+});
+
+test('menyen: statussiden og «Status og drift» har hver sin lenke', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#status-link')).toHaveAttribute('href', '/status.html');
+  await expect(page.locator('[id="status-link"]')).toHaveCount(1);
+});
+
+test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng uten dagslys', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  const rows = page.locator('#ol-list .ol-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText('Testfjellet');
+  await expect(rows.first()).toContainText('80 %');
+  await expect(rows.first()).toContainText('innenfor grensene kl. 11–14');
+  await expect(rows.first()).toContainText('4 timer med dagslys vurdert');
+  await expect(rows.first()).toContainText('(Modell D, Modell B, Modell A, Modell E)');
+  await expect(rows.first()).toContainText('kast opptil 7,0 i minst én modell');
+  await expect(rows.nth(1)).toContainText('modellene er uenige');
+  await expect(rows.nth(2)).toContainText('ingen timer med dagslys');
+  await expect(page.locator('.ol-row.ol-good, .ol-row.ol-mid, .ol-row.ol-low')).toHaveCount(0);
+  await expect(page.locator('#ol-foot')).toContainText('ikke med');
+  await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
+  await expect(rows.first()).toContainText('Feilfjellet');
+});
+
+test('termikken: sounding per time, bytte av modell og time, og lenke fra flyværet og stasjonen', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  const first = page.locator('#ol-list .ol-row').first();
+  await expect(first).toContainText('Termikk til ca. 1 650 moh. (850 m over start) kl. 15');
+  await first.getByRole('link', { name: 'Sounding ›' }).click();
+  await expect(page).toHaveURL(/\/termikk(\.html)?#testfjell$/);
+  await expect(page.locator('#snd-title')).toHaveText('Termikk ved Testfjellet');
+  await expect(page.locator('#snd-chart svg.snd')).toBeVisible();
+  await expect(page.locator('#snd-chart .snd-t')).toHaveCount(1);
+  await expect(page.locator('#snd-chart .snd-arrow').first()).toBeVisible();
+  await expect(page.locator('#snd-verify')).toContainText('+120 m');
+  await expect(page.locator('#snd-ext')).toHaveAttribute('href', 'https://kart.example.invalid/?lat=61.2&lon=9.5');
+  await expect(page.locator('#snd-ext')).toHaveText('Testkartet');
+  // Dagen i morgen, kl. 16: cumulus og fare for byger
+  await page.locator('#snd-days button').nth(1).click();
+  await page.locator('.snd-hour', { hasText: '16' }).click();
+  await expect(page.locator('#snd-sum')).toContainText('cumulus med skybase 1 400 m');
+  await expect(page.locator('#snd-sum')).toContainText('fare for byger');
+  await expect(page.locator('#snd-chart .snd-base')).toHaveCount(1);
+  await page.locator('#snd-models button', { hasText: 'Modell C' }).click();
+  await expect(page).toHaveURL(/modell=modell-c/);
+  await expect(page.locator('#snd-models button[aria-pressed="true"]')).toHaveText('Modell C');
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', '/termikk.html#testfjell');
+});
+
+test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er dårlig, og lenke bare for eieren', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#klaff-link')).toBeVisible();
+  await page.locator('#klaff-link a').click();
+  await expect(page).toHaveURL(/\/klaff(\.html)?$/);
+  await expect(page.locator('h2')).toContainText('prøve');
+  await expect(page.locator('main')).toContainText('En dag ingen fløy, er ukjent, ikke en dårlig dag');
+  const site = page.locator('#kl-list > .ol-row').first();
+  await expect(site).toContainText('Testfjellet');
+  await expect(site.locator('.kl-day').first()).toContainText('88');
+  await expect(site).toContainText('I prøven ble 9 av 40 dager med 80 poeng eller mer gode (23 %)');
+  await expect(site).toContainText('trekker opp: vind i høyden');
+  await expect(site).toContainText('lengste 61 km');
+  await expect(site).toContainText('Blant dagene noen fløy, skiller den bare 0,57');
+  await expect(page.locator('#kl-list > .ol-row').nth(1)).toContainText('Ingen poeng ennå: for lite historikk');
+  await expect(page.locator('#kl-foot')).toContainText('Testmodellen');
+});
+
+test('dager som kan klaffe: lenken vises ikke for andre enn eieren', async ({ page }) => {
+  await page.route('**/api/**', (r) => r.fulfill({ json: new URL(r.request().url()).pathname === '/api/me' ? { owner: false } : [] }));
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-status')).not.toHaveText('Henter …');
+  await expect(page.locator('#klaff-link')).toBeHidden();
+});
+
+test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra egen opprinnelse', async ({ page, api }) => {
+  const tiles = [];
+  page.on('request', (r) => { if (r.url().includes('/api/v1/overlay/')) tiles.push(r.url()); });
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="thermal"]').click();
+  await expect(page.locator('#map-ov')).toBeVisible();
+  await expect(page.locator('#ov-credit')).toHaveText('Testkartet');
+  await expect(page.locator('#ov-hour-out')).toHaveText('14');
+  await expect.poll(() => tiles.length).toBeGreaterThan(0);
+  expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/14\.png\?g=1000$/.test(u))).toBe(true);
+  await page.locator('#ov-days button', { hasText: 'I morgen' }).click();
+  await expect.poll(() => tiles.some((u) => /\/api\/v1\/overlay\/1\//.test(u) && u.endsWith('g=1001'))).toBe(true);
+  await page.locator('#map-mode button[data-mode="wind"]').click();
+  await expect(page.locator('#map-ov')).toBeHidden();
+});
+
+test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Tegnforklaring' }).click();
+  const box = page.locator('#lg-box');
+  await expect(box).toBeVisible();
+  await expect(box).toContainText('Passe: 2–6 m/s');
+  await expect(box.locator('.lg-item .mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="temp"]').click();
+  await expect(box).toContainText('Under −10 °C');
+  await expect(box).not.toContainText('Passe: 2–6 m/s');
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Tegnforklaring' })).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('liste, kart og begge: lista er uten kart, «Begge» bare på bred skjerm, og valget huskes', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#map-view')).toBeHidden();
+  await page.getByRole('link', { name: 'Begge' }).click();
+  await expect(page.locator('#map-view')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Begge' })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/');
+  await expect(page.locator('#map-view')).toBeVisible();
+  await page.getByRole('link', { name: 'Liste' }).click();
+  await expect(page.locator('#map-view')).toBeHidden();
+  await page.goto('/');
+  await expect(page.locator('#map-view')).toBeHidden();
+  // Smal skjerm: ingen «Begge», og lista vises alene
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/begge');
+  await expect(page.getByRole('link', { name: 'Begge' })).toBeHidden();
+  await expect(page.locator('#map-view')).toBeHidden();
+  await expect(page.locator('#overview')).toBeVisible();
+});
+
+test('oversikten ved fokus på en markør: verdiene og alle målerne, ett kall per måler, og trykk på mobil gir arket', async ({ page, api }) => {
+  const calls = [];
+  page.on('request', (r) => { if (r.url().includes('/observations')) calls.push(r.url()); });
+  await page.goto('/#/kart');
+  const mk = page.locator('.leaflet-marker-icon').first();
+  await expect(mk).toBeVisible();
+  const before = calls.length;
+  await mk.focus();
+  const peekBox = page.locator('#map-peek');
+  await expect(peekBox).toBeVisible();
+  await expect(peekBox.locator('.peek-one').first()).toContainText('m/s');
+  await expect(peekBox.locator('.peek-one').first()).toContainText(/moh|Målt|Gammel/);
+  const members = await peekBox.locator('.peek-one').count();
+  // Fokus bort og tilbake henter ikke på nytt
+  await page.locator('#lg-btn').focus();
+  await expect(peekBox).toBeHidden();
+  await mk.focus();
+  await expect(peekBox).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(calls.length - before).toBeLessThanOrEqual(members);
+  // Boksen ligger innenfor kartet og ikke over markøren
+  const [b, m, map] = await Promise.all([peekBox.boundingBox(), mk.boundingBox(), page.locator('#map').boundingBox()]);
+  const cx = m.x + m.width / 2, cy = m.y + m.height / 2;
+  expect(cx >= b.x && cx <= b.x + b.width && cy >= b.y && cy <= b.y + b.height).toBe(false);
+  expect(b.x).toBeGreaterThanOrEqual(map.x - 1);
+  expect(b.x + b.width).toBeLessThanOrEqual(map.x + map.width + 1);
+  // Trykk på mobil åpner arket som før, uten oversikten
+  await page.locator('#lg-btn').focus();
+  await mk.tap();
+  await expect(page.locator('#map-sheet')).toBeVisible();
+  await expect(peekBox).toBeHidden();
+});
+
+test('toppfeltet har værlogoen og «Været», som Flylogg, og Hofstad.NET står i menyen', async ({ page, api }) => {
+  await page.goto('/');
+  const brand = page.locator('header.top:not(.pub-top) .brand');
+  await expect(brand).toContainText('Været');
+  await expect(brand.locator('.logo svg')).toBeVisible();
+  await expect(brand.locator('img')).toHaveCount(0);
+  await expect(page.locator('#home-link')).toHaveText(/Hofstad\.NET/);
+  await expect(page.locator('#privacy-link')).toHaveText(/Personvern/);
+});
+
+test('kartmerkene: lokale runde, offisielle grå med kildens merke, og gammel måling hul uten hakk', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  const lokal = page.locator('.mk', { has: page.locator('text=4,2 (6,1)') }).first();
+  await expect(page.locator('.mk.mk-club').first()).toBeVisible();
+  // Offisielle: grå firkant med det korte merket fra API-et i etiketten
+  const off = page.locator('.mk.mk-off', { hasText: 'KB' });
+  await expect(off).toHaveCount(1);
+  await expect(off.locator('rect.mk-bg')).toHaveCount(1);
+  await expect(page.locator('.mk.mk-off', { hasText: 'KC' })).toHaveCount(1);
+  // Fersk måling: hakk og avrundet tall i skiva, snitt (kast) ved siden av
+  await expect(lokal.locator('.mk-notch')).toHaveCount(1);
+  await expect(lokal.locator('.mk-n')).toHaveText('4');
+  // Gammel måling: hul og stiplet, uten hakk, og ikke den grå fyllfargen til de offisielle
+  await page.clock.install();
+  api.set({ offline: true });
+  await page.clock.runFor(3 * 3600e3);
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.evaluate(() => { location.hash = '#/kart'; });
+  const old = page.locator('.mk.stale').first();
+  await expect(old).toBeVisible();
+  await expect(old.locator('.mk-notch')).toHaveCount(0);
+  const fill = await old.locator('.mk-bg').evaluate((n) => getComputedStyle(n).fill);
+  expect(fill).not.toBe('rgb(86, 99, 107)');
+  expect(await old.locator('.mk-bg').evaluate((n) => getComputedStyle(n).strokeDasharray)).not.toBe('none');
+});
+
+test('valget av visning deles med de andre sidene på domenet (hn_visning)', async ({ page, context, api }) => {
+  await page.goto('/');
+  await page.locator('header.top:not(.pub-top) .mode').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const c = (await context.cookies()).find((x) => x.name === 'hn_visning');
+  expect(c?.value).toBe('light');
+  // Valget fra en annen side går foran det som er lagret her
+  await context.addCookies([{ name: 'hn_visning', value: 'dark', url: page.url() }]);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await context.addCookies([{ name: 'hn_visning', value: 'auto', url: page.url() }]);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('oppdateringen hvert minutt henter bare endrede stasjoner og fletter dem inn i lista', async ({ page, api }) => {
+  const seen = [];
+  const now = Date.now();
+  await page.route('**/api/v1/stations?*', (r) => {
+    const since = Number(new URL(r.request().url()).searchParams.get('since'));
+    seen.push(since);
+    if (!since) return r.fulfill({ json: { built: 1000, full: true, stations: stations(now) } });
+    const changed = stations(now).filter((s) => s.id === 'off-1').map((s) => ({ ...s, latest: { ...s.latest, time: new Date(now).toISOString(), temp_c: -12.5 } }));
+    return r.fulfill({ json: { built: 2000, full: false, stations: changed } });
+  });
+  await page.goto('/#/liste');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await page.locator('#refresh').click();
+  await expect.poll(() => seen).toEqual([0, 1000]);
+  await page.evaluate(() => { location.hash = '#/stasjon/off-1'; });
+  await expect(page.locator('#detail')).toContainText('−12,5');
+  // De andre stasjonene er der fortsatt
+  await page.evaluate(() => { location.hash = '#/liste'; });
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#updated')).toContainText('av 5 stasjoner');
+});
+
+test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet laster bare fra egen opprinnelse', async ({ page, api }) => {
+  const outside = [];
+  page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') outside.push(u.hostname); });
+  await page.goto('/');
+  // Krediteringen under lista er fra kildene som har den
+  await expect(page.locator('#source-note')).toContainText('Kilde B (testlisens)');
+  await expect(page.locator('#source-note a')).toHaveAttribute('href', 'https://b.example.invalid/');
+  await page.goto('/#/kart');
+  await expect(page.locator('.map-credit')).toContainText('© Testkart · Reservekart');
+  await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
+  // Gruppene i filteret er de fra API-et, og veibryteren finnes bare med veistasjoner
+  const chips = page.locator('#map-src .chip-btn');
+  await expect(chips.filter({ hasText: 'Gruppe A' })).toBeVisible();
+  await expect(chips.filter({ hasText: 'Gruppe B' })).toBeVisible();
+  await expect.poll(() => api.state.tiles.length).toBeGreaterThan(0);
+  expect(api.state.tiles.every((t) => /^\/api\/v1\/basemap\/[01]\/\d+\/\d+\/\d+\.png$/.test(t))).toBe(true);
+  expect(outside).toEqual([]);
+});
+
+test('uten svar fra kildene vises stasjonene likevel, som «annen»', async ({ page, api }) => {
+  api.set({ sources: [] });
+  await page.goto('/');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#source-note')).toHaveText('Krediteringen står ved tallene.');
+});

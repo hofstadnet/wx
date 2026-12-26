@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:station",
+  "title": "Stasjon",
+  "description": "En stasjon med siste måling. Hvor den hentes fra, er aldri med.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "kind",
+    "lat",
+    "lon",
+    "elevation_m",
+    "credit",
+    "credit_url",
+    "visibility",
+    "area",
+    "sectors",
+    "status",
+    "source",
+    "site",
+    "site_auto",
+    "place",
+    "sensor",
+    "info_url",
+    "resolution_s",
+    "alert",
+    "latest"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "kind": {
+      "enum": [
+        "private",
+        "official",
+        "road"
+      ],
+      "description": "private = privat stasjon, official = offisiell stasjon, road = veistasjon"
+    },
+    "lat": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -90,
+      "maximum": 90
+    },
+    "lon": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -180,
+      "maximum": 180
+    },
+    "elevation_m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Høyde over havet, meter"
+    },
+    "credit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Kreditering som skal vises sammen med målingene"
+    },
+    "credit_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "pattern": "^https?://",
+      "description": "Lenke til der målingene kommer fra"
+    },
+    "visibility": {
+      "enum": [
+        "owner",
+        "all"
+      ],
+      "description": "owner = bare eieren ser stasjonen, all = alle med tilgang"
+    },
+    "area": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 60,
+      "description": "Området stasjonen hører til, for gruppering"
+    },
+    "sectors": {
+      "description": "Flybare vindretninger, grader med klokka (kan gå over nord). null når de ikke er satt.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "quality"
+            ],
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 360
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 360
+              },
+              "quality": {
+                "enum": [
+                  "good",
+                  "marginal"
+                ],
+                "description": "good = flybart, marginal = bare for erfarne eller svakt"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Kort tekst når kilden sier at stasjonen ikke gir tall nå"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "Hvem som leverer målingene: id-en til en kilde i /api/v1/sources, private (egen stasjon) eller other"
+    },
+    "site": {
+      "enum": [
+        "takeoff",
+        "landing",
+        "mountain",
+        "valley",
+        "coast",
+        "road",
+        null
+      ],
+      "description": "Hvor stasjonen står. null når det ikke er kjent"
+    },
+    "site_auto": {
+      "type": "boolean",
+      "description": "true når site er foreslått ut fra data, false når eieren har satt den"
+    },
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "Felles id for flere sensorer på samme sted"
+    },
+    "sensor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40,
+      "description": "Hva slags måler, f.eks. ultrasonic eller cup"
+    },
+    "info_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "description": "Ekstra lenke, for eksempel stasjonens egen side"
+    },
+    "resolution_s": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Hvor ofte stasjonen gir nye målinger, sekunder: oppløsningen hos kilden, ellers den lærte takten. null når den ikke er kjent"
+    },
+    "alert": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Varsel fra kontrollen av stasjonen (stopp, fastlåst måler, mulig ising, lavt batteri), eller null"
+    },
+    "latest": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "urn:wx:schema:v1:observation"
+        }
+      ]
+    },
+    "notify": {
+      "type": "boolean",
+      "description": "Varsel på e-post når kontrollen setter eller fjerner et varsel. Bare med for eieren"
+    },
+    "battery": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "voltage_v",
+        "time",
+        "trend_v_per_day",
+        "level"
+      ],
+      "description": "Siste kjente batterispenning, også når stasjonen er stille, eller null når kilden ikke gir den",
+      "properties": {
+        "voltage_v": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30,
+          "description": "Spenningen i volt"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Når spenningen ble målt (UTC)"
+        },
+        "trend_v_per_day": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Endring per døgn siste uke, eller null uten nok målinger"
+        },
+        "level": {
+          "enum": [
+            "ok",
+            "low",
+            "sleep"
+          ],
+          "description": "ok, low (under varselgrensen) eller sleep (under grensen der stasjonen går i dvale)"
+        }
+      }
+    },
+    "owner": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "url"
+      ],
+      "description": "Hvem som eier og drifter stasjonen, når det er offentlig oppgitt (klubb, alpinsenter, kommune), ellers null. Aldri private personer. Kilden (leverandøren av data) står i source og credit.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "maxLength": 300
+        }
+      }
+    },
+    "distance_km": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Avstand fra punktet i km, bare i svaret fra /near og stationsNear"
+    }
+  }
+}

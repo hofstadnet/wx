@@ -1,0 +1,187 @@
+// Sikkerhetskopi av databasen til R2 (bøtta BACKUP, eller RAW til den finnes, under backup/<dato>/), i tillegg til Time Travel i D1 (30 dager).
+//
+// Én kopi i uka, laget over flere kjøringer så ingen kjøring blir for stor: hver tabell skrives som gzip-komprimerte
+// JSON-linjer i biter på høyst CHUNK rader (backup/<dato>/<tabell>/<nr>.ndjson.gz). Fremdriften ligger i tabellen
+// app_kv, så kopien fortsetter der den slapp. Når kopien er ferdig, skrives manifest.json, og kopier eldre enn
+// KEEP_DAYS slettes. Kildeadressene i feeds er med, fordi kopien er like privat som databasen.
+//
+// Manifestet lister hver del (fil, tabell, antall rader og sha-256 av filen), og restore() kontrollerer delene mot
+// det før noe leses inn. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
+//
+// restore() leser en ferdig kopi tilbake til en tom database (tester og gjenoppretting).
+
+import { ensureSchema } from './schema.js';
+
+export const TABLES = ['stations', 'feeds', 'areas', 'obs_hour', 'obs', 'backfill', 'model_days'];
+// Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
+const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
+  backfill: ['station', 'start'], model_days: ['cell', 'date'] };
+export const CHUNK = 5000;
+export const KEEP_DAYS = 35;
+const PER_RUN = 10;
+const now = () => Math.floor(Date.now() / 1000);
+
+async function gzip(text) {
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+}
+async function sha256(buf) {
+  const bytes = ArrayBuffer.isView(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : new Uint8Array(buf);
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes)));
+  return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function gunzip(buf) {
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
+/**
+ * Skriver filen og gir nøkkelen den fikk. Bøtta for kopier er låst, så en fil som alt finnes, kan ikke skrives over.
+ * Ble kjøringen avbrutt etter at filen var skrevet, men før fremdriften ble lagret, finnes den fra før: er innholdet
+ * det samme, brukes den. Er det ikke det (databasen er endret siden), skrives delen under et nytt navn (.1, .2 …).
+ */
+async function putOnce(bucket, key, body, opts) {
+  const want = await sha256(body);
+  for (let i = 0; i < 5; i++) {
+    const k = i ? `${key}.${i}` : key;
+    try {
+      await bucket.put(k, body, opts);
+      return k;
+    } catch (e) {
+      const old = await bucket.get(k);
+      if (!old) throw e;
+      if ((await sha256(await old.arrayBuffer())) === want) return k;
+    }
+  }
+  throw new Error('fikk ikke skrevet delen');
+}
+
+async function getState(db) {
+  const r = await db.prepare(`SELECT v FROM app_kv WHERE k = 'backup'`).first();
+  return r ? JSON.parse(r.v) : null;
+}
+const setState = (db, s) => db.prepare(`INSERT INTO app_kv (k, v) VALUES ('backup', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
+  .bind(JSON.stringify(s)).run();
+
+/** Én kjøring: starter en ny kopi når det er en uke siden sist, ellers skrives høyst PER_RUN biter av den som pågår. */
+export async function backupJob(env, at = now()) {
+  const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
+  if (!bucket) return { skipped: 'mangler bøtte' };
+  await ensureSchema(db);
+  let s = await getState(db);
+  if (!s || (s.done && at - s.started >= 7 * 86400)) {
+    s = { date: new Date(at * 1000).toISOString().slice(0, 10), started: at, table: 0, after: null, part: 0, rows: {}, parts: [], done: false };
+  }
+  if (s.done) return { done: true, date: s.date };
+  let parts = 0;
+  while (parts < PER_RUN && s.table < TABLES.length) {
+    const t = TABLES[s.table], k = KEYS[t];
+    const where = s.after ? `WHERE (${k.join(', ')}) > (${k.map(() => '?').join(', ')})` : '';
+    const { results } = await db.prepare(`SELECT * FROM ${t} ${where} ORDER BY ${k.join(', ')} LIMIT ${CHUNK}`)
+      .bind(...(s.after || [])).all();
+    if (results.length) {
+      const body = await gzip(results.map((r) => JSON.stringify(r)).join('\n'));
+      const key = await putOnce(bucket, `backup/${s.date}/${t}/${String(s.part).padStart(5, '0')}.ndjson.gz`, body,
+        { httpMetadata: { contentType: 'application/gzip' } });
+      (s.parts ||= []).push({ key, table: t, rows: results.length, sha256: await sha256(body) });
+      s.rows[t] = (s.rows[t] || 0) + results.length;
+      s.part++; parts++;
+      const last = results[results.length - 1];
+      s.after = k.map((c) => last[c]);
+    }
+    if (results.length < CHUNK) { s.table++; s.after = null; s.part = 0; }
+  }
+  if (s.table >= TABLES.length) {
+    await putOnce(bucket, `backup/${s.date}/manifest.json`, JSON.stringify({ date: s.date, rows: s.rows, tables: TABLES, parts: s.parts }));
+    s.done = true;
+    // Bøtta for kopier er låst i 30 dager og rydder selv. Bare i bøtta for rådata ryddes det her.
+    if (!env.BACKUP) await pruneBackups(bucket, at);
+  }
+  await setState(db, s);
+  return { date: s.date, parts, done: s.done };
+}
+
+/** Sletter kopier eldre enn KEEP_DAYS, men aldri den nyeste ferdige. */
+export async function pruneBackups(bucket, at = now()) {
+  const cut = new Date((at - KEEP_DAYS * 86400) * 1000).toISOString().slice(0, 10);
+  let cursor, deleted = 0;
+  do {
+    const page = await bucket.list({ prefix: 'backup/', cursor });
+    const old = page.objects.map((o) => o.key).filter((key) => key.slice(7, 17) < cut);
+    if (old.length) { await bucket.delete(old); deleted += old.length; }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return deleted;
+}
+
+/**
+ * Leser kopien fra datoen tilbake til databasen, i biter: høyst maxParts filer per kall. Gi `after` fra forrige svar
+ * for å fortsette. Rader som finnes, beholdes (INSERT OR IGNORE), så nyere data i en database i drift aldri skrives
+ * over. Gir { rows, after, done, verified }, der rows er antall rader lest per tabell i dette kallet.
+ *
+ * Hver del kontrolleres mot manifestet (finnes, samme sha-256 og samme antall rader) før den leses inn, og i første
+ * kall kontrolleres at alle delene finnes. Ellers stopper den med en feil. done er true først når alle delene i
+ * manifestet er lest inn. Eldre kopier uten liste over delene gir verified: false.
+ */
+export async function restore(env, date, { after = null, maxParts = 8 } = {}) {
+  const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
+  await ensureSchema(db);
+  const man = await bucket.get(`backup/${date}/manifest.json`);
+  if (!man) throw new Error('fant ikke kopien');
+  const manifest = JSON.parse(await man.text());
+  let parts = manifest.parts;
+  const verified = Array.isArray(parts);
+  if (!verified) {
+    // Eldre kopi: delene finnes bare som filer i bøtta
+    parts = [];
+    for (const t of manifest.tables || []) {
+      let cursor;
+      do {
+        const page = await bucket.list({ prefix: `backup/${date}/${t}/`, cursor });
+        for (const o of page.objects) parts.push({ key: o.key, table: t });
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+    }
+    parts.sort((a, b) => (a.key < b.key ? -1 : 1));
+  }
+  if (verified && after == null) {
+    for (const p of parts) if (!(await bucket.head(p.key))) throw new Error(`kopien mangler en del (${p.table})`);
+  }
+  const start = after == null ? 0 : parts.findIndex((p) => p.key === after) + 1;
+  if (after != null && start === 0) throw new Error('ukjent fremdrift');
+  const todo = parts.slice(start, start + maxParts);
+  const rows = {};
+  for (const p of todo) {
+    if (!TABLES.includes(p.table)) throw new Error('ukjent tabell i kopien');
+    const obj = await bucket.get(p.key);
+    if (!obj) throw new Error(`kopien mangler en del (${p.table})`);
+    const buf = await obj.arrayBuffer();
+    if (verified && (await sha256(buf)) !== p.sha256) throw new Error(`en del av kopien er endret (${p.table})`);
+    const list = (await gunzip(buf)).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    if (verified && list.length !== p.rows) throw new Error(`feil antall rader i en del (${p.table})`);
+    const st = list.map((r) => {
+      const cols = Object.keys(r).filter((c) => /^[a-z_0-9]+$/.test(c));
+      return db.prepare(`INSERT OR IGNORE INTO ${p.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((c) => r[c]));
+    });
+    for (let i = 0; i < st.length; i += 50) await db.batch(st.slice(i, i + 50));
+    rows[p.table] = (rows[p.table] || 0) + list.length;
+  }
+  const last = todo.length ? todo[todo.length - 1].key : after;
+  return { rows, after: last, done: start + todo.length >= parts.length, verified };
+}
+
+/** De ferdige kopiene, nyeste først: [{ date, rows }]. */
+export async function listBackups(env) {
+  const bucket = env.BACKUP || env.RAW;
+  if (!bucket) return [];
+  const out = [];
+  let cursor;
+  do {
+    const page = await bucket.list({ prefix: 'backup/', cursor });
+    for (const o of page.objects) {
+      if (!o.key.endsWith('/manifest.json')) continue;
+      const m = await bucket.get(o.key);
+      if (m) { const j = JSON.parse(await m.text()); out.push({ date: j.date, rows: j.rows }); }
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return out.sort((a, b) => (a.date < b.date ? 1 : -1));
+}

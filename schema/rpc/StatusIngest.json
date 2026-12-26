@@ -1,0 +1,10 @@
+{
+  "$comment": "Kopi. Eies av statussiden (hofstadnet/status, worker/contracts/rpc/StatusIngest.json) og holdes lik der (hofstadnet/operations, contracts.json).",
+  "contract": "rpc/StatusIngest/1",
+  "owner": "hofstadnet/status",
+  "service": "hofstadnet-status",
+  "entrypoint": "StatusIngest",
+  "methods": {
+    "report": { "args": ["snapshot"], "returns": "{ ok: true } eller { ok: false, error }. snapshot følger hofstadnet-status/1" }
+  }
+}

@@ -1,0 +1,155 @@
+// Oppdiktede stasjoner og et falskt API for nettlesertestene. Ingen ekte stasjoner, steder eller adresser.
+import { test as base, expect } from '@playwright/test';
+
+export function stations(now = Date.now()) {
+  const st = (id, name, o) => ({
+    id, name, kind: 'official', source: 'kilde-a', site: 'takeoff', site_auto: false, lat: 61.2, lon: 9.5, elevation_m: 800,
+    credit: 'Testkilde', credit_url: 'https://example.invalid/data', visibility: 'all', area: 'Testdalen', sectors: [{ from: 200, to: 280, quality: 'good' }],
+    status: null, alert: null, resolution_s: 600,
+    latest: { station: id, time: new Date(now - 5 * 60e3).toISOString(), wind_ms: 4.2, gust_ms: 6.1, dir_deg: 230, temp_c: 1.5, quality: [] },
+    ...o,
+  });
+  return [
+    st('testfjell', 'Testfjellet'),
+    st('feilstasjon', 'Feilfjellet', { lat: 61.3, lon: 9.6 }),
+    st('off-1', 'Målestasjon Øst', { source: 'kilde-b', credit: 'Kilde B', site: 'valley', lat: 60.9, lon: 10.1, resolution_s: 3600 }),
+    st('se-1', 'Gränsfjäll', { source: 'kilde-c', credit: 'Kilde C', site: 'mountain', lat: 63.1, lon: 12.6, tz: 'Europe/Stockholm' }),
+    st('privat-1', 'Privat testmast', { kind: 'private', source: 'private', visibility: 'owner', lat: 61.1, lon: 9.4 }),
+  ];
+}
+
+/** Kildene, som GET /api/v1/sources: én lokal (rund), to offisielle med eget merke. */
+export const SOURCES = [
+  { id: 'kilde-a', label: 'Kilde A', tag: '', group: 'gruppe-a', group_label: 'Gruppe A', local: true, credit: null, credit_url: null },
+  { id: 'kilde-b', label: 'Kilde B', tag: 'KB', group: 'gruppe-b', group_label: 'Gruppe B', local: false, credit: 'Kilde B (testlisens)', credit_url: 'https://b.example.invalid/' },
+  { id: 'kilde-c', label: 'Kilde C', tag: 'KC', group: null, group_label: null, local: false, credit: null, credit_url: null },
+];
+/** Bakgrunnskartet, som GET /api/v1/basemap: krediteringen og zoomgrensene, aldri adressene. */
+export const BASEMAP = { layers: [
+  { credit: 'Testkart', credit_url: 'https://kart.example.invalid/', min_zoom: 0, max_zoom: 17 },
+  { credit: 'Reservekart', credit_url: null, min_zoom: 0, max_zoom: 17 },
+] };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+function rows(to) {
+  const out = [];
+  for (let t = to - 3 * 3600, i = 0; t <= to; t += 600, i++) out.push({ time: new Date(t * 1000).toISOString(), wind_ms: 4 + (i % 3), gust_ms: 6 + (i % 3), dir_deg: 230, temp_c: 1 });
+  return out;
+}
+
+/** Flyvær for to oppdiktede startsteder i dag og i morgen. */
+function outlook(now = Date.now()) {
+  const date = (i) => new Date(now + i * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/Oslo' });
+  const day = (i, score, o = {}) => ({ date: date(i), lead_d: i, today: i === 0, score, agree: score > 50 ? 4 : 1, yes: score > 50 ? ['modell-d', 'modell-b', 'modell-a', 'modell-e'] : ['modell-c'], models: 5, hours_n: 4, best: score > 50 ? [12, 14] : null,
+    wind_ms: [2, 3.5, 5], gust_max_ms: 7, dir_deg: 230, reason: score > 50 ? null : 'wind', corrected: true, ...o });
+  const dark = (i) => day(i, null, { agree: 0, yes: [], hours_n: 0, best: null, wind_ms: null, gust_max_ms: null, dir_deg: null, reason: 'dark', corrected: false });
+  const th = { ceiling_m: 1650, top_m: 1650, base_m: 1900, at: 15, wstar_ms: 1.8, hours_up: 5, cu_hours: 0, cape_max: 40, wind_ms: 3, dir_deg: 240, model: 'modell-a' };
+  const site = (station, name, ...days) => ({ station, name, lat: 61.2, lon: 9.5, elevation_m: 800, sectors: [{ from: 200, to: 280, quality: 'good' }], days });
+  return { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: { WIND_MAX: 6, GUST_MAX: 8, GUST_SPREAD: 3, RAIN_MM: 0.2, BASE_MARGIN: 200 }, hours: [10, 18],
+    sites: [site('feilstasjon', 'Feilfjellet', day(0, 20), day(1, 90)), site('testfjell', 'Testfjellet', day(0, 80, { thermal: th }), day(1, 30)), site('nordfjell', 'Mørkfjellet', dark(0), dark(1))] };
+}
+
+/** Dager som kan klaffe for ett oppdiktet sted med poeng og ett uten nok historikk. */
+function klaff(now = Date.now()) {
+  const date = (i) => new Date(now + i * 864e5).toISOString().slice(0, 10);
+  const band = { from: 80, days: 40, good: 9, flown: 22 };
+  const day = (i, score) => ({ date: date(i), lead_d: i || 1, issued: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), thermal_top_m: 1900, score, chance: 0.2,
+    up: [{ field: 'w8', label: 'vind i høyden', effect: 0.6 }], down: [{ field: 'lo', label: 'lavt skydekke', effect: -0.4 }],
+    similar: [{ date: '2025-05-12', pilots: 4, km: 61, top_m: 2100, good: true }], band: score >= 80 ? band : null });
+  return { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), trial: true, source: 'Testmodellen (oppdiktet), kjøringen kl. 12 UTC dagen før', good_day: { km: 15, above_takeoff_m: 800 },
+    sites: [
+      { id: '9001', name: 'Testfjellet', lat: 61.3, lon: 10.4, takeoff_m: 700, history: { days: 549, flown: 121, good: 34, seasons: 3 }, ready: true, reason: null,
+        test: { auc_good: 0.79, auc_flown: 0.8, auc_among_flown: 0.57, top20_good: 20, per_season: { 2024: 0.81, 2025: 0.81 }, bands: [band] },
+        check: { days: 0, high: 0, high_flown: 0, high_good: 0 }, days: [day(0, 88), day(1, 35)] },
+      { id: '9002', name: 'Nyfjellet', lat: 61.2, lon: 10.2, takeoff_m: 600, history: { days: 40, flown: 3, good: 1, seasons: 1 }, ready: false, reason: 'for lite historikk', test: null,
+        check: { days: 0, high: 0, high_flown: 0, high_good: 0 }, days: [] },
+    ] };
+}
+
+/** Varsel fra to oppdiktede modeller, fra i går til to døgn fram. */
+function forecast(id, now = Date.now()) {
+  const out = [], h0 = now - (now % 3600e3);
+  for (let t = h0 - 24 * 3600e3; t <= h0 + 48 * 3600e3; t += 3600e3) {
+    for (const [model, w] of [['modell-b', 4], ['modell-a', 6], ['samlet', 4.8]]) {
+      out.push({ station: id, lat: 61.2, lon: 9.5, model, issued: new Date(h0).toISOString(), valid: new Date(t).toISOString(), wind_ms: w, gust_ms: w + 3,
+        dir_deg: 230, temp_c: 1, dewpoint_c: -2, cloud_low_pct: 10, precip_mm: 0, cloudbase_m: 1175, thermal_top_m: null });
+    }
+  }
+  return out;
+}
+/** Termikk og sounding fra én oppdiktet modell: tre døgn, stabilere om natta, cumulus fra kl. 15 norsk tid i morgen. */
+function thermal(id, model, now = Date.now()) {
+  const hours = [], h0 = now - (now % 3600e3);
+  for (let t = h0 + 3600e3; t <= h0 + 60 * 3600e3; t += 3600e3) {
+    const hr = +new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', hourCycle: 'h23' });
+    if (hr < 6 || hr > 21) continue;
+    const warm = hr >= 11 && hr <= 17, temp = warm ? 14 : 8, cu = warm && hr >= 15;
+    const top = warm ? 1700 : 900, base = cu ? 1400 : 2050;
+    hours.push({ station: id, lat: 61.2, lon: 9.5, elevation_m: 800, model, issued: new Date(h0).toISOString(), valid: new Date(t).toISOString(), lead_d: 0,
+      temp_c: temp, dewpoint_c: cu ? 9.2 : 3, sw_wm2: warm ? 550 : 100, cape_jkg: cu ? 420 : 20, cloud_pct: 30, snow_m: 0,
+      top_m: top, base_m: base, ceiling_m: cu ? base : top, cu, wstar_ms: warm ? 1.7 : 0.6, lapse_c_km: warm ? 8.1 : 5.5, bl_m: null,
+      wind_ms: 3, dir_deg: 240, top_wind_ms: 6, top_dir_deg: 260, capped: false,
+      levels: [{ p: 900, z_m: 1000, temp_c: temp - 2, dewpoint_c: 0, wind_ms: 3, dir_deg: 240 }, { p: 850, z_m: 1500, temp_c: temp - 6.5, dewpoint_c: -3, wind_ms: 5, dir_deg: 250 },
+        { p: 800, z_m: 2000, temp_c: temp - 9, dewpoint_c: -8, wind_ms: 6, dir_deg: 260 }, { p: 700, z_m: 3050, temp_c: temp - 18, dewpoint_c: -20, wind_ms: 9, dir_deg: 270 },
+        { p: 600, z_m: 4250, temp_c: temp - 26, dewpoint_c: -32, wind_ms: 12, dir_deg: 270 }] });
+  }
+  return { station: id, name: id === 'testfjell' ? 'Testfjellet' : id, lat: 61.2, lon: 9.5, elevation_m: 800, model, models: ['modell-a', 'modell-b', 'modell-c', 'modell-d'],
+    issued: new Date(h0).toISOString(), past: false, fresh: true, hours };
+}
+
+/** Oppdiktede værmodeller (GET /api/v1/models). */
+const MODELS = { models: [['modell-a', 'Modell A', true], ['modell-b', 'Modell B', true], ['modell-c', 'Modell C', true], ['modell-d', 'Modell D', true], ['modell-e', 'Modell E', false]]
+  .map(([id, label, thermal], color) => ({ id, label, color, thermal })), credit: 'Kilde A', credit_url: 'https://example.invalid/', thermal_default: 'modell-a' };
+
+const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2], ['modell-a', 1.9]].map(([model, mae]) => ({
+  station: id, model, lead_d: 1, var: v, n: 240, bias: v === 'dir' ? null : 0.3, mae, rmse: mae * 1.2, hit_pct: v === 'dir' ? 66 : null, from_month: '2026-01', to_month: '2026-12',
+})));
+
+/**
+ * api.set({ me, offline, fail }) styrer svarene: me = 200 | 401, offline = alle kall feiler som uten nett,
+ * fail = id-er der målingene svarer 503.
+ */
+export const test = base.extend({
+  api: async ({ page }, use) => {
+    // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [] };
+    await page.route('**/api/**', (r) => {
+      const u = new URL(r.request().url());
+      if (state.offline) return r.abort('internetdisconnected');
+      if (u.pathname === '/api/login') { state.logins++; if (state.loginGives) state.me = state.loginGives; return r.fulfill({ status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } }); }
+      if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
+      // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.
+      if (u.pathname === '/api/v1/stations') return r.fulfill({ json: u.searchParams.has('since') ? { built: ++state.built, full: true, stations: state.list } : state.list });
+      const m = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/);
+      if (m) {
+        if (state.fail.includes(decodeURIComponent(m[1]))) return r.fulfill({ status: 503, json: { error: 'Utilgjengelig' } });
+        return r.fulfill({ json: rows(Number(u.searchParams.get('to')) || Math.floor(Date.now() / 1000)) });
+      }
+      if (u.pathname === '/api/v1/outlook') return r.fulfill({ json: outlook() });
+      if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
+      if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
+      if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
+      if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
+      if (u.pathname === '/api/v1/overlay') {
+        const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
+        return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8,
+          days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
+      }
+      if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+      const th = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/);
+      if (th) {
+        if (th[2] === 'thermal-verify') return r.fulfill({ json: [{ station: th[1], model: 'modell-a', lead_d: 0, n: 42, base_bias_m: 120, base_mae_m: 260, lapse_n: 40, lapse_bias: -0.4 }] });
+        return r.fulfill({ json: thermal(decodeURIComponent(th[1]), u.searchParams.get('model') || 'modell-a') });
+      }
+      if (u.pathname === '/api/v1/klaff') return r.fulfill({ json: klaff() });
+      const f = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/(forecast|verify)$/);
+      if (f) {
+        if (state.fail.includes(decodeURIComponent(f[1]))) return r.fulfill({ status: 503, json: { error: 'Varslene svarer ikke nå' } });
+        return r.fulfill({ json: f[2] === 'forecast' ? forecast(decodeURIComponent(f[1])) : verify(decodeURIComponent(f[1])) });
+      }
+      return r.fulfill({ json: [] });
+    });
+    await use({ set: (o) => Object.assign(state, o), state });
+  },
+});
+export { expect };

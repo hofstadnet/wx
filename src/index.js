@@ -1,0 +1,348 @@
+// Værtjenesten.
+//
+// - scheduled: innsamleren (src/harvest.js) hvert minutt. Den eneste som snakker med kildene.
+// - fetch: API-et under /api/ bak Access (src/access.js). Sidene i public/ viser bare det API-et gir.
+//   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
+// - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
+
+import { jsonTagged } from './etag.js';
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import { userFor, sameSiteWrite } from './access.js';
+import { overlayInfo, overlayTile } from './overlay.js';
+import { basemapInfo, basemapTile } from './basemap.js';
+import { publicSources } from './sources.js';
+import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
+import { harvest, testFeed } from './harvest.js';
+import { FORMATS } from './formats/index.js';
+import { VERSION } from './contract.js';
+import { ensureSchema } from './schema.js';
+import { modelJob, modelDay, queueModelDays, importModelDays, busyCells } from './model.js';
+import { discoverJob } from './discover.js';
+import { rollupHours, thinObs, backfillJob, archiveBackfillJob } from './history.js';
+import { healthJob } from './health.js';
+import { elevationJob } from './elevation.js';
+import { errorCode } from './errors.js';
+import { StationCache } from './stationcache.js';
+import { notifyJob } from './notify.js';
+import { lapseNear, toSeconds } from './lapse.js';
+import { backupJob, restore, listBackups } from './backup.js';
+import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus } from './status.js';
+import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
+
+// Stasjonslista per visning (eier / andre) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
+let cacheDb = null, cache = null;
+function stationCache(env) {
+  if (cacheDb !== env.WX_DB) { cacheDb = env.WX_DB; cache = new StationCache((scope) => stations(env.WX_DB, { owner: scope === 'o' })); }
+  return cache;
+}
+
+// Tid i spørringen: ISO 8601 (2026-12-24T12:00:00Z) eller UTC-sekunder
+function toUnix(v) {
+  const n = /^\d+$/.test(v) ? Number(v) : Date.parse(v) / 1000;
+  if (!Number.isFinite(n)) throw new RangeError('ugyldig tid');
+  return Math.floor(n);
+}
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+});
+
+async function handleApi(req, env) {
+  const url = new URL(req.url);
+  const user = await userFor(req, env);
+  const path = url.pathname;
+  // Forsiden sender «Logg inn med Google» hit. Access står foran /api/ og logger inn; så tilbake til siden. Uten tilgang
+  // vises forsiden med beskjed om det. Bare faste adresser, aldri en adresse fra forespørselen (ingen åpen omdirigering).
+  if (req.method === 'GET' && path === '/api/login') {
+    return new Response(null, { status: 302, headers: { Location: user ? '/' : '/?ingen-tilgang', 'Cache-Control': 'no-store' } });
+  }
+  if (!user) return json({ error: 'Ingen tilgang' }, 403);
+  // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req)) return json({ error: 'Ingen tilgang' }, 403);
+  try {
+    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, version: VERSION });
+    // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
+      // Hurtiglager per visning; feiler databasen, gis forrige liste i inntil ti minutter (src/stationcache.js)
+      const scope = user.owner ? 'o' : 'u';
+      const stale = (e) => console.log(JSON.stringify({ job: 'api', error: errorCode(e), stale: true }));
+      // Med since (byggetidspunktet for lista siden har) bare det som er endret, så siden slipper å hente alle hvert minutt
+      if (url.searchParams.has('since')) {
+        const since = Number(url.searchParams.get('since'));
+        if (!Number.isFinite(since) || since < 0) return json({ error: 'ugyldig since' }, 400);
+        return jsonTagged(req, await stationCache(env).changes(scope, since, Date.now(), stale), `${scope}s`);
+      }
+      return jsonTagged(req, (await stationCache(env).get(scope, Date.now(), stale)).list, scope);
+    }
+    let m;
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/))) {
+      const p = url.searchParams;
+      const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
+      const from = p.has('from') ? toUnix(p.get('from')) : to - 86400;
+      const obs = await observations(env.WX_DB, m[1], from, to, { owner: user.owner });
+      return obs ? json(obs) : json({ error: 'Ikke funnet' }, 404);
+    }
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/hours$/))) {
+      const p = url.searchParams;
+      const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
+      const from = p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400;
+      const h = (await hours(env.WX_DB, [m[1]], from, to, { owner: user.owner }))[m[1]];
+      return h ? json(h) : json({ error: 'Ikke funnet' }, 404);
+    }
+    // Varselet og treffsikkerheten fra varselmodulen (FcApi). Bare for stasjoner brukeren ser; private stasjoner har
+    // ingen varsler der. Feil hos modulen gir 503, og resten av siden virker som før.
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(forecast|verify)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (!(await stationVisible(env.WX_DB, id, user.owner))) return json({ error: 'Ikke funnet' }, 404);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try {
+        if (m[2] === 'forecast') return json(await env.FC.ahead(id));
+        const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 7);
+        return json(await env.FC.verify(id, since));
+      } catch {
+        return json({ error: 'Varslene svarer ikke nå' }, 503);
+      }
+    }
+    // Termikk og sounding fra varselmodulen (beslutning 0013): de neste døgnene, eller én dag fra arkivet med ?date
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/))) {
+      const id = decodeURIComponent(m[1]), q = url.searchParams;
+      if (!(await stationVisible(env.WX_DB, id, user.owner))) return json({ error: 'Ikke funnet' }, 404);
+      const model = q.get('model'), date = q.get('date');
+      if ((model != null && !/^[a-z0-9-]{2,20}$/.test(model)) || (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return json({ error: 'ugyldig model eller date' }, 400);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try {
+        if (m[2] === 'thermal-verify') return json(await env.FC.thermalVerify(id));
+        const r = await env.FC.sounding(id, { model, date });
+        return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
+      } catch (e) {
+        if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model eller date' }, 400);
+        return json({ error: 'Varslene svarer ikke nå' }, 503);
+      }
+    }
+    // Kartlaget med termikk fra en ekstern kilde (src/overlay.js). Kilden står bare i databasen.
+    if (req.method === 'GET' && path === '/api/v1/overlay') return json(await overlayInfo(env));
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/(\d)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\/(\d{2})\.png$/))) {
+      try {
+        const r = await overlayTile(env, { day: +m[1], z: +m[2], x: +m[3], y: +m[4], hour: +m[5], g: url.searchParams.get('g') });
+        return r || json({ error: 'ugyldig flis' }, 400);
+      } catch {
+        return new Response(null, { status: 502 });
+      }
+    }
+    // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
+    if (req.method === 'GET' && path === '/api/v1/sources') return json(await publicSources(env.WX_DB));
+    // Bakgrunnskartet gjennom Workeren (src/basemap.js): krediteringen og flisene, aldri adressene
+    if (req.method === 'GET' && path === '/api/v1/basemap') return json(await basemapInfo(env));
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/basemap\/(\d)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.png$/))) {
+      try {
+        const r = await basemapTile(env, { layer: +m[1], z: +m[2], x: +m[3], y: +m[4] });
+        return r || json({ error: 'ugyldig flis' }, 400);
+      } catch {
+        return new Response(null, { status: 502 });
+      }
+    }
+    // Flyværet de neste dagene per startsted (bare åpne stasjoner, regnet ut i varselmodulen)
+    // Modellene i varslene: navn, farge og kreditering (schema/v1/models.json). Hvilke det er, står bare i databasen.
+    if (req.method === 'GET' && path === '/api/v1/models') {
+      if (!env.FC) return json({ models: [], credit: null, credit_url: null, thermal_default: null });
+      try { return json(await env.FC.models()); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+    }
+    if (req.method === 'GET' && path === '/api/v1/outlook') {
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try { return json(await env.FC.outlook()); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+    }
+    // Dager som kan klaffe (en prøve, fc/src/klaff.js). Bygger på sammendraget av klubbturene fra Flylogg, så bare
+    // eieren ser det, og det er ikke med i token-API-et eller MCP.
+    if (req.method === 'GET' && path === '/api/v1/klaff') {
+      if (!user.owner) return json({ error: 'Ikke funnet' }, 404);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try { return json(await env.FC.klaff()); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+    }
+    if (req.method === 'GET' && path === '/api/v1/near') {
+      const p = url.searchParams;
+      return json(await stationsNear(env.WX_DB, p.get('lat'), p.get('lon'), p.get('km') || 30, { owner: user.owner }));
+    }
+    if (req.method === 'GET' && path === '/api/v1/lapse') {
+      const p = url.searchParams;
+      const at = p.get('time') ? toUnix(p.get('time')) : undefined;
+      return json(await lapseNear(env.WX_DB, p.get('lat'), p.get('lon'), { at, owner: user.owner }));
+    }
+    // Tokenene til API-et og MCP: hver bruker ser og trekker tilbake sine egne
+    if (req.method === 'GET' && path === '/api/me/tokens') return json(await listTokens(env.WX_DB, user.email));
+    if (req.method === 'POST' && path === '/api/me/tokens') {
+      if (req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
+      return json(await createToken(env.WX_DB, user.email, await req.json()));
+    }
+    if (req.method === 'DELETE' && (m = path.match(/^\/api\/me\/tokens\/([^/]+)$/))) return json(await deleteToken(env.WX_DB, m[1], user.email));
+    if (!user.owner) return json({ error: 'Ikke funnet' }, 404);
+    // Endringer krever samme opprinnelse, så en annen side ikke kan sende dem i brukerens navn
+    if (req.method !== 'GET' && req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
+    if (req.method !== 'GET') stationCache(env).invalidate();
+    if (req.method === 'GET' && path === '/api/admin/tokens') return json(await allTokens(env.WX_DB));
+    if (req.method === 'DELETE' && (m = path.match(/^\/api\/admin\/tokens\/([^/]+)$/))) return json(await deleteToken(env.WX_DB, m[1], null));
+    if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
+    if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
+    if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
+    // Kontrollen skriver (varsler, no_temp), så den kjøres bare med POST
+    if (req.method === 'POST' && path === '/api/admin/health') return json(await healthJob(env.WX_DB));
+    // Driftsstatus (src/status.js): oversikten, og POST måler størrelsen nå
+    if (req.method === 'GET' && path === '/api/admin/status') return json(await status(env.WX_DB));
+    if (req.method === 'POST' && path === '/api/admin/status') return json(await measure(env.WX_DB));
+    if (req.method === 'GET' && path === '/api/admin/backups') return json(await listBackups(env));
+    // Gjenoppretting fra en kopi: rader som finnes, erstattes, andre blir stående (docs/drift.md)
+    if (req.method === 'POST' && path === '/api/admin/restore') {
+      const { date, after } = await req.json();
+      if (!/^\d{4}-\d\d-\d\d$/.test(String(date))) return json({ error: 'ugyldig dato' }, 400);
+      if (after != null && !String(after).startsWith(`backup/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
+      return json(await restore(env, date, { after: after ?? null }));
+    }
+    if (req.method === 'PUT' && (m = path.match(/^\/api\/admin\/stations\/([^/]+)$/))) {
+      await putStation(env.WX_DB, m[1], await req.json());
+      return json({ ok: true });
+    }
+    if (req.method === 'PUT' && (m = path.match(/^\/api\/admin\/feeds\/([^/]+)$/))) {
+      await putFeed(env.WX_DB, m[1], await req.json(), FORMATS);
+      return json({ ok: true });
+    }
+    if (req.method === 'POST' && (m = path.match(/^\/api\/admin\/feeds\/([^/]+)\/test$/))) {
+      return json(await testFeed(env, await feedForTest(env.WX_DB, m[1])));
+    }
+    if (req.method === 'POST' && (m = path.match(/^\/api\/admin\/feeds\/([^/]+)\/enabled$/))) {
+      const body = await req.json();
+      await setFeedEnabled(env.WX_DB, m[1], body?.enabled === true);
+      return json({ ok: true });
+    }
+    if (req.method === 'DELETE' && (m = path.match(/^\/api\/admin\/feeds\/([^/]+)$/))) {
+      await deleteFeed(env.WX_DB, m[1]);
+      return json({ ok: true });
+    }
+    if (req.method === 'DELETE' && (m = path.match(/^\/api\/admin\/stations\/([^/]+)$/))) {
+      await deleteStation(env.WX_DB, m[1]);
+      return json({ ok: true });
+    }
+    return json({ error: 'Ikke funnet' }, 404);
+  } catch (e) {
+    if (e instanceof RangeError || e instanceof SyntaxError) return json({ error: e.message }, 400);
+    console.log(JSON.stringify({ job: 'api', error: 'intern feil', code: errorCode(e) }));
+    return json({ error: 'Intern feil' }, 500);
+  }
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const path = new URL(req.url).pathname;
+    // Den åpne helsesjekken for varslingen: bare tilstander, ingen tall eller tekst (src/status.js)
+    if (path === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+      try {
+        await ensureSchema(env.WX_DB);
+        const body = await health(env.WX_DB);
+        return json(body, body.ok ? 200 : 503);
+      } catch { return json({ ok: false }, 503); }
+    }
+    if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
+    // Svartid og status per del av API-et. Bare stien som fast navn, aldri spørrestrengen, brukeren eller innholdet.
+    const t = Date.now();
+    let res;
+    try {
+      // Tokenene først: disse adressene ser aldri på innloggingen fra Access
+      res = isTokenPath(path) ? await tokenRoutes(req, env) : await handleApi(req, env);
+      // Også etter skrivingen, så en liste bygget mens den pågikk, ikke blir stående
+      if (res.ok && req.method !== 'GET' && req.method !== 'HEAD' && path.startsWith('/api/admin/')) stationCache(env).invalidate();
+    } catch (e) {
+      record(env, ctx, path, 500, Date.now() - t);
+      throw e;
+    }
+    record(env, ctx, path, res.status, Date.now() - t);
+    return res;
+  },
+  async scheduled(event, env, ctx) {
+    // Innsamleren hvert minutt. Utfallet telles per format (src/status.js), aldri per adresse.
+    ctx.waitUntil(runJob(env, 'harvest', async () => {
+      const out = await harvest(env);
+      if (out.length) {
+        const { results } = await env.WX_DB.prepare('SELECT id, format FROM feeds').all();
+        await recordHarvest(env.WX_DB, out, new Map(results.map((f) => [f.id, f.format]))).catch(() => {});
+      }
+      return { n: out.length, new: out.filter((r) => r.kind === 'new').length, errors: out.filter((r) => r.kind === 'error').length };
+    }, { quiet: true }));
+    // Modellværet én gang i timen, sju minutter over
+    const min = new Date(event.scheduledTime).getUTCMinutes();
+    if (min === 7) ctx.waitUntil(runJob(env, 'model', () => modelJob(env, { calls: Number(env.MODEL_CALLS) || 150 })));
+    // Timeverdiene for de siste 26 timene (fanger målinger som kom sent), to over hver time, og tynning av gamle målinger
+    // én gang i døgnet (regner timene på nytt før den sletter)
+    if (min === 2) ctx.waitUntil(runJob(env, 'rollup', () => rollupHours(env.WX_DB, event.scheduledTime / 1000 - 26 * 3600, event.scheduledTime / 1000)));
+    if (min === 41 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'thin', () => thinObs(env.WX_DB, undefined, 200000)));
+    // Kontrollen av kilder og stasjoner én gang i timen, og sikkerhetskopien (ukentlig, i biter hvert tiende minutt)
+    if (min === 13) ctx.waitUntil(runJob(env, 'health', async () => {
+      const r = await healthJob(env.WX_DB);
+      // Feilkoden fra sendingen logges (for eksempel E_RECIPIENT_NOT_ALLOWED), aldri adressene
+      const n = await notifyJob(env).catch((e) => ({ error: /^E_[A-Z_]{2,40}$/.test(e?.code) ? e.code : 'feil' }));
+      return { stopped: r.stopped.length, alerts: Object.keys(r.alerts).length, mail: n.error ?? (n.test ? 'test' : n.sent ?? n.skipped) };
+    }));
+    if (min % 10 === 8) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
+    // Høyden for nye stasjoner uten høyde (veistasjoner), én gang i timen
+    if (min === 17) ctx.waitUntil(runJob(env, 'elevation', () => elevationJob(env)));
+    // Historikk bakover (src/history.js): tidsseriene hvert andre minutt, arkivet hvert femte. Uten oppsett: ingenting.
+    if (min % 2 === 0) ctx.waitUntil(runJob(env, 'backfill', () => backfillJob(env)));
+    if (min % 5 === 1) ctx.waitUntil(runJob(env, 'backfill-archive', () => archiveBackfillJob(env)));
+    // Nye åpne stasjoner i områdene, ett område hvert femte minutt (gjør ingenting når alle er sjekket den siste uka)
+    if (min % 5 === 3) ctx.waitUntil(runJob(env, 'discover', () => discoverJob(env)));
+    // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
+    if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
+    // Tokenene til API-et: utløpte og de til adresser uten tilgang (src/tokenapi.js)
+    if (min === 46 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'tokens', () => cleanTokens(env)));
+    if (min === 51 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'measure', () => measure(env.WX_DB)));
+    // Sammendraget til den felles statussiden hvert femte minutt (bare når bindingen STATUS finnes)
+    if (min % 5 === 4) ctx.waitUntil(runJob(env, 'report', () => sendStatus(env, { version: VERSION }), { quiet: true }));
+  },
+};
+
+/**
+ * RPC for Flylogg (service binding med entrypoint «WxApi»). Samme datakontrakt som /api/v1/. Flylogg avgjør selv
+ * hvem som får se været, så RPC-en gir bare stasjoner som alle med tilgang kan se (visibility «all»), aldri de som
+ * bare er for eieren. from og to er UTC-sekunder.
+ */
+export class WxApi extends WorkerEntrypoint {
+  version() { return VERSION; }
+  async stations() { return stations(this.env.WX_DB, { owner: false }); }
+  async observations(station, from, to) { return observations(this.env.WX_DB, station, from, to, { owner: false }); }
+  /** Timeverdier for opptil 20 stasjoner og 366 dager: { stasjon: [timer] } (schema/v1/observation-hour.json). */
+  async hours(stationIds, from, to) { return hours(this.env.WX_DB, stationIds, from, to, { owner: false }); }
+  /** Stasjonene innenfor km fra punktet, nærmest først, med distance_km. */
+  async stationsNear(lat, lon, km) { return stationsNear(this.env.WX_DB, lat, lon, km, { owner: false }); }
+  /** Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå): schema/v1/lapse.json. */
+  // at: UTC-sekunder, millisekunder eller ISO-tid. Uten eier: private stasjoner er aldri med.
+  async lapse(lat, lon, at) { return lapseNear(this.env.WX_DB, lat, lon, { at: toSeconds(at), owner: false }); }
+  /** Modellværet for en rute og dag: { day, queued } (src/model.js, schema/v1/model-day.json). */
+  async modelDay(cell, date) { await ensureSchema(this.env.WX_DB); return modelDay(this.env.WX_DB, cell, date); }
+  /** Legger [rute, dato]-par i køen. prio 1 når noen venter. Gir antallet nye. */
+  async queueModelDays(pairs, prio = 0) { await ensureSchema(this.env.WX_DB); return queueModelDays(this.env.WX_DB, pairs, prio); }
+  /** Rutene med flest dager med modellvær fra og med from: [{ cell, n }], flest først (src/model.js). */
+  async busyCells(from, limit = 25) { await ensureSchema(this.env.WX_DB); return busyCells(this.env.WX_DB, from, limit); }
+  /** Bare for flyttingen fra Flylogg: lagrede dager ({ cell, date, data }), høyst 1000 per kall. */
+  async importModelDays(rows) { await ensureSchema(this.env.WX_DB); return importModelDays(this.env.WX_DB, rows); }
+  /**
+   * Sammendraget per startsted og dag fra klubbturene (antall piloter, lengste tur, høyeste termikktopp, uten navn og
+   * pilot-id), som fasit for dager som kan klaffe. Sendes videre til varselmodulen (FcApi.importFlyDays).
+   */
+  async importFlyDays(sites) {
+    if (!this.env.FC) throw new Error('Varslene er ikke slått på');
+    return this.env.FC.importFlyDays(sites);
+  }
+}
+
+// Kjører en fast jobb, logger utfallet og lagrer det i app_kv «job:<id>» for statussiden (src/status.js). En feil stopper
+// ikke de andre jobbene. Feilteksten lagres uten adresser, og loggen får bare «feil».
+async function runJob(env, job, fn, { quiet = false } = {}) {
+  const at = Math.floor(Date.now() / 1000), t = Date.now();
+  let r, error = null;
+  try {
+    await ensureSchema(env.WX_DB);
+    r = await fn();
+    if (!quiet) console.log(JSON.stringify({ job, ...(typeof r === 'object' && r && !Array.isArray(r) ? r : { n: Array.isArray(r) ? r.length : r }) }));
+  } catch (e) {
+    error = cleanError(e);
+    console.log(JSON.stringify({ job, error: 'feil' }));
+  }
+  await saveJob(env.WX_DB, job, { at, ms: Date.now() - t, error, info: r }).catch(() => {});
+}

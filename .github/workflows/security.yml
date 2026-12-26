@@ -1,0 +1,41 @@
+name: Sikkerhetssjekker
+
+# Felles sikkerhetssjekker for alle repo i orgen. Jobbnavnene (dependency-review, workflow-security) er
+# statussjekkene som branch-rulesettet krever, så ikke gi dem nytt navn uten å oppdatere rulesettet.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Stopper PR-er som legger til pakker eller Actions med kjente sårbarheter (moderate eller høyere).
+  # Krever Dependency graph (på som standard for offentlige repo; for private repo kreves GitHub Advanced Security).
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  # zizmor: vanlige sikkerhetsfeil i workflowene (for vide rettigheter, injection, tokens som lekker).
+  workflow-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false

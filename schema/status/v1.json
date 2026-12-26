@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hofstadnet-status/1",
+  "$comment": "Eies av wx. Kopiene i Flylogg (contracts/status/v1.json) og statussiden (worker/contracts/status/v1.json) holdes like av hofstadnet/operations (contracts.json). Eksemplene sjekkes mot skjemaet her og mot mottaket i statussiden.",
+  "title": "Sammendrag til den felles statussiden",
+  "type": "object",
+  "required": ["schema", "service", "at", "ok", "state", "jobs", "sources", "api_24h", "slo_28d", "errors", "backup", "size"],
+  "properties": {
+    "schema": { "const": "hofstadnet-status/1" },
+    "service": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+    "version": { "type": ["integer", "string", "null"] },
+    "at": { "type": "string", "format": "date-time" },
+    "ok": { "type": "boolean" },
+    "state": { "enum": ["ok", "degraded", "down"] },
+    "jobs": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "additionalProperties": { "enum": ["ok", "failed", "late", "never"] } },
+    "sources": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["total", "fresh"], "additionalProperties": false,
+      "properties": { "total": { "type": "integer", "minimum": 0 }, "fresh": { "type": "integer", "minimum": 0 } } }] },
+    "api_24h": { "type": "object", "required": ["requests", "errors", "slow", "avg_ms"], "additionalProperties": false, "properties": {
+      "requests": { "type": "integer", "minimum": 0 }, "errors": { "type": "integer", "minimum": 0 }, "slow": { "type": "integer", "minimum": 0 },
+      "avg_ms": { "type": ["integer", "null"], "minimum": 0 } } },
+    "slo_28d": { "type": "object", "additionalProperties": false, "properties": {
+      "availability": { "$ref": "#/$defs/share" }, "latency": { "$ref": "#/$defs/share" }, "freshness": { "$ref": "#/$defs/share" } } },
+    "errors": { "type": "object", "required": ["api"], "properties": { "api": { "enum": ["ok", "burning"] } } },
+    "backup": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["state", "age_h"], "additionalProperties": false, "properties": {
+      "state": { "enum": ["ok", "running", "late"] }, "age_h": { "type": "integer", "minimum": 0 } } }] },
+    "size": { "oneOf": [{ "type": "null" }, { "type": "object", "additionalProperties": false, "properties": {
+      "db_bytes": { "type": ["integer", "null"], "minimum": 0 }, "rows": { "type": ["integer", "null"], "minimum": 0 } } }] }
+  },
+  "additionalProperties": false,
+  "$defs": { "share": { "type": ["number", "null"], "minimum": 0, "maximum": 1 } },
+  "examples": [
+    { "schema": "hofstadnet-status/1", "service": "wx", "version": 1, "at": "2026-07-15T12:00:00.000Z", "ok": true, "state": "ok",
+      "jobs": { "harvest": "ok", "backup": "ok" }, "sources": { "total": 40, "fresh": 39 },
+      "api_24h": { "requests": 2400, "errors": 0, "slow": 3, "avg_ms": 120 },
+      "slo_28d": { "availability": 0.9997, "latency": 0.996, "freshness": 0.98 }, "errors": { "api": "ok" },
+      "backup": { "state": "ok", "age_h": 50 }, "size": { "db_bytes": 76000000, "rows": 770000 } },
+    { "schema": "hofstadnet-status/1", "service": "flights", "version": null, "at": "2026-07-15T12:00:00.000Z", "ok": false, "state": "down",
+      "jobs": { "backup": "late", "sites": "failed", "move": "never" }, "sources": null,
+      "api_24h": { "requests": 0, "errors": 0, "slow": 0, "avg_ms": null },
+      "slo_28d": { "availability": null, "latency": null, "freshness": null }, "errors": { "api": "burning" },
+      "backup": null, "size": null },
+    { "schema": "hofstadnet-status/1", "service": "wx", "version": "2026.07.15", "at": "2026-07-15T12:00:00.000Z", "ok": false, "state": "degraded",
+      "jobs": {}, "sources": { "total": 0, "fresh": 0 },
+      "api_24h": { "requests": 10, "errors": 1, "slow": 1, "avg_ms": 900 },
+      "slo_28d": {}, "errors": { "api": "ok" },
+      "backup": { "state": "running", "age_h": 0 }, "size": { "db_bytes": null, "rows": null } }
+  ]
+}

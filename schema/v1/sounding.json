@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:sounding",
+  "title": "Termikk og sounding",
+  "description": "Termikken og soundingen for en stasjon fra én værmodell (fc/src/thermal.js, beslutning 0013). Et anslag som i vanlige termikkvarsler, regnet ut fra modellens trykkflater, ikke en måling.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "station",
+    "name",
+    "lat",
+    "lon",
+    "elevation_m",
+    "model",
+    "models",
+    "issued",
+    "past",
+    "hours"
+  ],
+  "properties": {
+    "station": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lat": {
+      "type": "number"
+    },
+    "lon": {
+      "type": "number"
+    },
+    "elevation_m": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,20}$"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Modellene som kan velges"
+    },
+    "issued": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Når varselet ble hentet, null uten varsel"
+    },
+    "past": {
+      "type": "boolean",
+      "description": "Sann når dagen er fra arkivet over tidligere varsler"
+    },
+    "fresh": {
+      "type": "boolean",
+      "description": "Usann når kvoten er brukt eller kilden ikke svarte, og et eldre varsel vises"
+    },
+    "hours": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hour"
+      }
+    }
+  },
+  "$defs": {
+    "hour": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "station",
+        "lat",
+        "lon",
+        "elevation_m",
+        "model",
+        "issued",
+        "valid",
+        "lead_d",
+        "temp_c",
+        "dewpoint_c",
+        "top_m",
+        "base_m",
+        "ceiling_m",
+        "cu",
+        "wstar_ms",
+        "lapse_c_km",
+        "bl_m",
+        "wind_ms",
+        "dir_deg",
+        "top_wind_ms",
+        "top_dir_deg",
+        "cape_jkg",
+        "capped"
+      ],
+      "properties": {
+        "station": {
+          "type": "string"
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "elevation_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Høyden termikken er regnet fra, meter over havet"
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,20}$",
+          "description": "Kortnavnet til modellen (GET /api/v1/models)"
+        },
+        "issued": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "Når varselet ble hentet. null fra arkivet over tidligere varsler"
+        },
+        "valid": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "Timen varselet gjelder (slutten av timen), UTC"
+        },
+        "lead_d": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "description": "Hele døgn mellom hentingen og timen. 0 fra arkivet"
+        },
+        "temp_c": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Temperaturen ved bakken"
+        },
+        "dewpoint_c": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Duggpunktet ved bakken"
+        },
+        "sw_wm2": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Innstrålingen (W/m²)"
+        },
+        "cloud_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Skydekket, prosent"
+        },
+        "snow_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Snødybden, meter"
+        },
+        "top_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Termikktoppen: der en boble med bakketemperaturen blir like kald som lufta (tørradiabatisk), meter over havet"
+        },
+        "base_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Skybasen fra temperatur og duggpunkt ved bakken (125 m per grad), meter over havet"
+        },
+        "ceiling_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Taket for termikken: skybasen ved cumulus, ellers toppen"
+        },
+        "cu": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Sann når skybasen er under toppen (cumulus)"
+        },
+        "wstar_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "W*, et grovt anslag på termikkstyrken (m/s) fra innstrålingen og dybden til taket"
+        },
+        "lapse_c_km": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Temperaturfallet fra bakken til 700 hPa, grader per km"
+        },
+        "bl_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Grenselaget i modellen, meter over havet, der modellen har det"
+        },
+        "wind_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Snittvinden fra bakken til taket"
+        },
+        "dir_deg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Retningen på den vinden, grader fra"
+        },
+        "top_wind_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Vinden ved taket"
+        },
+        "top_dir_deg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Retningen ved taket"
+        },
+        "cape_jkg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "CAPE, J/kg"
+        },
+        "capped": {
+          "type": "boolean",
+          "description": "Sann når lufta er ustabil helt til 500 hPa, og toppen er satt dit"
+        },
+        "levels": {
+          "type": "array",
+          "description": "Profilen over bakken, lavest først",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "p",
+              "z_m",
+              "temp_c",
+              "dewpoint_c",
+              "wind_ms",
+              "dir_deg"
+            ],
+            "properties": {
+              "p": {
+                "type": "integer",
+                "description": "Trykkflaten, hPa"
+              },
+              "z_m": {
+                "type": "number",
+                "description": "Høyden, meter over havet"
+              },
+              "temp_c": {
+                "type": "number"
+              },
+              "dewpoint_c": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "wind_ms": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "dir_deg": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

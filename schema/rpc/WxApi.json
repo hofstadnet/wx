@@ -1,0 +1,20 @@
+{
+  "$comment": "RPC-en i wx for Flylogg og varselmodulen (service binding, entrypoint WxApi i src/index.js). Eies av wx. Kopiene i andre repoer holdes like (hofstadnet/operations, contracts.json). Nye metoder legges inn her og i WxApi i samme pull request. Endringer som bryter, får en ny metode. Tider er UTC-sekunder, datoer YYYY-MM-DD.",
+  "contract": "rpc/WxApi/1",
+  "owner": "hofstadnet/wx",
+  "service": "wx",
+  "entrypoint": "WxApi",
+  "methods": {
+    "version": { "args": [], "returns": "heltall (src/contract.js VERSION)" },
+    "stations": { "args": [], "returns": "[stasjon] (schema/v1/station.json), bare visibility all" },
+    "observations": { "args": ["station", "from", "to"], "returns": "[måling] (schema/v1/observation.json)" },
+    "hours": { "args": ["stationIds", "from", "to"], "returns": "{ stasjon: [time] } (schema/v1/observation-hour.json)" },
+    "stationsNear": { "args": ["lat", "lon", "km"], "returns": "[stasjon med distance_km], nærmest først" },
+    "lapse": { "args": ["lat", "lon", "at"], "returns": "schema/v1/lapse.json" },
+    "modelDay": { "args": ["cell", "date"], "returns": "{ day, queued } (schema/v1/model-day.json)" },
+    "queueModelDays": { "args": ["pairs", "prio"], "returns": "antall nye i køen" },
+    "importModelDays": { "args": ["rows"], "returns": "antall lagret" },
+    "busyCells": { "args": ["from", "limit"], "returns": "[{ cell, n }], flest dager først, høyst 100" },
+    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days } (sendes videre til FcApi.importFlyDays)" }
+  }
+}

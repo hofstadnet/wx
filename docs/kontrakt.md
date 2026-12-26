@@ -1,0 +1,225 @@
+# Datakontrakten (versjon 1)
+
+Alt som går ut av værtjenesten, følger denne kontrakten: API-et under `/api/v1/` og RPC-en `WxApi` som Flylogg bruker.
+Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et og eksemplene her mot dem
+(`tests/unit/contract.test.mjs`).
+
+## Regler
+
+- **Tid** er alltid UTC i ISO 8601 med `Z` (`2026-12-24T23:05:41Z`). Stasjoner med lokal tid gjøres om ved innhenting.
+- **Enhetene står i feltnavnet:** `_ms` m/s, `_deg` grader (vinden kommer fra), `_c` °C, `_pct` %, `_hpa` hPa, `_m`
+  meter over havet, `_mm` millimeter, `_cm` centimeter, `_wm2` W/m².
+- **Manglende verdier er `null`**, aldri 0, -100 eller tom tekst. Alle felt er alltid med.
+- **Kilden er en nøytral id** (`station`, `id`). Hvor og hvordan en stasjon hentes, er aldri med. `credit` og
+  `credit_url` er krediteringen og lenken eieren har lagt inn for visning.
+- **Sektorer:** `sectors` er de flybare vindretningene, `{ from, to, quality }` i grader med klokka. En sektor kan gå over
+  nord (`from` 330, `to` 20). `quality` er `good` eller `marginal`. `null` betyr at de ikke er satt. `area` er et fritt
+  navn på området.
+- **Status:** `status` er en kort tekst fra kilden når stasjonen ikke gir tall nå, for eksempel «Lavt batteri: stasjonen sender ikke».
+- **Eier:** `owner` er `{ name, url }` for den som eier og drifter stasjonen, når det er offentlig oppgitt (klubb, alpinsenter, kommune), ellers `null`. Aldri private personer. Leverandøren av data står i `source` og `credit`. Settes med `owner_name` og `owner_url` i `PUT /api/admin/stations/{id}`.
+- **Batteri:** `battery` er siste kjente batterispenning (`voltage_v`, `time`), også når stasjonen er stille, med endring per døgn siste uke (`trend_v_per_day`) og `level`: `ok`, `low` (under 3,6 V) eller `sleep` (under 3,45 V, der stasjonen går i dvale). `null` når kilden ikke gir spenning. Det er ingen prosent, fordi kurven fra spenning til prosent ikke er kjent.
+  Ellers `null`. Siste måling (`latest`) kan da være gammel.
+- **Kilde og beliggenhet:** `source` er hvem som leverer: id-en til en kilde i `GET /api/v1/sources`
+  ([sources](../schema/v1/sources.json)), `private` (egen stasjon) eller `other`. Det er et fritt id-felt, og hvilke
+  kilder som finnes, står bare i databasen. Navn, merke, gruppe og kreditering for kilden står i `/api/v1/sources`. `site` er hvor stasjonen står (`takeoff`, `landing`, `mountain`, `valley`, `coast`, `road`) eller `null`.
+  `site_auto` er `true` når den er foreslått ut fra data (`src/classify.js`), `false` når eieren har satt den.
+- **Varsel på e-post:** `notify` (sann eller usann) er bare med for eieren, og sier om kontrollen sender e-post for
+  stasjonen (docs/drift.md).
+- **Flere sensorer:** stasjoner med samme `place` står på samme sted. `sensor` sier hva slags måler det er, for
+  eksempel `ultrasonic` eller `cup`. `info_url` er en ekstra lenke eieren har lagt inn. `resolution_s` er hvor ofte
+  stasjonen gir nye målinger: oppløsningen hos kilden, ellers den lærte takten.
+- **Varsel:** `alert` er en fast tekst fra kontrollen (`src/health.js`) når stasjonen har stoppet, vindmåleren ser ut
+  til å stå fast, viser mye mindre vind enn sensoren ved siden av (mulig ising), eller har lavt batteri. Ellers `null`.
+- **Målinger:** `wind_min_ms` er minste vind i perioden, `precip_mm` nedbør siden forrige måling, `snow_cm` snødybde og
+  `radiation_wm2` globalstråling. `battery_v` er batterispenningen til stasjonen. Felt kilden ikke har, er `null`.
+- **Synlighet:** en stasjon med `visibility` `owner` finnes bare for eieren. For alle andre, og alltid i RPC-en, er den
+  ikke med i listen, og målingene svarer 404 som for en ukjent stasjon.
+- **Kvalitet** er en liste med merker: `icing` (mulig ising: kulde og høy fuktighet), `calm_cold` (vind og kast null i
+  kulde). Nye merker legges til uten ny versjon. Den som leser, skal tåle merker den ikke kjenner.
+- **Versjon:** nye felt kan legges til i versjon 1. Endres navn, enhet eller betydning, blir det `/api/v2/` og nye
+  skjemaer, og versjon 1 lever videre til Flylogg er over.
+- Formatene i `src/formats/` skriver bare feltene i kontrakten, og databasen har de samme navnene. Testene stopper et
+  format som legger til noe annet.
+
+## Endepunkter
+
+| Kall | Svar |
+|---|---|
+| `GET /api/v1/stations` | Liste med stasjoner, hver med siste måling (`latest`, eller `null`). Svaret har `ETag` og `Cache-Control: private, no-cache`; med `If-None-Match` kommer 304 uten kropp når ingenting er nytt. Taggen er ulik for eier og vanlig bruker. Lista kan være opptil 20 sekunder gammel. |
+| `GET /api/v1/stations?since=<built>` | Bare stasjonene som er endret etter lista med byggetidspunkt `built`: `{ "built": <ms>, "full": <bool>, "stations": [...] }`. `since=0`, en ukjent eller for gammel `built`, eller en fjernet stasjon gir hele lista med `full: true`. Siden bruker dette hvert minutt. |
+| `GET /api/v1/stations/{id}/observations?from=…&to=…` | Målingene i tidsrommet, eldste først. Tid som ISO 8601 eller UTC-sekunder. Standard siste døgn, høyst 31 dager. |
+| RPC `stations()` / `observations(id, from, to)` | Det samme for Flylogg, med `from` og `to` i UTC-sekunder |
+| `GET /api/v1/stations/{id}/hours?from=…&to=…` | Timeverdiene ([observation-hour](../schema/v1/observation-hour.json)) i tidsrommet. Standard siste uke, høyst 366 dager. |
+| `GET /api/v1/stations/{id}/forecast` | Varselet fra alle modellene fra i går til to døgn fram ([forecast](../schema/v1/forecast.json)), fra varselmodulen. `issued` er når varselet ble hentet. Tom liste for private stasjoner. 503 når modulen ikke svarer |
+| `GET /api/v1/stations/{id}/verify` | Treffsikkerheten ved stasjonen siste år ([verify](../schema/v1/verify.json)) |
+| `GET /api/v1/stations/{id}/thermal?model=…&date=…` | Termikk og sounding ([sounding](../schema/v1/sounding.json)) fra én modell (en av modellene med `thermal` i `/api/v1/models`, standard `thermal_default`): de neste tre døgnene, eller med `date` (UTC, fra 2022) én dag fra arkivet over tidligere varsler. 404 for private stasjoner, 400 for ukjent modell eller dato, 503 når modulen ikke svarer |
+| `GET /api/v1/stations/{id}/thermal-verify` | Hvor godt skybasen i termikkvarselet har truffet den målte ved stasjonene, per modell og ledetid siste år |
+| `GET /api/v1/overlay` | Kartlaget med termikk fra en ekstern kilde: `{ enabled, name, url, link, minZoom, maxZoom, days: [{ day, date, calculated, generated, hours }] }`, eller `enabled: false` uten oppsett. Kilden står bare i databasen (`app_kv` `overlay`, se `src/overlay.js`) |
+| `GET /api/v1/overlay/{dag}/{z}/{x}/{y}/{time}.png?g=…` | Én flis fra kilden, hentet gjennom Workeren med hurtiglager per kjøring (`g`). 404 uten oppsett |
+| `GET /api/v1/outlook` | Flyværet de neste tre dagene per startsted ([outlook](../schema/v1/outlook.json)), fra varselmodulen. Tom liste før første utregning. 503 når modulen ikke svarer |
+| `GET /api/v1/sources` | Kildene ([sources](../schema/v1/sources.json)): `{ sources: [{ id, label, tag, group, group_label, local, credit, credit_url }] }`, med `private` og `other` sist. Aldri adresser eller oppsett |
+| `GET /api/v1/models` | Værmodellene i varslene ([models](../schema/v1/models.json)): `{ models: [{ id, label, color, thermal }], credit, credit_url, thermal_default }`. Tom liste uten varselmodulen |
+| `GET /api/v1/basemap` | Lagene i bakgrunnskartet: `{ layers: [{ credit, credit_url, min_zoom, max_zoom }] }`. Aldri adressene. Tom liste uten oppsett (`app_kv` `basemap`) |
+| `GET /api/v1/basemap/{lag}/{z}/{x}/{y}.png` | Én flis gjennom Workeren med hurtiglager. 400 for ugyldig flis, 404 uten oppsett |
+| `GET /api/v1/klaff` | Dager som kan klaffe ([klaff](../schema/v1/klaff.json)), en prøve. Bare for eieren (bygger på sammendraget av klubbturene), ikke med token eller MCP |
+| `GET /api/v1/near?lat=…&lon=…&km=…` | Stasjonene innenfor `km` (standard 30, høyst 200), nærmest først, med `distance_km` |
+| RPC `hours([id, …], from, to)` | `{ id: [timer] }` for opptil 20 stasjoner og 366 dager, og høyst 50 000 stasjoner × timer per kall (for eksempel 6 stasjoner i et år eller 20 i 100 dager). Del opp større uttak. Stasjoner som ikke er synlige, er ikke med |
+| RPC `stationsNear(lat, lon, km)` | Som `/api/v1/near` |
+| `GET /api/v1/lapse?lat=…&lon=…&time=…` | Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå), `schema/v1/lapse.json`. Bare tall målt før tidspunktet: rå målinger fra de siste 90 minuttene, ellers hele timer som var over. Skybasen trenger bare én stasjon |
+| RPC `lapse(lat, lon, at)` | Som `/api/v1/lapse`, med `at` i UTC-sekunder, millisekunder eller som ISO-tid. Private stasjoner er aldri med |
+| RPC `modelDay(cell, date)` | `{ day, queued }`: modellværet for ruta og dagen ([model-day](../schema/v1/model-day.json)), eller `day: null` og `queued` (prio i køen, eller `null` når dagen ikke er der) |
+| RPC `queueModelDays([[cell, date], …], prio)` | Legger dagene i køen (prio 1 når noen venter). Gir antallet nye |
+| RPC `importModelDays(rows)` | Bare for flyttingen fra Flylogg |
+| RPC `importFlyDays(steder)` | Sammendraget per startsted og dag fra klubbturene i Flylogg (antall piloter, lengste tur, høyeste termikktopp, uten navn og pilot-id), sendes videre til `FcApi.importFlyDays` |
+| RPC `busyCells(from, limit)` | `[{ cell, n }]`: rutene med flest dager med modellvær fra og med datoen, flest først, høyst 100. Flylogg lagrer varselet for disse hver kveld |
+
+Metodene i `WxApi` og `FcApi` står også i `schema/rpc/` sammen med kopiene av kontraktene wx bruker hos andre (`FlightsAccess` i Flylogg, `StatusIngest` i statussiden). `tests/unit/rpc.test.mjs` stopper en metode som mangler i kontrakten, og et kall til en metode som ikke står der. Kopiene holdes like av den daglige kontrollen i hofstadnet/operations (`contracts.json`).
+
+### Varselmodulen: RPC `FcApi` (Worker `wx-fc`, beslutning 0011)
+
+| Kall | Svar |
+|---|---|
+| `forecast(stasjon, fra, til, { lead, model })` | Varslene for de lagrede timene ([forecast](../schema/v1/forecast.json)), eldste først. Datoer i UTC (`YYYY-MM-DD`), høyst 31 dager. `lead` (døgn før) og `model` (id fra `models()`) velger ut. `issued` er timen minus `lead_d` døgn |
+| `verify(stasjon, fraMåned)` | Treffsikkerheten per modell, ledetid og felt ([verify](../schema/v1/verify.json)), lagt sammen fra og med måneden (`YYYY-MM`, standard alt) |
+| `ahead(stasjon)` | Varselet framover, alle modellene og vår egen modell `samlet` ([0015](decisions/0015-samlet-modell.md)), i går til to døgn fram. Lagres en time per sted, med egen kvote (`FC_AHEAD_BUDGET`, 2000 i døgnet) |
+| `weights(stasjon, { lead, month })` | Vektene i den samlede modellen ved stasjonen ([blend-weights](../schema/v1/blend-weights.json)): per felt og modell vekt, skjevhet og timer. null for steder som ikke er med |
+| `blendEval()` | Testen av den samlede modellen på måneder den ikke har lært av, mot hver modell, et vanlig snitt og beste enkeltmodell ([blend-eval](../schema/v1/blend-eval.json)) |
+| `outlook()` | Flyværet de neste tre dagene per startsted med sektorer ([outlook](../schema/v1/outlook.json)): andel timer innenfor grensene per modell, bare hele timer i dagslys mellom 10 og 18 norsk tid som ikke har vært (`hours_n`), og hvilke modeller som er enige (`yes`). Rettingen for kjent feil (snittavvik per ledetid siste 12 måneder, minst 100 timer) gjør bare varselet strengere. `score` er null uten timer igjen (`reason` `dark` eller `past`). Regnes ut hver 6. time, og med en gang grensene endres |
+| `sounding(stasjon, { model, date })` | Termikk og sounding ([sounding](../schema/v1/sounding.json)), se `/thermal` over og beslutning 0013. `null` for private og ukjente stasjoner. Egen kvote (`FC_THERMAL_BUDGET`, 1500 i døgnet); er den brukt, gis forrige varsel med `fresh: false` |
+| `thermalVerify(stasjon)` | `[{ model, lead_d, n, base_bias_m, base_mae_m, lapse_n, lapse_bias }]`: varslet skybase mot målt, og temperaturfallet bakke–700 hPa mot målt mellom stasjonene (bare pekepinn) |
+| `thermalHours(stasjon, fra, til, { model })` | De lagrede termikktimene (feltene i sounding uten profil, med `obs_base_m` og `obs_lapse`), høyst 31 dager. Til Flylogg og sammenligningen med turene |
+| `status()` | Antall steder, hvor langt bakover og framover det er hentet, dager lagret og sjekket, og kvoten brukt i dag |
+| `models()` | Modellene med navn, farge og kreditering ([models](../schema/v1/models.json)), fra `fc_kv` `models` og `model-api` |
+| `klaff()` | Dager som kan klaffe per startsted ([klaff](../schema/v1/klaff.json)), en prøve (beslutning 0014): poeng 0–100 for i dag og de neste to dagene (andelen dager i historikken som lignet mindre på en god dag), hvor ofte dager med så høye poeng var gode i prøven (`band`), feltene som trakk mest (`up`, `down`), de mest like dagene noen fløy (`similar`), prøven per sesong (`test`) og etterkontrollen (`check`). `ready` er false med `reason` til det finnes minst 15 gode dager i to sesonger |
+| `importFlyDays(steder)` | Fasiten fra Flylogg: `[{ id, name, lat, lon, takeoff_m, days: [{ date, pilots, km, top_m }] }]`, erstatter det som lå for stedet. Bare tall, ingen navn på piloter. Gir `{ sites, days }` |
+
+Hvilke modeller det er, står bare i databasen til varselmodulen. Flyværet har også `thermal` per dag: termikken fra standardmodellen for termikk for timene i dagslys. Private stasjoner er aldri med.
+
+### Med token: `/api/token/v1/` og MCP
+
+De samme kallene som under `/api/v1/` (`stations`, `stations/{id}/observations`, `stations/{id}/hours`, `near`, `lapse`)
+finnes under `/api/token/v1/` for programmer, med `Authorization: Bearer wxt_…` i stedet for innlogging
+([beslutning 0010](decisions/0010-api-og-mcp-med-token.md)). Svarene er de samme, uten `ETag`, og alltid som for en vanlig
+bruker: stasjoner med `visibility` «owner» er aldri med. Tokenene lages på `/tokener.html`.
+
+MCP (JSON-RPC over HTTP, uten økter, protokoll 2025-06-18) på `POST /api/mcp`, med verktøyene `list_stations`,
+`stations_near`, `get_observations` (høyst to døgn), `get_hours` (høyst fem stasjoner og 31 døgn) og `get_lapse`.
+Stasjonene i svarene er et utdrag av [station](../schema/v1/station.json) (`id`, `name`, `kind`, `area`, `lat`, `lon`,
+`elevation_m`, `source`, `credit`, `credit_url`, `status`, `latest`, og `distance_km` ved søk nær et punkt). For veistasjoner er
+`elevation_m` anslått fra en høydemodell (90 m-ruter) fordi kilden ikke oppgir den. Målinger og
+timeverdier er som i kontrakten. Hvert svar har `note` om kreditering.
+
+## Timeverdier og historikk
+
+Målingene lagres som de kommer i 30 dager. Hver time bygges en timeverdi (`obs_hour`): middel for vind og temperatur,
+høyeste kast, laveste vind, vektormiddel for retningen, sum av nedbør og siste snødybde. Timeverdiene beholdes for
+alltid, og historikk fra kilden (april–september fra 2016) legges rett inn som timeverdier med `n` 1. Etter 30
+dager finnes bare timeverdiene.
+
+## Eksempel: stasjon med siste måling
+
+```json
+{
+  "id": "pws-1",
+  "name": "Testfjellet",
+  "kind": "private",
+  "lat": 61.2,
+  "lon": 9.5,
+  "elevation_m": 800,
+  "credit": "Drevet av en testklubb",
+  "credit_url": "https://example.invalid/stasjon",
+  "visibility": "all",
+  "area": "Testdalen",
+  "sectors": [{ "from": 200, "to": 280, "quality": "good" }, { "from": 180, "to": 200, "quality": "marginal" }],
+  "status": null,
+  "source": "private",
+  "site": "mountain",
+  "site_auto": true,
+  "place": "testfjellet",
+  "sensor": "ultrasonic",
+  "info_url": null,
+  "resolution_s": 600,
+  "alert": null,
+  "latest": {
+    "station": "pws-1",
+    "time": "2026-07-15T12:30:00Z",
+    "wind_ms": 4.2,
+    "gust_ms": 6.8,
+    "dir_deg": 225,
+    "temp_c": 14.5,
+    "dewpoint_c": 6.1,
+    "rh_pct": 57,
+    "pressure_hpa": 1013.2,
+    "cloudbase_m": 1850,
+    "wind_min_ms": 2.1,
+    "precip_mm": 0,
+    "snow_cm": null,
+    "radiation_wm2": null,
+    "battery_v": null,
+    "quality": []
+  }
+}
+```
+
+## Eksempel: lagret varsel
+
+Varslene flyttes hit fra Flylogg. De lagres slik de så ut da de ble laget, så de kan sammenlignes med det som ble
+målt og fløyet.
+
+```json
+{
+  "lat": 61.2,
+  "lon": 9.5,
+  "model": "modell-a",
+  "issued": "2026-12-24T06:00:00Z",
+  "valid": "2026-12-24T12:00:00Z",
+  "wind_ms": 5.8,
+  "gust_ms": 9.1,
+  "dir_deg": 180,
+  "temp_c": -2.4,
+  "cloudbase_m": 1100,
+  "thermal_top_m": null
+}
+```
+
+## Eksempel: modellvær for én dag
+
+Bare to av timene er vist. Ruta er oppdiktet.
+
+```json
+{
+  "cell": "61.2,9.5",
+  "lat": 61.2,
+  "lon": 9.5,
+  "date": "2026-07-15",
+  "model": "reanalyse",
+  "tz": "Europe/Oslo",
+  "elevation_m": 820,
+  "hours": [
+    { "time": "2026-07-15T04:00:00Z", "local_hour": 6, "wind_ms": 1.8, "dir_deg": 140, "gust_ms": 3.9, "wind100_ms": 3.1, "dir100_deg": 150, "temp_c": 9.4, "dewpoint_c": 6.2, "cloud_low_pct": 12, "radiation_wm2": 85, "precip_mm": 0 },
+    { "time": "2026-07-15T05:00:00Z", "local_hour": 7, "wind_ms": 2.1, "dir_deg": 150, "gust_ms": 4.4, "wind100_ms": 3.4, "dir100_deg": 155, "temp_c": 11.0, "dewpoint_c": 6.5, "cloud_low_pct": 8, "radiation_wm2": 190, "precip_mm": 0 }
+  ]
+}
+```
+
+## Eksempel: målt temperaturfall
+
+Laveste og høyeste stasjon med temperatur innen 40 km, minst 400 m fra hverandre i høyde. Temperaturen er siste måling
+innen 90 minutter før tidspunktet, eller timeverdien når de rå målingene er tynnet.
+
+Skybasen `base_m` (meter over havet) regnes fra den nærmeste av de lavest liggende stasjonene som har duggpunkt og ikke
+er en veistasjon (`base_station`): høyden + 125 m per grad mellom temperatur og duggpunkt, med middelet over timen før
+tidspunktet. Finnes bare skybasen, mangler temperaturfallet, og `none` er bare med når ingen av dem finnes. Oppdiktede
+stasjoner:
+
+```json
+{
+  "time": "2026-07-01T11:00:00.000Z",
+  "low": { "id": "st-dal", "name": "Dalen", "masl": 50, "km": 0, "t": 18, "dewpoint_c": 9 },
+  "high": { "id": "st-topp", "name": "Toppen", "masl": 1050, "km": 5.6, "t": 10, "dewpoint_c": null },
+  "lapse_c_per_km": 8,
+  "air": "middels",
+  "base_m": 1175,
+  "base_station": { "id": "st-dal", "name": "Dalen", "masl": 50, "km": 0, "t": 18, "dewpoint_c": 9 }
+}
+```

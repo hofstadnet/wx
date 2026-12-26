@@ -1,0 +1,222 @@
+// Flyværet de neste dagene per startsted: hvor mange timer hver modell varsler innenfor grensene, og hvor enige
+// modellene er. Et grunnlag for egen vurdering, ikke et klarsignal: vind i høyden, byger, ustabilitet og ising er ikke med.
+//
+// - Stedene er de åpne stasjonene i wx med beliggenhet «takeoff» og flybare sektorer.
+// - Varselet er det samme som på stasjonssiden (src/ahead.js), lagret en time per sted.
+// - Bare timer med dagslys ved stedet (hele timen mellom soloppgang og solnedgang), innenfor
+//   DAY_HOURS norsk tid, og ikke timer som har vært. score er null når ingen timer er igjen.
+// - En time er innenfor grensene når retningen er i en sektor (gul sektor teller halvt, også i svak vind), vinden er
+//   høyst WIND_MAX m/s, kastene høyst GUST_MAX og høyst GUST_SPREAD over vinden, det ikke regner, og skybasen er minst
+//   BASE_MARGIN m over stedet. Mangler vind, retning, kast, nedbør eller skybase, er timen ukjent og teller som utenfor.
+// - Rettingen for kjent feil gjør bare varselet strengere: har modellen varslet for lite vind eller kast ved stedet
+//   (snitt over minst MIN_N timer siste år, samme ledetid), legges det til. Varslet den for mye, trekkes ingenting fra.
+// - score er snittet av andelen timer innenfor grensene i hver modell (0–100). agree er hvor mange modeller som har minst
+//   MIN_HOURS slike timer. Det som oftest stopper, står i reason.
+
+import { ahead } from './ahead.js';
+import { sounding, OUTLOOK_S } from './sounding.js';
+import { thermalDay } from './thermal.js';
+import { modelName as contractName, defaultThermal, loadModels } from './models.js';
+
+export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_SPREAD: 3, RAIN_MM: 0.2, BASE_MARGIN: 200 };
+export const DAY_HOURS = [10, 18]; // norsk tid, begge med
+export const DAYS = 3;
+export const MIN_N = 100;
+export const MIN_HOURS = 3;
+export const REFRESH_S = 6 * 3600;
+const TZ = 'Europe/Oslo';
+const local = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+
+/** Norsk dato og time for en UTC-tid. */
+export function osloOf(ms) {
+  const p = Object.fromEntries(local.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
+}
+
+/** Hvor godt retningen passer: 1 i grønn sektor, 0,5 i gul, ellers 0. */
+export function sectorFit(dir, sectors) {
+  if (dir == null || !Array.isArray(sectors)) return 0;
+  let best = 0;
+  for (const s of sectors) {
+    const inside = s.from <= s.to ? dir >= s.from && dir <= s.to : dir >= s.from || dir <= s.to;
+    if (inside) best = Math.max(best, s.quality === 'marginal' ? 0.5 : 1);
+  }
+  return best;
+}
+
+/**
+ * Soloppgang og solnedgang (ms UTC) for stedet og datoen (YYYY-MM-DD), med standardrefraksjon. Gir { rise, set },
+ * { night: true } i mørketida eller { day: true } ved midnattssol. Nøyaktig til et par minutter.
+ */
+export function sunTimes(lat, lon, date) {
+  const r = Math.PI / 180, jd = Date.parse(date + 'T12:00:00Z') / 864e5 + 2440587.5;
+  const n = Math.round(jd - 2451545 + 0.0008), js = n - lon / 360;
+  const m = (357.5291 + 0.98560028 * js) % 360;
+  const c = 1.9148 * Math.sin(m * r) + 0.02 * Math.sin(2 * m * r) + 0.0003 * Math.sin(3 * m * r);
+  const l = (m + c + 180 + 102.9372) % 360;
+  const transit = 2451545 + js + 0.0053 * Math.sin(m * r) - 0.0069 * Math.sin(2 * l * r);
+  const sd = Math.sin(l * r) * Math.sin(23.4397 * r), cd = Math.cos(Math.asin(sd));
+  const cw = (Math.sin(-0.833 * r) - Math.sin(lat * r) * sd) / (Math.cos(lat * r) * cd);
+  if (cw > 1) return { night: true };
+  if (cw < -1) return { day: true };
+  const w = Math.acos(cw) / r / 360, ms = (j) => Math.round((j - 2440587.5) * 864e5);
+  return { rise: ms(transit - w), set: ms(transit + w) };
+}
+
+/** Om timen som slutter ved t (ms), ligger hele mellom soloppgang og solnedgang. */
+export function daylit(t, sun) {
+  if (sun.day) return true;
+  if (sun.night) return false;
+  return t - 3600e3 >= sun.rise && t <= sun.set;
+}
+
+/** Én time: { ok (0–1), why } der why er det som stopper. Manglende felt gir «unknown» og ok 0. */
+export function hourFit(h, { sectors, elevation }) {
+  const why = [];
+  const miss = [h.wind_ms, h.dir_deg, h.gust_ms, h.precip_mm, h.cloudbase_m].some((v) => v == null || !Number.isFinite(v));
+  if (h.wind_ms != null && h.wind_ms > LIMITS.WIND_MAX) why.push('wind');
+  if (h.gust_ms != null && h.wind_ms != null && (h.gust_ms > LIMITS.GUST_MAX || h.gust_ms - h.wind_ms > LIMITS.GUST_SPREAD)) why.push('gust');
+  if (h.precip_mm != null && h.precip_mm >= LIMITS.RAIN_MM) why.push('rain');
+  if (h.cloudbase_m != null && Number.isFinite(elevation) && h.cloudbase_m < elevation + LIMITS.BASE_MARGIN) why.push('base');
+  if (!Number.isFinite(elevation) && !why.includes('base')) why.push('unknown');
+  const fit = h.dir_deg == null ? 0 : sectorFit(h.dir_deg, sectors);
+  if (h.dir_deg != null && !fit) why.push('dir');
+  if (miss && !why.includes('unknown')) why.push('unknown');
+  return { ok: why.length ? 0 : fit, why };
+}
+
+/** Skjevheten per modell og ledetid fra treffsikkerheten: { modell: { lead: { wind, gust } } }. */
+export function biasOf(rows) {
+  const out = {};
+  for (const r of rows) {
+    if (r.n < MIN_N || (r.var !== 'wind' && r.var !== 'gust')) continue;
+    ((out[r.model] ||= {})[r.lead_d] ||= {})[r.var] = r.se / r.n;
+  }
+  return out;
+}
+
+/** Rettingen gjør bare varselet strengere: bare når modellen har varslet for lite (negativ skjevhet). */
+export const harsher = (v, bias) => (v == null ? null : v + Math.max(0, -(bias || 0)));
+
+/** Retningen som vektorsnitt (350° og 10° gir 0°), eller null når retningene spriker helt. */
+export function meanDir(list) {
+  let x = 0, y = 0;
+  for (const d of list) { x += Math.cos((d * Math.PI) / 180); y += Math.sin((d * Math.PI) / 180); }
+  if (!list.length || Math.hypot(x, y) / list.length < 0.2) return null;
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+}
+
+const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
+
+/**
+ * Dagene for ett sted. hours: timene fra ahead (kontraktformat, modellnavn som i kontrakten). bias: { kontraktnavn:
+ * { lead: { wind, gust } } }. Gir [{ date, score, agree, models, hours_n, best, wind, gust, dir, reason, corrected }].
+ */
+export function rateSite(p, hours, bias, now = Date.now()) {
+  const today = osloOf(now).date, dates = [];
+  for (let i = 0; i < DAYS; i++) dates.push(osloOf(now + i * 864e5).date);
+  const uniq = [...new Set(dates)];
+  const out = [];
+  uniq.forEach((date, lead) => {
+    const sun = sunTimes(p.lat, p.lon, date);
+    const byModel = new Map(), seen = new Set();
+    let anyLight = false;
+    for (const h of hours) {
+      const t = Date.parse(h.valid), o = osloOf(t);
+      if (o.date !== date) continue;
+      seen.add(h.model);
+      if (o.hour < DAY_HOURS[0] || o.hour > DAY_HOURS[1] || !daylit(t, sun)) continue;
+      anyLight = true;
+      if (t < now) continue; // timer som har vært, er ute
+      const b = bias?.[h.model]?.[Math.min(lead, 3)] || {};
+      const c = { ...h, wind_ms: harsher(h.wind_ms, b.wind), gust_ms: harsher(h.gust_ms, b.gust) };
+      const f = hourFit(c, { sectors: p.sectors, elevation: p.elevation_m });
+      const m = byModel.get(h.model) || { model: h.model, n: 0, ok: 0, hours: [], why: {}, w: [], g: [], d: [], corrected: false };
+      m.n++; m.ok += f.ok;
+      if (c.wind_ms !== h.wind_ms || c.gust_ms !== h.gust_ms) m.corrected = true;
+      if (f.ok >= 0.5) m.hours.push(o.hour);
+      for (const y of f.why) m.why[y] = (m.why[y] || 0) + 1;
+      if (c.wind_ms != null) m.w.push(c.wind_ms);
+      if (c.gust_ms != null) m.g.push(c.gust_ms);
+      if (c.dir_deg != null) m.d.push(c.dir_deg);
+      byModel.set(h.model, m);
+    }
+    if (!seen.size) return;
+    const ms = [...byModel.values()].filter((m) => m.n);
+    if (!ms.length) {
+      out.push({ date, lead_d: lead, today: date === today, score: null, agree: 0, yes: [], models: seen.size, hours_n: 0, best: null,
+        wind_ms: null, gust_max_ms: null, dir_deg: null, reason: anyLight ? 'past' : 'dark', corrected: false });
+      return;
+    }
+    const score = Math.round((100 * ms.reduce((a, m) => a + m.ok / m.n, 0)) / ms.length);
+    const yes = ms.filter((m) => m.hours.length >= MIN_HOURS).map((m) => m.model).sort(), agree = yes.length;
+    // Timene flest modeller er enige om
+    const count = new Map();
+    for (const m of ms) for (const hr of m.hours) count.set(hr, (count.get(hr) || 0) + 1);
+    const good = [...count.entries()].filter(([, n]) => n >= Math.max(1, Math.ceil(ms.length / 2))).map(([hr]) => hr).sort((a, b) => a - b);
+    const why = {};
+    for (const m of ms) for (const [k, n] of Object.entries(m.why)) why[k] = (why[k] || 0) + n;
+    const reason = Object.entries(why).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const all = (k) => ms.flatMap((m) => m[k]);
+    const w = all('w'), g = all('g');
+    out.push({
+      date, lead_d: lead, today: date === today, score, agree, yes, models: ms.length, hours_n: Math.max(...ms.map((m) => m.n)),
+      best: good.length ? [good[0], good[good.length - 1]] : null,
+      wind_ms: w.length ? [r1(Math.min(...w)), r1(median(w)), r1(Math.max(...w))] : null,
+      gust_max_ms: g.length ? r1(Math.max(...g)) : null,
+      dir_deg: meanDir(all('d')), reason: score >= 50 ? null : reason, corrected: ms.some((m) => m.corrected),
+    });
+  });
+  return out;
+}
+
+/**
+ * Termikken samlet per dag (src/thermal.js) fra standardmodellen, for timene i DAY_HOURS med dagslys. Er termikken
+ * ikke å få (kvoten, feil), blir thermal null, og resten av flyværet er som før.
+ */
+export async function addThermal(env, p, days, { now = Date.now(), fetcher } = {}) {
+  let s = null;
+  try { s = await sounding(env, p.id, { model: defaultThermal(), maxAge: OUTLOOK_S, now, ...(fetcher ? { fetcher } : {}) }); } catch { s = null; }
+  for (const d of days) {
+    const sun = sunTimes(p.lat, p.lon, d.date);
+    const hs = (s?.hours || []).filter((h) => {
+      const t = Date.parse(h.valid), o = osloOf(t);
+      return o.date === d.date && o.hour >= DAY_HOURS[0] && o.hour <= DAY_HOURS[1] && daylit(t, sun);
+    });
+    d.thermal = thermalDay(hs, p.elevation_m, (v) => osloOf(Date.parse(v)).hour);
+  }
+}
+
+/** Regner ut flyværet for alle startstedene og lagrer det (fc_kv «outlook»). Gir { sites }. */
+export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
+  const db = env.FC_DB;
+  await loadModels(db, now);
+  const { results: pts } = await db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors FROM fc_points
+    WHERE active = 1 AND site = 'takeoff' AND sectors IS NOT NULL ORDER BY id`).all();
+  const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
+  const sites = [];
+  for (const p of pts) {
+    let sectors = null;
+    try { sectors = JSON.parse(p.sectors); } catch { /* ugyldig: hoppes over */ }
+    if (!Array.isArray(sectors) || !sectors.length) continue;
+    const hours = await ahead(env, p.id, { now, ...(fetcher ? { fetcher } : {}) });
+    if (!hours.length) continue;
+    const { results: v } = await db.prepare(`SELECT model, lead_d, var, SUM(n) AS n, SUM(se) AS se FROM fc_verify
+      WHERE point = ?1 AND month >= ?2 GROUP BY model, lead_d, var`).bind(p.id, since).all();
+    const raw = biasOf(v), bias = {};
+    for (const [m, x] of Object.entries(raw)) bias[contractName(m)] = x;
+    const days = rateSite({ ...p, sectors }, hours, bias, now);
+    await addThermal(env, p, days, { now, fetcher });
+    if (days.length) sites.push({ station: p.id, name: p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days });
+  }
+  const data = { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: LIMITS, hours: DAY_HOURS, sites };
+  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('outlook', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(JSON.stringify(data)).run();
+  return { sites: sites.length };
+}
+
+/** Det lagrede flyværet, eller null. */
+export async function readOutlook(db) {
+  const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'outlook'").first();
+  return r ? JSON.parse(r.v) : null;
+}

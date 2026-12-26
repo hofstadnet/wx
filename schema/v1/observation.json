@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:observation",
+  "title": "Måling",
+  "description": "Én måling fra én stasjon. Felt som stasjonen ikke måler, er null. Enhetene står i navnet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "station",
+    "time",
+    "wind_ms",
+    "gust_ms",
+    "dir_deg",
+    "temp_c",
+    "dewpoint_c",
+    "rh_pct",
+    "pressure_hpa",
+    "cloudbase_m",
+    "wind_min_ms",
+    "precip_mm",
+    "snow_cm",
+    "radiation_wm2",
+    "battery_v",
+    "quality"
+  ],
+  "properties": {
+    "station": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "Nøytral id for stasjonen"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Målingstid i UTC"
+    },
+    "wind_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Middelvind, m/s"
+    },
+    "gust_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 120,
+      "description": "Vindkast, m/s"
+    },
+    "dir_deg": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 360,
+      "description": "Retningen vinden kommer fra, grader"
+    },
+    "temp_c": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -80,
+      "maximum": 60,
+      "description": "Lufttemperatur, °C"
+    },
+    "dewpoint_c": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -90,
+      "maximum": 50,
+      "description": "Duggpunkt, °C"
+    },
+    "rh_pct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Relativ fuktighet, %"
+    },
+    "pressure_hpa": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 800,
+      "maximum": 1100,
+      "description": "Lufttrykk, hPa"
+    },
+    "cloudbase_m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "Beregnet skybase, meter over havet"
+    },
+    "wind_min_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Minste vind i perioden, m/s"
+    },
+    "precip_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 300,
+      "description": "Nedbør siden forrige måling (for kilder med regnintensitet: per time), mm"
+    },
+    "snow_cm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 2000,
+      "description": "Snødybde, cm"
+    },
+    "radiation_wm2": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1600,
+      "description": "Globalstråling, W/m²"
+    },
+    "battery_v": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 30,
+      "description": "Batterispenningen til stasjonen, V, der kilden gir den"
+    },
+    "quality": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "icing",
+          "calm_cold"
+        ]
+      },
+      "description": "Kvalitetsmerker: icing = mulig ising, calm_cold = vind og kast null i kulde"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:sources",
+  "title": "Kildene",
+  "description": "Kildene til målingene slik siden viser dem (GET /api/v1/sources). Hvilke kilder det er, står bare i databasen (tabellen sources). Aldri adresser, nøkler eller oppsett. private og other finnes alltid.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sources"],
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "tag", "group", "group_label", "local", "credit", "credit_url"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "Samme som source på stasjonen" },
+          "label": { "type": "string", "maxLength": 60, "description": "Navnet som vises" },
+          "tag": { "type": "string", "maxLength": 12, "description": "Kort merke på kartet, tom for ingen" },
+          "group": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "Gruppen i filteret, eller null" },
+          "group_label": { "type": ["string", "null"], "maxLength": 40, "description": "Navnet på gruppen" },
+          "local": { "type": "boolean", "description": "Lokale stasjoner (rundt merke): måler ofte og står der det flys" },
+          "credit": { "type": ["string", "null"], "description": "Krediteringen kilden krever, vist ved målingene" },
+          "credit_url": { "type": ["string", "null"], "format": "uri", "description": "Lenke til kilden" }
+        }
+      }
+    }
+  }
+}

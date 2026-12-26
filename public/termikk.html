@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="nb" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Termikk · Vær</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <script type="module" src="/termikk.js"></script>
+</head>
+<body class="admin-page sounding-page">
+  <header class="top">
+    <a class="brand" href="/" aria-label="Været, forsiden"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 12h13a4 4 0 1 0-4-4M6 17h18a4 4 0 1 1-4 4M6 22h9"/></svg></span><span class="svc">Været</span></a>
+    <nav class="nav" aria-label="Hovedmeny">
+      <a href="/">Værsiden</a>
+      <a href="/flyvaer.html">Flyvær</a>
+      <button class="mode" type="button" role="switch" aria-checked="true" aria-label="Bytt til lys visning" data-theme-toggle><svg class="ico i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ico i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+    </nav>
+  </header>
+  <main>
+    <h2 id="snd-title">Termikk</h2>
+    <p class="quiet">Termikktopp, skybase og sounding regnet ut fra værmodellenes temperatur, fuktighet og vind i høyden,
+      som i vanlige termikkvarsler. Dette er modeller, ikke målinger, og ikke et klarsignal: se på målingene og vurder selv før du drar.</p>
+    <p><a id="snd-station" href="/">Målingene ved stasjonen</a></p>
+    <p id="snd-status" class="quiet">Henter …</p>
+    <div class="seg snd-models" id="snd-models" role="group" aria-label="Modell"></div>
+    <div class="seg snd-days" id="snd-days" role="group" aria-label="Dag"></div>
+    <p id="snd-sum" class="snd-sum" aria-live="polite"></p>
+    <figure class="snd-fig">
+      <div id="snd-chart" class="snd-chart"></div>
+      <figcaption class="quiet snd-legend"><span class="k-t">Temperatur</span> <span class="k-td">Duggpunkt</span>
+        <span class="k-p">Boble fra bakken (tørradiabatisk)</span> <span class="k-top">Termikktopp</span>
+        <span class="k-base">Skybase</span>. Tynne skrå linjer er tørradiabater. Til høyre: vinden per trykkflate, pila
+        peker dit vinden går.</figcaption>
+    </figure>
+    <div id="snd-day"></div>
+    <p class="quiet" hidden>Sammenlign med <a id="snd-ext" href="/" rel="noopener noreferrer" target="_blank">termikkartet</a>.</p>
+    <section id="snd-verify" class="snd-verify"></section>
+    <details class="snd-past">
+      <summary>Tidligere dager</summary>
+      <p class="quiet">Varselet slik det var for en dag tilbake til 2022, for å sammenligne med en tur eller med det
+        som ble målt.</p>
+      <label>Dato <input id="snd-date" type="date" min="2022-01-01"></label>
+      <button id="snd-ahead" type="button">Tilbake til de neste dagene</button>
+    </details>
+    <details class="snd-how">
+      <summary>Slik er det regnet ut</summary>
+      <p>Termikktoppen er der en luftboble med temperaturen ved bakken, som stiger og kjøles 9,8 °C per km, blir like
+        kald som lufta rundt. Skybasen er der boblen kondenserer, regnet fra temperatur og duggpunkt ved bakken (125 m
+        per grad). Ligger skybasen under toppen, blir det cumulus, og taket er skybasen. Ellers er det blå termikk.</p>
+      <p>W* er et grovt anslag på termikkstyrken, som i vanlige termikkvarsler: fra innstrålingen (mindre på snø) og hvor dypt laget med
+        termikk er. Stigningen er omtrent W* minus synket til vingen. CAPE over ca. 300 J/kg kan gi byger.</p>
+      <p>Lokale forhold som sjø, snøflekker, skygge og le er ikke med, og modellene ser terrenget grovere enn det er.
+        Toppen er ofte noe høyere enn det piloter faktisk når. Standard er modellen med finest rutenett i høyden her;
+        modeller uten egne verdier i høyden får dem fra en grovere modell hos leverandøren.</p>
+    </details>
+    <p id="snd-foot" class="quiet"></p>
+  </main>
+</body>
+</html>

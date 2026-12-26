@@ -1,0 +1,282 @@
+name: Build
+
+# Sjekker hver pull request og main, og publiserer fra main når alt er grønt.
+#  - e2e: nettlesertestene (Playwright, oppdiktede data). Publiseringen venter på dem.
+#  - build: signaturene på npm-pakkene, enhetstester, sjekken av kilder i repoet og Workeren pakket uten å publisere.
+#    På main lastes den pakkede Workeren opp, så publiseringen bruker nøyaktig det som ble testet.
+#  - deploy: publiserer til adressen i repovariabelen WX_HOSTNAME, i miljøet «production», bare fra main. Hemmelighetene kommer fra miljøet
+#    og sendes til wrangler på stdin. Står repovariabelen DEPLOY_PAUSED til «true», publiseres ingenting.
+#  - crosscheck: etter publiseringen sjekker skriptet i hofstadnet/operations at sidene virker sammen (forsidene,
+#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake.
+# Bare deploy har hemmeligheter med tilgang til noe. build får lista over kildenavn (SOURCE_TERMS, en repohemmelighet
+# uten tilgang til noe). Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Installerer nøyaktig det låsefilen sier, uten å kjøre installasjonsskript fra pakkene.
+      - run: npm ci --ignore-scripts
+
+      - name: Signaturer på npm-pakkene
+        run: |
+          for i in 1 2 3; do npm audit signatures && exit 0; sleep 15; done; exit 1
+
+      - name: Enhetstester
+        run: npm run test:unit
+
+      # Lista over kildenavn ligger bare i hemmeligheten SOURCE_TERMS. Uten den (Dependabot, fork) sjekkes bare
+      # adressene og id-ene. Loggen viser fil og linje, aldri ordet.
+      - name: Ingen kilder i repoet
+        env:
+          SOURCE_TERMS: ${{ secrets.SOURCE_TERMS }}
+          PR_TEXT: ${{ format('{0}\n{1}', github.event.pull_request.title, github.event.pull_request.body) }}
+        run: npm run check
+
+      - name: Workeren kan pakkes
+        run: npx wrangler deploy --dry-run --outdir worker-bundle
+
+      # Leaflet og skriftene kopieres ved publisering. Kjøres også her, så en feil i en pakke stoppes i pull requesten.
+      - name: Bibliotekene kan kopieres
+        run: node scripts/vendor.mjs
+
+      # Varselmodulen er en egen Worker (fc/, beslutning 0011)
+      - name: Varselmodulen kan pakkes
+        # Stiene er absolutte: med --config leser wrangler relative stier fra mappa fc/
+        run: npx wrangler deploy --dry-run --config fc/wrangler.jsonc --outdir "$GITHUB_WORKSPACE/worker-bundle/fc"
+
+      - if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker
+          path: worker-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Nettlesertestene (tests/e2e/): Playwright mot `npm run dev` lokalt, med oppdiktet API i testene. Ingen hemmeligheter.
+  # Jobben kjører alltid, så den kan være påkrevd, men testene hoppes over når en pull request ikke endrer siden,
+  # Workeren, testene eller oppsettet for dem.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: diff
+        name: Endret noe testene dekker?
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$PR_BASE" HEAD | grep -qE '^(public/|src/|tests/e2e/|playwright\.config\.mjs$|package(-lock)?\.json$|wrangler\.jsonc$|scripts/vendor\.mjs$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Ingen endringer i siden eller Workeren: testene hoppes over."
+          fi
+
+      - if: steps.diff.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - if: steps.diff.outputs.run == 'true'
+        run: npm ci --ignore-scripts
+
+      # Chromium i versjonen som hører til @playwright/test i låsefilen
+      - if: steps.diff.outputs.run == 'true'
+        name: Nettleser
+        run: npx playwright install --with-deps chromium
+
+      - if: steps.diff.outputs.run == 'true'
+        name: Nettlesertester
+        run: npm run test:e2e
+        env:
+          CI: 'true'
+
+      # Rapport ved feil. Inneholder bare de oppdiktede testdataene.
+      - if: ${{ failure() && steps.diff.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy:
+    needs: [build, e2e]
+    if: >-
+      ${{ vars.DEPLOY_PAUSED != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      # Bare for wrangler.jsonc, public/ og wrangler i låsefilen. Koden som publiseres, kommer fra build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm ci --ignore-scripts
+
+      # Leaflet og skriftene kopieres fra de låste npm-pakkene til public/vendor/, som ikke ligger i git
+      - run: node scripts/vendor.mjs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker
+          path: worker-bundle
+
+      # Id-ene til databasen og Access-appen er ikke hemmelige, men lages først av infra. De hentes her med
+      # lesetokenet, så ingen trenger å lime dem inn etter apply. Mangler de, er ikke infra kjørt ennå.
+      - id: ids
+        name: Finn databasen og Access-appen
+        env:
+          CF_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HOST: ${{ vars.WX_HOSTNAME }}
+        run: |
+          set -uo pipefail
+          if [ -z "$ACCOUNT" ] || [ -z "$HOST" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Repovariablene CLOUDFLARE_ACCOUNT_ID og WX_HOSTNAME mangler (se infra/README.md)."
+            exit 0
+          fi
+          api() { printf 'Authorization: Bearer %s\n' "$CF_READ" | curl -sf --max-time 20 -H @- "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/$1"; }
+          db=$(api "d1/database?name=wx" | jq -r '[.result[] | select(.name == "wx") | .uuid][0] // empty') || db=""
+          # Access står foran /api/ (infra/main.tf). Den gamle appen for hele adressen godtas også, til infra har kjørt.
+          aud=$(api "access/apps" | jq -r --arg host "$HOST" '[.result[] | select(.domain == ($host + "/api")) | .aud][0] // ([.result[] | select(.domain == $host) | .aud][0]) // empty') || aud=""
+          if [[ "$db" =~ ^[0-9a-f-]{36}$ ]] && [[ "$aud" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "db=$db" >> "$GITHUB_OUTPUT"
+            echo "aud=$aud" >> "$GITHUB_OUTPUT"
+            node -e 'const f="wrangler.jsonc",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("00000000-0000-0000-0000-000000000000",process.argv[1]).replace("wx.example.invalid",process.argv[2]))' "$db" "$HOST"
+            echo "Database og Access-app funnet."
+          else
+            # Repovariablene er satt, så tjenesten finnes: et oppslag som feiler, er en feil og ikke et førstegangsoppsett.
+            # Ellers kunne kjøringen bli grønn uten at noe ble publisert. Første gang: kjør infra først (infra/README.md).
+            echo "::error::Fant ikke databasen wx eller Access-appen for $HOST (eller oppslaget feilet). Kjør infra først hvis dette er første gang (se infra/README.md)."
+            exit 1
+          fi
+          # Varselmodulen har egen database. Mangler den, publiseres bare wx.
+          fc=$(api "d1/database?name=wx-fc" | jq -r '[.result[] | select(.name == "wx-fc") | .uuid][0] // empty') || fc=""
+          if [[ "$fc" =~ ^[0-9a-f-]{36}$ ]]; then
+            echo "fc=true" >> "$GITHUB_OUTPUT"
+            node -e 'const f="fc/wrangler.jsonc",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("00000000-0000-0000-0000-000000000000",process.argv[1]))' "$fc"
+          else
+            echo "fc=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Fant ikke databasen wx-fc. Varselmodulen publiseres etter at infra har kjørt."
+          fi
+
+      # Varselmodulen først, så wx kan binde seg til den senere. Den trenger bare USER_AGENT.
+      # En feil her stopper ikke publiseringen av wx: målingene skal aldri vente på varslene (beslutning 0011)
+      - name: Publiser varselmodulen
+        if: steps.ids.outputs.ready == 'true' && steps.ids.outputs.fc == 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          USER_AGENT: ${{ secrets.USER_AGENT }}
+        run: |
+          set -o pipefail
+          node -e 'process.stdout.write(JSON.stringify({USER_AGENT:process.env.USER_AGENT||"wx"}))' \
+            | npx wrangler deploy "$GITHUB_WORKSPACE/worker-bundle/fc/index.js" --config fc/wrangler.jsonc --no-bundle --secrets-file /dev/stdin
+
+      # Hemmelighetene legges inn i samme versjon som koden, fra miljøet hver gang. De sendes på stdin, aldri som
+      # argumenter eller filer, og skrives aldri til logg. ALLOWED_USERS blir «-» når secreten mangler.
+      # Nøklene til kildene ligger samlet i FEED_KEYS (JSON: navn → verdi, navnene som i auth_keys i databasen), så
+      # repoet ikke sier hvilke kilder som har nøkler. Hemmeligheter som ikke er med, blir stående i Workeren.
+      - name: Publiser
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ steps.ids.outputs.aud }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          ALLOWED_USERS: ${{ secrets.ALLOWED_USERS }}
+          USER_AGENT: ${{ secrets.USER_AGENT }}
+          FEED_KEYS: ${{ secrets.FEED_KEYS }}
+          ALERT_TO: ${{ secrets.ALERT_TO }}
+          ALERT_FROM: ${{ secrets.ALERT_FROM }}
+          HOST: ${{ vars.WX_HOSTNAME }}
+        run: |
+          set -o pipefail
+          node -e 'const e=process.env; const keys=(j)=>{if(!j)return {};const o=JSON.parse(j);return Object.fromEntries(Object.entries(o).filter(([k,v])=>/^[A-Z][A-Z0-9_]{1,40}$/.test(k)&&typeof v==="string"&&v&&!["ACCESS_TEAM_DOMAIN","ACCESS_AUD","OWNER_EMAIL","ALLOWED_USERS","USER_AGENT","WX_HOSTNAME","ALERT_TO","ALERT_FROM"].includes(k)));}; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL,ALLOWED_USERS:e.ALLOWED_USERS||"-",USER_AGENT:e.USER_AGENT||"wx",...keys(e.FEED_KEYS),WX_HOSTNAME:e.HOST,...(e.ALERT_TO?{ALERT_TO:e.ALERT_TO,ALERT_FROM:e.ALERT_FROM||"varsel@"+e.HOST.split(".").slice(1).join(".")}:{})}))' \
+            | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
+
+      # Uten innlogging skal Access stoppe alt: en omdirigering til innloggingen eller 403, aldri data.
+      - name: Røyktest
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          HOST: ${{ vars.WX_HOSTNAME }}
+        run: |
+          # Første publisering lager domenet, og DNS kan bruke et par minutter. Prøv i opptil fem minutter.
+          code=000
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/api/v1/stations" || true)
+            case "$code" in 000|52*) sleep 15 ;; *) break ;; esac
+          done
+          echo "Uten innlogging: $code"
+          case "$code" in 302|401|403) ;; *) echo "::error::Forventet at Access stoppet forespørselen"; exit 1 ;; esac
+          # API-et og MCP med token: uten token aldri data (401 fra Workeren, eller 302 til infra har sluppet dem forbi)
+          for p in api/token/v1/stations api/mcp; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X "$([ "$p" = api/mcp ] && echo POST || echo GET)" "https://$HOST/$p" || true)
+            echo "/$p uten token: $code"
+            case "$code" in 302|401|403) ;; *) echo "::error::Forventet at /$p uten token ble stoppet"; exit 1 ;; esac
+          done
+
+  # Samspillet mellom sidene etter publiseringen, uten innlogging og uten nøkler: skriptet i hofstadnet/operations
+  # (scripts/crosscheck.mjs --smoke, beskrevet i docs/ecosystem.md der). Egen jobb uten miljø og hemmeligheter.
+  crosscheck:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hofstadnet/operations
+          persist-credentials: false
+      - name: Sidene virker sammen
+        run: node scripts/crosscheck.mjs --smoke

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:verify",
+  "title": "Treffsikkerhet",
+  "description": "Hvor godt én modell har truffet ved én stasjon for ett felt og én ledetid, lagt sammen over månedene from_month–to_month (fc/src/verify.js).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "station",
+    "model",
+    "lead_d",
+    "var",
+    "n",
+    "bias",
+    "mae",
+    "rmse",
+    "hit_pct",
+    "from_month",
+    "to_month"
+  ],
+  "properties": {
+    "station": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,20}$"
+    },
+    "lead_d": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "description": "Døgn før timen varselet ble laget"
+    },
+    "var": {
+      "enum": [
+        "wind",
+        "gust",
+        "temp",
+        "dir"
+      ],
+      "description": "wind og gust i m/s, temp i °C, dir i grader"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Antall timer sammenlignet"
+    },
+    "bias": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Snittet av varslet minus målt. null for retning"
+    },
+    "mae": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Snittet av avviket uten fortegn (for retning: grader)"
+    },
+    "rmse": {
+      "type": "number",
+      "minimum": 0
+    },
+    "hit_pct": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Andel timer med retning innen 45° når målt vind er minst 2 m/s. null for andre felt"
+    },
+    "from_month": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "to_month": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    }
+  }
+}

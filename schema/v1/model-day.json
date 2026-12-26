@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:model-day",
+  "title": "Modellvær for én dag",
+  "description": "Reanalysen for én rute (0,1°) og én dag, time for time i dagtimene. Tallene er fra modellen, ikke målt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cell", "lat", "lon", "date", "model", "tz", "elevation_m", "hours"],
+  "properties": {
+    "cell": { "type": "string", "pattern": "^-?\\d{1,2}\\.\\d,-?\\d{1,3}\\.\\d$", "description": "Ruta, «breddegrad,lengdegrad» med én desimal" },
+    "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+    "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Dagen, lokal dato i tz" },
+    "model": { "type": "string", "pattern": "^[a-z0-9_-]{1,30}$" },
+    "tz": { "type": "string", "description": "Tidssonen for date og local_hour" },
+    "elevation_m": { "type": ["number", "null"], "description": "Terrenget i modellen, meter over havet" },
+    "hours": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["time", "local_hour", "wind_ms", "dir_deg", "gust_ms", "wind100_ms", "dir100_deg", "temp_c", "dewpoint_c", "cloud_low_pct", "radiation_wm2", "precip_mm"],
+        "properties": {
+          "time": { "type": "string", "format": "date-time", "pattern": "Z$", "description": "Timen, UTC" },
+          "local_hour": { "type": "integer", "minimum": 0, "maximum": 23 },
+          "wind_ms": { "type": ["number", "null"], "minimum": 0, "description": "Vind 10 m over bakken" },
+          "dir_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 360 },
+          "gust_ms": { "type": ["number", "null"], "minimum": 0 },
+          "wind100_ms": { "type": ["number", "null"], "minimum": 0, "description": "Vind 100 m over bakken" },
+          "dir100_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 360 },
+          "temp_c": { "type": ["number", "null"] },
+          "dewpoint_c": { "type": ["number", "null"] },
+          "cloud_low_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+          "radiation_wm2": { "type": ["number", "null"], "minimum": 0, "description": "Kortbølget innstråling, W/m²" },
+          "precip_mm": { "type": ["number", "null"], "minimum": 0 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:blend-eval",
+  "title": "Testen av den samlede modellen",
+  "description": "Den samlede modellen og modellene mot målingene i testmånedene, med vekter lært bare av månedene før. Ledetid 1. null før første kjøring.",
+  "type": [
+    "object",
+    "null"
+  ],
+  "additionalProperties": false,
+  "required": [
+    "test_from",
+    "test_to",
+    "train_before",
+    "points",
+    "updated",
+    "vars"
+  ],
+  "properties": {
+    "test_from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "test_to": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "train_before": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "points": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updated": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "vars": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model",
+            "n",
+            "mae",
+            "rmse"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "description": "Modellen, «samlet» (vår egen), «snitt» (vanlig snitt av modellene) eller «beste» (modellen med minst feil ved stedet i læringsmånedene)"
+            },
+            "n": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mae": {
+              "type": "number",
+              "minimum": 0
+            },
+            "rmse": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

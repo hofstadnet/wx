@@ -1,0 +1,24 @@
+// Varselmodulen (fc/): egen Worker med egen database, så en feil eller en treg jobb her aldri stopper innsamlingen av
+// målinger i wx (beslutning 0011). Ingen adresse: den nås bare over service binding fra wx og senere fra Flylogg.
+// Publiseres av jobben deploy i ../.github/workflows/ci.yml før wx. Database-id-en hentes der fra Cloudflare.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "wx-fc",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-21",
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    // database_id fra «tofu output fc_database_id» i infra/
+    { "binding": "FC_DB", "database_name": "wx-fc", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  // Stasjonene og timeverdiene leses fra wx over RPC. Private stasjoner er aldri med der.
+  "services": [{ "binding": "WX", "service": "wx", "entrypoint": "WxApi" }],
+  // Én gang i timen: stasjonslista, varsler fra arkivet og treffsikkerheten (src/index.js)
+  "triggers": { "crons": ["23 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },
+    "traces": { "enabled": false }
+  }
+}

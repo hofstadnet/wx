@@ -1,0 +1,82 @@
+{
+  "$comment": "RPC-en i varselmodulen wx-fc (fc/src/index.js), som bare wx bruker. Eies av wx.",
+  "contract": "rpc/FcApi/1",
+  "owner": "hofstadnet/wx",
+  "service": "wx-fc",
+  "entrypoint": "FcApi",
+  "methods": {
+    "version": {
+      "args": [],
+      "returns": "heltall"
+    },
+    "forecast": {
+      "args": [
+        "station",
+        "from",
+        "to",
+        "options"
+      ],
+      "returns": "[time] (schema/v1/forecast.json)"
+    },
+    "ahead": {
+      "args": [
+        "station"
+      ],
+      "returns": "[time] (schema/v1/forecast.json)"
+    },
+    "outlook": {
+      "args": [],
+      "returns": "schema/v1/outlook.json"
+    },
+    "verify": {
+      "args": [
+        "station",
+        "since"
+      ],
+      "returns": "schema/v1/verify.json"
+    },
+    "status": {
+      "args": [],
+      "returns": "driftsstatus for modulen"
+    },
+    "sounding": {
+      "args": [
+        "station",
+        "options"
+      ],
+      "returns": "schema/v1/sounding.json, eller null for private og ukjente"
+    },
+    "thermalVerify": {
+      "args": [
+        "station"
+      ],
+      "returns": "[{ model, lead_d, n, base_bias_m, base_mae_m, lapse_n, lapse_bias }]"
+    },
+    "thermalHours": {
+      "args": [
+        "station",
+        "from",
+        "to",
+        "options"
+      ],
+      "returns": "[korte termikktimer] (feltene i schema/v1/sounding.json uten profil, med obs_base_m og obs_lapse)"
+    },
+    "weights": {
+      "args": [
+        "station",
+        "{ lead, month }"
+      ],
+      "returns": "schema/v1/blend-weights.json"
+    },
+    "blendEval": {
+      "args": [],
+      "returns": "schema/v1/blend-eval.json"
+    },
+    "models": {
+      "args": [],
+      "returns": "schema/v1/models.json"
+    },
+    "klaff": { "args": [], "returns": "schema/v1/klaff.json" },
+    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days }" }
+  }
+}

@@ -1,0 +1,35 @@
+# Lokale data og hemmeligheter skal aldri inn i repoet.
+node_modules
+.state/
+.wrangler/
+.dev.vars
+*.dev.vars
+.env*
+# Ekte kildefiler og eksporter holdes utenfor
+testdata/
+data/
+*.sql
+# OpenTofu
+**/.terraform/
+**/*.tfbackend
+infra/tokens/
+infra/*.tfplan
+infra/plan.bin
+worker-bundle/
+
+# Lokalt oppsett og nøkler (fra repo-malen)
+.claude/
+.vscode/
+.idea/
+.DS_Store
+*.pem
+*.key
+*.p12
+*.pfx
+infra/state.tfbackend
+public/vendor/
+
+# Nettlesertestene
+test-results/
+playwright-report/
+.source-terms

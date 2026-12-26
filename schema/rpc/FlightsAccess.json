@@ -1,0 +1,10 @@
+{
+  "$comment": "Kopi. Eies av Flylogg (hofstadnet/flights, contracts/rpc/FlightsAccess.json) og holdes lik der (hofstadnet/operations, contracts.json).",
+  "contract": "rpc/FlightsAccess/1",
+  "owner": "hofstadnet/flights",
+  "service": "flights",
+  "entrypoint": "FlightsAccess",
+  "methods": {
+    "hasWeatherAccess": { "args": ["email"], "returns": "true eller false. Ingen data om turer eller piloter" }
+  }
+}

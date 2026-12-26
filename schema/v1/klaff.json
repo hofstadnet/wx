@@ -1,0 +1,404 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:klaff",
+  "title": "Dager som kan klaffe",
+  "description": "En prøve (fc/src/klaff.js): hvor mye de neste dagene ligner dager det har gått bra på hvert startsted. En dag ingen fløy, er ukjent, ikke dårlig. Bare for eieren.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generated",
+    "trial",
+    "source",
+    "good_day",
+    "sites"
+  ],
+  "properties": {
+    "generated": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "trial": {
+      "const": true
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Krediteringen for værmodellen, fra databasen"
+    },
+    "good_day": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "km",
+        "above_takeoff_m"
+      ],
+      "properties": {
+        "km": {
+          "type": "number"
+        },
+        "above_takeoff_m": {
+          "type": "number"
+        }
+      }
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "lat",
+          "lon",
+          "takeoff_m",
+          "history",
+          "ready",
+          "reason",
+          "test",
+          "check",
+          "days"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "takeoff_m": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "days",
+                  "flown",
+                  "good",
+                  "seasons"
+                ],
+                "properties": {
+                  "days": {
+                    "type": "integer"
+                  },
+                  "flown": {
+                    "type": "integer"
+                  },
+                  "good": {
+                    "type": "integer"
+                  },
+                  "seasons": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "test": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "auc_good",
+                  "auc_flown",
+                  "auc_among_flown",
+                  "top20_good",
+                  "per_season",
+                  "bands"
+                ],
+                "description": "Prøven: lært på alle sesonger unntatt én, prøvd på den. AUC 0,5 er tilfeldig, 1 er perfekt",
+                "properties": {
+                  "auc_good": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "auc_flown": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "auc_among_flown": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "top20_good": {
+                    "type": "integer"
+                  },
+                  "per_season": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "bands": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "days",
+                        "good",
+                        "flown"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "integer"
+                        },
+                        "days": {
+                          "type": "integer"
+                        },
+                        "good": {
+                          "type": "integer"
+                        },
+                        "flown": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "days",
+              "high",
+              "high_flown",
+              "high_good"
+            ],
+            "description": "Etterkontrollen: poenget dagen før mot det som ble fløyet",
+            "properties": {
+              "days": {
+                "type": "integer"
+              },
+              "high": {
+                "type": "integer"
+              },
+              "high_flown": {
+                "type": "integer"
+              },
+              "high_good": {
+                "type": "integer"
+              }
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "lead_d",
+                "issued",
+                "thermal_top_m",
+                "score",
+                "chance",
+                "up",
+                "down",
+                "similar",
+                "band"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "lead_d": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "issued": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "thermal_top_m": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Hvor stor andel av dagene i historikken som lignet mindre på en god dag"
+                },
+                "chance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Sjansen for en god dag fra modellen. Grov, fordi dager ingen fløy telles som ikke gode"
+                },
+                "up": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "field",
+                      "label",
+                      "effect"
+                    ],
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "effect": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "down": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "field",
+                      "label",
+                      "effect"
+                    ],
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "effect": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "similar": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "date",
+                      "pilots",
+                      "km",
+                      "top_m",
+                      "good"
+                    ],
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "pilots": {
+                        "type": "integer"
+                      },
+                      "km": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "top_m": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "good": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "description": "De mest like dagene noen fløy"
+                },
+                "band": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "days",
+                        "good",
+                        "flown"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "integer"
+                        },
+                        "days": {
+                          "type": "integer"
+                        },
+                        "good": {
+                          "type": "integer"
+                        },
+                        "flown": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Dagene med så høye poeng i prøven: hvor mange, og hvor mange som ble gode og fløyet"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

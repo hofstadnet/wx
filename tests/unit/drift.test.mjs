@@ -1,0 +1,266 @@
+// Kontrollen av kilder og stasjoner, og sikkerhetskopi med gjenoppretting. Oppdiktede stasjoner, ingen nettverk.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { healthJob, ALERTS } from '../../src/health.js';
+import { backupJob, restore, pruneBackups, listBackups, CHUNK } from '../../src/backup.js';
+import { putStation, putFeed, stations } from '../../src/api.js';
+import { storeObs } from '../../src/harvest.js';
+import { rollupHours } from '../../src/history.js';
+import { FORMATS } from '../../src/formats/index.js';
+import { memoryD1 } from './helpers.mjs';
+
+const at = Date.UTC(2026, 6, 15, 18) / 1000;
+
+/** R2 i minnet, nok til testene. */
+function memoryR2() {
+  const m = new Map();
+  return {
+    m,
+    put: async (k, v) => { m.set(k, typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v)); },
+    get: async (k) => (m.has(k) ? { text: async () => new TextDecoder().decode(m.get(k)), arrayBuffer: async () => m.get(k).buffer.slice(0) } : null),
+    list: async ({ prefix }) => ({ objects: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }),
+    head: async (k) => (m.has(k) ? { key: k } : null),
+    delete: async (keys) => { for (const k of [].concat(keys)) m.delete(k); },
+  };
+}
+
+const series = (from, n, step, f) => Array.from({ length: n }, (_, i) => ({ time: from + i * step, ...f(i) }));
+
+test('kontrollen: stoppet kilde, fastlåst måler, ising mellom sensorer og lavt batteri', async () => {
+  const db = await memoryD1();
+  for (const [id, extra] of [['st-stopp', {}], ['st-fast', { lat: 68, lon: 16 }], ['st-vind', { lat: 68.1, lon: 16 }],
+    ['st-sonic', { lat: 68.5, lon: 15, place: 'sted-1', sensor: 'ultrasonic' }], ['st-cup', { lat: 68.5, lon: 15, place: 'sted-1', sensor: 'cup' }],
+    ['st-batt', {}], ['st-ok', {}]]) {
+    await putStation(db, id, { name: id, kind: 'official', ...extra });
+  }
+  await putFeed(db, 'f-stopp', { station: 'st-stopp', format: 'fields-now', url: 'https://example.invalid/a', enabled: true }, FORMATS);
+  await db.prepare(`UPDATE feeds SET last_obs = ?, period_s = 600 WHERE id = 'f-stopp'`).bind(at - 5 * 3600).run();
+  const from = at - 7 * 3600;
+  await storeObs(db, 'st-fast', series(from, 42, 600, () => ({ wind_ms: 0, gust_ms: 0, temp_c: -2 })));
+  await storeObs(db, 'st-vind', series(from, 42, 600, (i) => ({ wind_ms: 5 + (i % 3), temp_c: -2 })));
+  await storeObs(db, 'st-sonic', series(from, 42, 600, (i) => ({ wind_ms: 9 + (i % 2), temp_c: -3 })));
+  await storeObs(db, 'st-cup', series(from, 42, 600, (i) => ({ wind_ms: 2 + (i % 2), temp_c: -3 })));
+  await storeObs(db, 'st-batt', series(at - 10 * 86400, 48, 3600 * 5, (i) => ({ battery_v: i < 47 ? 4.0 : 3.3 })));
+  await storeObs(db, 'st-ok', series(from, 42, 600, (i) => ({ wind_ms: i % 4, temp_c: 5, battery_v: 4.0 })));
+  const r = await healthJob(db, at);
+  assert.deepEqual(r.stopped.map((s) => s.feed), ['f-stopp']);
+  assert.deepEqual(r.alerts, { 'st-stopp': 'stopped', 'st-fast': 'stuck', 'st-cup': 'icing', 'st-batt': 'battery' });
+  const list = await stations(db);
+  assert.equal(list.find((s) => s.id === 'st-cup').alert, ALERTS.icing);
+  assert.equal(list.find((s) => s.id === 'st-ok').alert, null);
+  // Null vind alene er ikke en feil når ingen i nærheten har vind
+  await db.prepare(`DELETE FROM obs WHERE station = 'st-vind'`).run();
+  assert.equal((await healthJob(db, at)).alerts['st-fast'], undefined);
+});
+
+test('sikkerhetskopien lages i biter over flere kjøringer og kan leses tilbake', async () => {
+  const db = await memoryD1();
+  const env = { WX_DB: db, RAW: memoryR2() };
+  await putStation(db, 'st-1', { name: 'Testfjellet', kind: 'official', source_ref: 'measurements:9001', sectors: '200-280' });
+  await putFeed(db, 'f-1', { station: 'st-1', format: 'fields-now', url: 'https://example.invalid/a', enabled: true }, FORMATS);
+  const H = Date.UTC(2026, 6, 1) / 1000;
+  await storeObs(db, 'st-1', series(H, CHUNK * 2 + 7, 60, (i) => ({ wind_ms: i % 10, temp_c: 4 })));
+  await rollupHours(db, H, H + 300 * 3600);
+  let r, runs = 0;
+  do { r = await backupJob(env, at); runs++; } while (!r.done && runs < 20);
+  assert.ok(r.done && runs >= 1);
+  const man = JSON.parse(new TextDecoder().decode(env.RAW.m.get(`backup/${r.date}/manifest.json`)));
+  assert.equal(man.rows.obs, CHUNK * 2 + 7);
+  assert.equal((await backupJob(env, at + 3600)).done, true, 'ingen ny kopi før det har gått en uke');
+  assert.deepEqual((await listBackups(env)).map((b) => b.date), [r.date]);
+  assert.deepEqual(await listBackups({ BACKUP: memoryR2() }), [], 'egen bøtte for kopier brukes når den finnes');
+  // Gjenoppretting til en tom database
+  const db2 = await memoryD1();
+  const out = {};
+  let step = { after: null }, n = 0;
+  do {
+    step = await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { after: step.after, maxParts: 2 });
+    for (const [t, v] of Object.entries(step.rows)) out[t] = (out[t] || 0) + v;
+    n++;
+  } while (!step.done && n < 50);
+  assert.ok(n > 1, 'gjenopprettingen går i flere kall');
+  assert.equal(out.obs, CHUNK * 2 + 7);
+  // Rader som finnes, skrives ikke over av eldre data fra kopien
+  await db2.prepare(`UPDATE stations SET name = 'Nyere navn' WHERE id = 'st-1'`).run();
+  await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { maxParts: 100 });
+  assert.equal((await db2.prepare(`SELECT name FROM stations WHERE id = 'st-1'`).first()).name, 'Nyere navn');
+  assert.deepEqual((await stations(db2, { owner: true })).map((s) => [s.id, s.sectors]), [['st-1', [{ from: 200, to: 280, quality: 'good' }]]]);
+  for (const t of ['obs', 'obs_hour', 'feeds']) {
+    const a = (await db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n, b = (await db2.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
+    assert.equal(b, a, t);
+  }
+  // Gamle kopier ryddes, nye blir
+  await env.RAW.put('backup/2026-01-01/manifest.json', '{}');
+  assert.equal(await pruneBackups(env.RAW, at), 1);
+  assert.ok(env.RAW.m.has(`backup/${r.date}/manifest.json`));
+  await assert.rejects(restore(env, '2020-01-01'), /fant ikke/);
+});
+
+test('skriving til API-et stoppes fra andre nettsteder og uten JSON', async () => {
+  const { sameSiteWrite } = await import('../../src/access.js');
+  const req = (method, h) => new Request('https://wx.example.invalid/api/admin/stations/x', { method, headers: h, body: method === 'PUT' ? '{}' : undefined });
+  assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', Origin: 'https://wx.example.invalid' })), true);
+  assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'application/json' })), true, 'verktøy uten nettleserhoder');
+  assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' })), false);
+  assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'application/json', Origin: 'https://annen.example.invalid' })), false);
+  assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'text/plain' })), false, 'skjema fra en annen side');
+  assert.equal(sameSiteWrite(req('DELETE', { 'Sec-Fetch-Site': 'same-site' })), false);
+  assert.equal(sameSiteWrite(req('DELETE', {})), true);
+});
+
+test('kvote brukt opp: ventetiden følger Retry-After, og målinger fra framtida forkastes', async () => {
+  const { plan } = await import('../../src/schedule.js');
+  const { harvestOne } = await import('../../src/harvest.js');
+  const feed = { id: 'f', station: 'st-1', format: 'fields-now', url: 'https://example.invalid/a', min_s: 60, max_s: 3600, fails: 0 };
+  const r429 = await harvestOne({}, feed, async () => new Response('nei', { status: 429, headers: { 'Retry-After': '7200' } }), at);
+  assert.deepEqual([r429.kind, r429.status, r429.retryAfter], ['error', 429, 7200]);
+  assert.equal(plan(feed, r429, at).next_at, at + 7200);
+  const rDate = await harvestOne({}, feed, async () => new Response('', { status: 503, headers: { 'Retry-After': new Date((at + 900) * 1000).toUTCString() } }), at);
+  assert.equal(rDate.retryAfter, 900);
+  assert.equal(plan(feed, { kind: 'error', status: 500 }, at).next_at, at + 60, 'uten Retry-After: vanlig ventetid');
+});
+
+test('feil klokke og vintertid: lokal tid regnes om riktig, og en fil fra framtida blir avvist', async () => {
+  const { harvestOne } = await import('../../src/harvest.js');
+  const { currentFile } = await import('./helpers.mjs');
+  const [w] = FORMATS['fields-now'].parse(currentFile({ mo: 1, d: 15, h: 14, mi: 0, s: 0 }), { tz: 'Europe/Oslo' });
+  assert.equal(w.time, Date.UTC(2026, 0, 15, 13) / 1000, 'vintertid, UTC+1');
+  const db = await memoryD1();
+  await putStation(db, 'st-1', { name: 'Test', kind: 'official' });
+  const feed = { id: 'f', station: 'st-1', format: 'fields-now', url: 'https://example.invalid/a' };
+  const local = new Date(at * 1000 + 2 * 3600e3 + 3 * 3600e3); // stasjonsklokka tre timer foran
+  const file = currentFile({ mo: local.getUTCMonth() + 1, d: local.getUTCDate(), h: local.getUTCHours(), mi: 0 });
+  await assert.rejects(harvestOne({ WX_DB: db }, feed, async () => new Response(file), at), /ingen gyldige verdier/);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n, 0);
+});
+
+test('samme måling to ganger gir én rad, og timeverdiene blir de samme ved ny utregning', async () => {
+  const db = await memoryD1();
+  await putStation(db, 'st-1', { name: 'Test', kind: 'official' });
+  const H = Date.UTC(2026, 6, 1, 10) / 1000;
+  const rows = series(H, 6, 600, (i) => ({ wind_ms: 3 + i, temp_c: 4 }));
+  await storeObs(db, 'st-1', rows);
+  await storeObs(db, 'st-1', rows);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n, 6);
+  await rollupHours(db, H, H + 3600);
+  const a = await db.prepare('SELECT * FROM obs_hour').all();
+  await rollupHours(db, H, H + 3600);
+  assert.deepEqual((await db.prepare('SELECT * FROM obs_hour').all()).results, a.results);
+  assert.equal(a.results[0].n, 6);
+});
+
+test('svar med mange stasjoner: stasjoner som oppdateres senere enn den raskeste, mister ingen målinger', async () => {
+  const { harvestOne, requestUrl } = await import('../../src/harvest.js');
+  const db = await memoryD1();
+  await putStation(db, 'st-a', { name: 'A', kind: 'official', source_ref: 'elements:ST90001' });
+  await putStation(db, 'st-b', { name: 'B', kind: 'official', source_ref: 'elements:ST90002' });
+  const feed = { id: 'f', station: '*', format: 'elements', url: 'https://kilde-a.example.invalid/observations/v0.jsonld?sources=ST90001,ST90002&referencetime=latest&maxage=PT6H' };
+  const u = new URL(requestUrl(feed, at));
+  assert.equal(u.searchParams.get('referencetime'), `${new Date((at - 2400) * 1000).toISOString().slice(0, 19)}Z/${new Date((at + 60) * 1000).toISOString().slice(0, 19)}Z`);
+  assert.equal(u.searchParams.get('maxage'), null);
+  const o = (sn, t, v) => ({ sourceId: `${sn}:0`, referenceTime: new Date(t * 1000).toISOString(), observations: [{ elementId: 'wind_speed', value: v, timeOffset: 'PT0H', timeResolution: 'PT10M' }] });
+  const T = at - (at % 600);
+  const r1 = await harvestOne({ WX_DB: db }, feed, async () => Response.json({ data: [o('ST90001', T, 3)] }), at);
+  assert.equal(r1.kind, 'new');
+  // Neste svar: A har ikke noe nytt, men B kommer sent med en måling som er eldre enn A sin nyeste
+  const r2 = await harvestOne({ WX_DB: db }, { ...feed, last_obs: T }, async () => Response.json({ data: [o('ST90001', T, 3), o('ST90002', T - 600, 5)] }), at + 60);
+  assert.equal(r2.kind, 'same');
+  assert.equal((await db.prepare(`SELECT wind_ms FROM obs WHERE station = 'st-b'`).first()).wind_ms, 5);
+});
+
+test('svaret i formatet elements for en full kilde holder seg under grensen for størrelse', async () => {
+  const { MAX_BYTES_MULTI: MAX_BYTES } = await import('../../src/harvest.js');
+  const { BATCH, ELEMENTS } = await import('../../src/discover.js');
+  // Slik ser én observasjon ut i svaret (med nivå og kvalitet), og 40 minutter gir høyst fem tidspunkt
+  const one = { elementId: 'max(wind_speed_of_gust PT10M)', value: -12.3, unit: 'm/s', level: { levelType: 'height_above_ground', unit: 'm', value: 10 },
+    timeOffset: 'PT0H', timeResolution: 'PT10M', timeSeriesId: 0, performanceCategory: 'C', exposureCategory: '2', qualityCode: 0 };
+  const data = [];
+  for (let s = 0; s < BATCH; s++) for (let t = 0; t < 5; t++) {
+    data.push({ sourceId: `ST9${String(s).padStart(4, '0')}:0`, referenceTime: '2026-12-25T04:50:00.000Z', observations: ELEMENTS.split(',').map(() => one) });
+  }
+  const body = JSON.stringify({ '@context': 'https://kilde-a.example.invalid/schema', '@type': 'ObservationResponse', apiVersion: 'v0', data });
+  assert.ok(body.length * 2 < MAX_BYTES, `${body.length} byte er for nær grensen ${MAX_BYTES}`);
+});
+
+test('kopien går videre når en fil alt finnes i den låste bøtta (kjøringen ble avbrutt før fremdriften ble lagret)', async () => {
+  const db = await memoryD1();
+  const bucket = memoryR2();
+  const put = bucket.put;
+  bucket.put = async (k, v) => { if (bucket.m.has(k)) throw new Error('låst'); return put(k, v); };
+  const env = { WX_DB: db, BACKUP: bucket };
+  await putStation(db, 'st-1', { name: 'Test', kind: 'official' });
+  const day = new Date(at * 1000).toISOString().slice(0, 10);
+  await put(`backup/${day}/stations/00000.ndjson.gz`, new Uint8Array([1]));
+  let r, n = 0;
+  do { r = await backupJob(env, at); n++; } while (!r.done && n < 10);
+  assert.equal(r.done, true);
+  assert.ok(bucket.m.has(`backup/${day}/manifest.json`));
+  // Den gamle, ugyldige filen brukes ikke: delen ble skrevet under et nytt navn, og kopien kan leses tilbake
+  assert.ok(bucket.m.has(`backup/${day}/stations/00000.ndjson.gz.1`));
+  const db2 = await memoryD1();
+  const back = await restore({ WX_DB: db2, BACKUP: bucket }, day, { maxParts: 100 });
+  assert.deepEqual([back.done, back.verified], [true, true]);
+  assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM stations').first()).n, 1);
+  bucket.put = async () => { throw new Error('nede'); };
+  bucket.head = async () => null;
+  await putStation(db, 'st-2', { name: 'X', kind: 'official' });
+  await assert.rejects(backupJob(env, at + 8 * 86400), /nede/);
+});
+
+test('gjenopprettingen stopper når en del mangler eller er endret, og sier ikke at den er ferdig', async () => {
+  const db = await memoryD1();
+  const bucket = memoryR2();
+  await putStation(db, 'st-1', { name: 'Test', kind: 'official' });
+  await storeObs(db, 'st-1', [{ time: at, wind_ms: 3 }, { time: at + 60, wind_ms: 4 }]);
+  let r, n = 0;
+  do { r = await backupJob({ WX_DB: db, BACKUP: bucket }, at); n++; } while (!r.done && n < 10);
+  const obsKey = [...bucket.m.keys()].find((k) => k.includes('/obs/'));
+  const saved = bucket.m.get(obsKey);
+  bucket.m.delete(obsKey);
+  await assert.rejects(restore({ WX_DB: await memoryD1(), BACKUP: bucket }, r.date), /mangler en del/);
+  bucket.m.set(obsKey, new Uint8Array([...saved, 0]));
+  await assert.rejects(restore({ WX_DB: await memoryD1(), BACKUP: bucket }, r.date, { maxParts: 100 }), /endret/);
+  bucket.m.set(obsKey, saved);
+  const db2 = await memoryD1();
+  const ok = await restore({ WX_DB: db2, BACKUP: bucket }, r.date, { maxParts: 100 });
+  assert.equal(ok.done, true);
+  assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM obs').first()).n, 2);
+  await assert.rejects(restore({ WX_DB: db2, BACKUP: bucket }, r.date, { after: 'backup/x' }), /ukjent fremdrift/);
+});
+
+test('kontrollen: kilden melder tomt batteri og stasjonen er stille, så kildens tekst blir varselet', async () => {
+  const db = await memoryD1();
+  await putStation(db, 'st-tom', { name: 'st-tom', kind: 'official' });
+  await putStation(db, 'st-tom-men-tall', { name: 'st-tom-men-tall', kind: 'official' });
+  await db.prepare(`UPDATE stations SET source_status = 'Lavt batteri: stasjonen sender ikke'`).run();
+  await storeObs(db, 'st-tom-men-tall', series(at - 1800, 3, 600, () => ({ wind_ms: 3 })));
+  const r = await healthJob(db, at);
+  assert.equal(r.alerts['st-tom'], 'Lavt batteri: stasjonen sender ikke');
+  assert.equal(r.alerts['st-tom-men-tall'], undefined);
+  assert.equal((await stations(db)).find((s) => s.id === 'st-tom').alert, 'Lavt batteri: stasjonen sender ikke');
+});
+
+test('batteriet: siste spenning lagres på stasjonen også når den er stille, med nivå, endring og varsel før dvale', async () => {
+  const db = await memoryD1();
+  for (const id of ['st-sover', 'st-faller', 'st-fin']) await putStation(db, id, { name: id, kind: 'official' });
+  // Timeverdier fra arkivet: sover har siste verdi 3,49 V for tre uker siden; faller går fra 3,95 til 3,75 V på en uke
+  const hourRow = (st, t, v) => db.prepare(`INSERT INTO obs_hour (station, hour, battery_v, n, src) VALUES (?, ?, ?, 1, 'test')`).bind(st, t, v).run();
+  const last = at - 21 * 86400;
+  for (let i = 0; i < 10; i++) await hourRow('st-sover', last - i * 86400, 3.49 + i * 0.03);
+  for (let i = 0; i < 10; i++) await hourRow('st-faller', at - 3600 - i * 86400, 3.75 + i * (0.2 / 7));
+  await storeObs(db, 'st-fin', series(at - 7200, 3, 600, () => ({ battery_v: 4.05, wind_ms: 2 })));
+  await db.prepare(`UPDATE stations SET battery_at = 0 WHERE id IN ('st-sover', 'st-faller')`).run();
+  const r = await healthJob(db, at);
+  const list = await stations(db);
+  const b = (id) => list.find((s) => s.id === id).battery;
+  assert.equal(b('st-sover').voltage_v, 3.49);
+  assert.equal(b('st-sover').level, 'low');
+  assert.equal(b('st-sover').time, new Date(last * 1000).toISOString());
+  assert.equal(r.alerts['st-sover'], 'Lavt batteri: 3,49 V');
+  assert.ok(b('st-faller').trend_v_per_day < -0.02);
+  assert.equal(r.alerts['st-faller'], 'battery_falling');
+  assert.equal(list.find((s) => s.id === 'st-faller').alert, ALERTS.battery_falling);
+  assert.equal(b('st-fin').level, 'ok');
+  assert.equal(r.alerts['st-fin'], undefined);
+  assert.equal(list.find((s) => s.id === 'st-ok'), undefined);
+});

@@ -1,0 +1,9 @@
+{
+  "name": "flytting",
+  "private": true,
+  "description": "Kopierer hemmelighetene kryptert til et nytt repo (.github/workflows/flytting.yml)",
+  "type": "module",
+  "dependencies": {
+    "libsodium-wrappers": "0.8.4"
+  }
+}

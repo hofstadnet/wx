@@ -1,0 +1,147 @@
+# Drift
+
+## Sikkerhetskopi og gjenoppretting
+
+Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato>/` i bøtta `wx-backup` (binding
+`BACKUP`). Kopiene er låst i 30 dager og slettes av R2 etter 36.
+For de siste 30 dagene kan Time Travel i D1 også brukes.
+
+Gjenoppretting, som eier, innlogget på værsiden:
+
+1. Åpne utviklerverktøyet i nettleseren på værsiden og se hvilke kopier som finnes:
+   `await (await fetch('/api/admin/backups')).json()`
+2. Les en kopi tilbake, i biter. Løkken stopper ved feil, ved et svar uten fremdrift og når `done` er `true`:
+   ```js
+   let r = { after: null };
+   for (;;) {
+     const res = await fetch('/api/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({ date: '2026-12-25', after: r.after }) });
+     const next = await res.json();
+     if (!res.ok || next.error) { console.error('stoppet', next.error, 'siste del:', r.after); break; }
+     if (!next.done && next.after === r.after) { console.error('ingen fremdrift', r.after); break; }
+     console.log(next.rows);
+     r = next;
+     if (r.done) { console.log('ferdig', r.verified ? 'og kontrollert mot manifestet' : '(eldre kopi uten kontroll)'); break; }
+   }
+   ```
+   Hver del kontrolleres mot manifestet (sha-256 og antall rader) før den leses inn, og første kall kontrollerer at alle
+   delene finnes. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
+   Rader som finnes, beholdes. Gjør det derfor mot en tom database, eller etter at Time Travel har satt databasen
+   tilbake til før feilen, så de nyeste dataene ikke blandes med eldre.
+3. Er databasen ødelagt eller slettet: lag en tom database med `infra/` (apply), publiser Workeren, og gjør steg 2.
+   Tabellene lages av seg selv.
+
+## Stasjoner uten temperaturmåler
+
+Kontrollen (`healthJob`) merker en stasjon `no_temp` når alle temperaturene siste døgn er 0,0 (minst 24 målinger).
+Da lagres 0,0 som manglende fra og med det døgnet, og radene merkes `temp_masked = 1`. Eldre målinger røres ikke.
+Kontrollen skriver, så den kjøres bare med POST på `/api/admin/health`. Var merkingen feil, settes verdiene tilbake med
+`UPDATE obs SET temp_c = 0, temp_masked = 0 WHERE station = ? AND temp_masked = 1` (og det samme for `obs_hour`).
+
+## Kvoter og pauser
+
+- Feil fra en kilde gir dobbel ventetid for hver feil på rad (høyst 6 timer, eller `min_s` om den er lengre), og aldri
+  kortere enn `Retry-After` (som godtas opptil 30 dager).
+- Hver kilde reserveres i databasen rett før kallet, så to kjøringer som overlapper, ikke henter den samme. Nye hentinger
+  startes ikke etter 40 sekunder i en kjøring.
+- Henting bakover sjekker at kilden er slått på rett før hvert kall, også for perioder som alt står i køen.
+- Kilder med nøkkel må bruke https, både når de lagres og rett før kallet.
+- Formatene `fields-hour` og `html-table` har ikke eget tidsstempel. Uten `Last-Modified` lagres ingenting.
+- Henting bakover (`backfill` og `backfill-archive`) teller ikke 429 og 5xx som forsøk, men tar pause så lenge kilden
+  ber om, ellers en time (`app_kv` `backfill:series` og `backfill:archive`).
+- Henting bakover i formatet `elements` tar timeverdier, et kvartal per kall. Gir et svar verdier, men verken temperatur eller vind
+  (vanlig for veistasjoner), hentes perioden på nytt med verdier hvert tiende minutt, 20 dager per kall, og timeverdien er
+  målingen ved hel time (`backfill.res`). Perioder med høyere `backfill.prio` hentes først. Den settes rett i databasen
+  når en analyse trenger noen stasjoner og år tidlig.
+
+## Varsel på e-post
+
+Kontrollen av stasjonene (hvert time, min 13) setter et varsel når en stasjon stopper, måleren står fast, det kan være
+ising, batteriet er lavt, eller kilden selv melder feil (for eksempel tomt batteri) og stasjonen ikke har gitt tall på to
+timer. For batteriet varsles det under 3,6 V («Lavt batteri: 3,55 V»), og før det når spenningen faller så raskt at den
+når 3,45 V (dvale) innen 14 døgn. Siste spenning lagres på stasjonen (`battery_v`, `battery_at`, `battery_trend`). En
+stasjon kommer med når den har spenning i målingene siste 30 døgn, eller alt har en lagret verdi. Eieren kan velge varsel på e-post per stasjon (`notify` i `PUT /api/admin/stations/{id}`, bare synlig for
+eieren). Én e-post per kjøring med alle endringene, og samme varsel sendes bare én gang (`stations.notified`).
+Treghet, så et varsel som slår av og på ikke gir e-post hver time: «i orden igjen» sendes først etter to kjøringer på rad
+uten varsel (`notify_ok`), og samme varsel sendes høyst én gang per seks timer per stasjon (`notify_last`,
+`notify_at`). Feiler sendingen, prøves den igjen neste time.
+
+Sonen har e-postruting hos Cloudflare, så Workeren kan sende gratis til bekreftede mottakeradresser der, uten nye
+DNS-poster (bindingen `EMAIL` i `wrangler.jsonc`). Avsenderen er `varsel@` på domenet over `WX_HOSTNAME`, om ikke
+hemmeligheten `ALERT_FROM` sier noe annet. Det er av til hemmeligheten `ALERT_TO` finnes i miljøet `production`, med en
+adresse som er bekreftet under Email Routing → Destination addresses. Adressen står aldri i repoet. Etter at den er lagt
+inn, må Workeren publiseres på nytt (kjør `ci.yml` på main).
+
+Testvarsel: legg `app_kv` `notify:test` (hvilken som helst verdi) i databasen. Neste kontroll (min 13) sender én
+e-post merket TESTVARSEL og sletter nøkkelen.
+
+## Skrevne rader
+
+Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften
+lav skriver innsamleren ikke målinger vi alt har fra veistasjonene, og timeverdiene skrives bare når de er endret.
+Utregningen av de siste 26 timene hver time koster derfor bare lesing. Fordelingen per spørring finnes i GraphQL-tabellen
+`d1QueriesAdaptiveGroups` (sum `rowsWritten`, gruppert på `query`).
+
+## Leste rader
+
+Lesing i D1 koster også over det som er med i planen. Med tusenvis av stasjoner leser en spørring som går gjennom
+hele `stations` eller `backfill` i hvert kall, millioner av rader i timen. Jobbene finner derfor stasjonene via
+indeksene `stations_source_ref`, `feeds_station` og `backfill_todo` (src/schema.js), og spørringer med `LIKE 'elements:%'`
+er skrevet som et intervall (`source_ref >= 'elements:' AND source_ref < 'elements;'`), som kan bruke indeksen. Lister fra
+kilden kobles til stasjonene fra `json_each`. Sjekk nye spørringer med `EXPLAIN QUERY PLAN`: `SCAN` av en stor tabell
+i en jobb som går hvert minutt, er nesten alltid feil. Leste rader per spørring står i `d1QueriesAdaptiveGroups`
+(sum `rowsRead`).
+
+## Stasjonslista: hurtiglager og endringer
+
+`/api/v1/stations` bygges høyst hvert 20. sekund per visning (eier og andre) og isolat (src/stationcache.js), og
+lista for eieren gis aldri til andre. Siden henter hele lista når den åpnes og hvert tiende minutt, og ellers bare
+stasjonene som er endret siden lista den har (`?since=<built>`). Det gir rundt en tidel av bytene hvert minutt. En
+endring fra eieren under `/api/admin/` tømmer hurtiglageret. Lista som brukes uten dekning, lagres i nettleseren ved
+hel liste og når siden skjules, ikke hvert minutt.
+
+Hurtiglageret tømmes bare i isolatet som fikk endringen. Gjør eieren en stasjon privat, kan andre isolater derfor vise
+den til vanlige brukere i inntil 20 sekunder. Endringene med `since` tas med fra to sekunder før byggetiden, fordi
+isolatene har litt ulik klokke: en stasjon kan komme to ganger, men hoppes aldri over.
+
+Feiler spørringen mot D1, for eksempel når databasen er opptatt, gis det siste gode svaret i inntil ti minutter til
+eieren og ett minutt til andre (så en stasjon som nettopp er gjort privat, ikke blir stående lenge). Loggen
+får da `stale: true` og en kort kode (feilnavn og D1-kode, `src/errors.js`), aldri feilteksten.
+
+## Kildene og oppsettet i databasen
+
+Ingenting om kildene står i repoet ([beslutning 0016](decisions/0016-kildene-bare-i-databasen.md)). Det ligger i D1 og
+legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), aldri i koden:
+
+| Hvor | Hva |
+|---|---|
+| `sources` | Én rad per kilde: `label` (navnet som vises), `tag` (kort merke på kartet), `grp`/`grp_label` (gruppen i filteret), `local` (1 = rundt merke), `credit` og `credit_url` (krediteringen kilden krever), `config` (JSON `{ prefix, kind, tz }` for stasjoner kilden selv lister og som legges inn automatisk), `sort` |
+| `feeds` | Hentingene: `format`, `url`, `auth` (navnet i `auth_keys`), `source` (kilden) |
+| `stations` | Stasjonene, med `credit`, `credit_url`, `source_ref` (`<format>:<id>` for svar med mange stasjoner) og `source` |
+| `auth_keys` | Nøklene: `name` (navnet på hemmeligheten), `host` (den eneste verten nøkkelen sendes til), `mode` (`basic-user`, `query`, `query-pair`, `body`), `param`/`param2` (parameterne), `extra` (JSON `{ "header", "secret" }` for en hemmelighet til i et hode). Skrives aldri fra API-et |
+| `app_kv` `discover` | Automatisk innlegging i formatet `elements`: `{ source, base, auth, prefix, feed_prefix, id_pattern, road_holder, tz }` |
+| `app_kv` `backfill` | Henting bakover: `{ series: { base, auth, src }, archive: { url, auth, src } }` (`url` med `{ref}`, `{from}`, `{to}`) |
+| `app_kv` `basemap` | Bakgrunnskartet: `{ layers: [{ tile, credit, credit_url, min_zoom, max_zoom }] }`, flisene går gjennom Workeren |
+| `app_kv` `reanalysis`, `elevation` | Modellværet til turene `{ url, model }` og høydemodellen `{ url }` |
+| `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
+| `app_kv` `format-alias` | Bare under et bytte: eldre format-id → ny, så kilder virker mens `feeds.format` endres |
+| `fc_kv` `models`, `model-api` (wx-fc) | Værmodellene (`id`, `api`, `label`, `thermal`; rekkefølgen gir fargen) og adressene og krediteringen til leverandøren |
+
+Uten oppsett hopper jobben som trenger det, over (`mangler oppsett`), og resten virker.
+
+### Ny kilde med nøkkel (for eksempel en lokal stasjon med eierens nøkler)
+
+1. Legg inn kilden i `sources` med navn og kreditering slik kilden krever.
+2. Legg inn nøkkelen i `auth_keys`: et nytt navn (store bokstaver, for eksempel `KILDE_EIER`), verten og måten.
+   For verdier i to deler (`query-pair`) er verdien `<del1>:<del2>`.
+3. Legg verdien inn i hemmeligheten `FEED_KEYS` i miljøet `production` (JSON, `{"KILDE_EIER": "…"}`, sammen med de
+   andre nøklene), og publiser på nytt (kjør `ci.yml` på main). Nøkler som ikke er med, blir stående i Workeren.
+4. Legg inn stasjonen og kilden på styringssiden (`/stasjoner.html`): format, adresse uten nøkkel, nøkkelnavnet og
+   kilden. La «Hent» være av til eieren har sagt ja, og bruk testknappen før den slås på.
+5. Legg ordet inn i ordlista (`SOURCE_TERMS`) hvis det er en ny kilde, så sjekken stopper navnet i repoet.
+
+## Samme måler fra to kilder
+
+Noen målere leveres av to kilder. Sett `stations.duplicate_of` på den ene til id-en til stasjonen som skal vises. Da
+er den borte fra stasjonslista, mens målingene og historikken blir liggende og kan hentes med id-en. Velg den med
+tettest målinger. Merk bare par der det sikkert er samme måler: samme navn og høyde og noen få meter fra hverandre.

@@ -1,0 +1,56 @@
+// Oppsett for værtjenesten. Adressen, Access-teamet og database-id-en står ikke her: publiseringen (ci.yml) setter
+// dem fra repovariablene WX_HOSTNAME og ACCESS_TEAM_DOMAIN og fra Cloudflare.
+// Lokalt: npm run dev   ·   Publisering: jobben deploy i .github/workflows/ci.yml
+// D1-databasen, R2-bøtta og Access-appen lages av OpenTofu i infra/. Id-ene under kommer fra «tofu output».
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wx",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-21",
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "routes": [{ "pattern": "wx.example.invalid", "custom_domain": true }],
+  // Bare via egen adresse, der Access står foran alt
+  "workers_dev": false,
+  "preview_urls": false,
+  "dev": { "ip": "127.0.0.1", "port": 4342, "local_protocol": "http", "host": "localhost" },
+  // Fra publiseringen (ci.yml): OWNER_EMAIL, ALLOWED_USERS, USER_AGENT fra miljøet production, ACCESS_TEAM_DOMAIN fra
+  // repovariabelen, og ACCESS_AUD og database_id hentet fra Cloudflare.
+  "d1_databases": [
+    // database_id fra «tofu output d1_database_id» i infra/
+    { "binding": "WX_DB", "database_name": "wx", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  // Varsel på e-post (src/notify.js). Sender bare til bekreftede mottakeradresser i e-postrutingen til sonen, og bare
+  // når hemmeligheten ALERT_TO finnes
+  "send_email": [{ "name": "EMAIL" }],
+  "r2_buckets": [
+    // Rådata urørt, så målingene kan regnes ut på nytt
+    { "binding": "RAW", "bucket_name": "wx-raw" },
+    // Sikkerhetskopiene (src/backup.js), låst i 30 dager (infra/main.tf)
+    { "binding": "BACKUP", "bucket_name": "wx-backup" }
+  ],
+  // Tilgangen: Flylogg svarer ja eller nei på om en adresse har tilgang (FlightsAccess.hasWeatherAccess), så det bare
+  // finnes én tilgangsliste (src/access.js)
+  // FC: varselmodulen (fc/, beslutning 0011), egen Worker med egen database. Publiseres før wx.
+  // STATUS: den felles statussiden (Workeren hofstadnet-status), som får sammendraget hvert femte minutt (src/status.js,
+  // docs/status.md, beslutning 0012)
+  "services": [
+    { "binding": "FLIGHTS", "service": "flights", "entrypoint": "FlightsAccess" },
+    { "binding": "FC", "service": "wx-fc", "entrypoint": "FcApi" },
+    { "binding": "STATUS", "service": "hofstadnet-status", "entrypoint": "StatusIngest" }
+  ],
+  // Fartsgrensen per token på /api/token/v1/ og /api/mcp (src/tokenapi.js, beslutning 0010). limit må være lik
+  // PER_MINUTE der. namespace_id er et tall vi velger selv, unikt på kontoen (Flylogg bruker 4341).
+  // IP_LIMIT: alle kall med token fra samme adresse (PER_MINUTE_IP), så påfunne tokener stoppes før databasen.
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "4342", "simple": { "limit": 60, "period": 60 } },
+    { "name": "IP_LIMIT", "namespace_id": "4343", "simple": { "limit": 300, "period": 60 } }
+  ],
+  // Innsamleren ser hvert minutt etter kilder som er klare (feeds.next_at). Takten læres per kilde (src/schedule.js).
+  "triggers": { "crons": ["* * * * *"] },
+  // Logger uten IP, nettleserinfo og adresser. invocation_logs og traces tar med hele adressen og er av.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },
+    "traces": { "enabled": false }
+  }
+}
