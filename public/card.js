@@ -1,7 +1,7 @@
 // Stasjonskortet, den kompakte raden og retningsringen. Brukes av lista, kartet og stasjonssiden.
 
 import { el, svgEl, num, ageText, credit, QUALITY_TEXT, batteryInfo } from './lib.js';
-import { camMark, camButton, cameraStrip } from './camera.js';
+import { camButton, camRestore, cameraStrip } from './camera.js';
 import { LEVELS, windLevel, gustiness, compass, sectorMatch, parseSectors, SECTOR_TEXT, SECTOR_SYMBOL, windTrend, SITES, SOURCES, sourceOf, freshness, doubtful, sourceKind, SOURCE_TAG, cadenceText, sensorText, compareSensors, sensorName, siteKind, siteLabel } from './wind.js';
 
 export const kmText = (km) => (km == null ? null : km < 10 ? `${num(km)} km` : `${Math.round(km)} km`);
@@ -146,7 +146,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   const head = el('div', 'card-head');
   const title = el(link ? 'a' : 'div', 'card-title', null, el(big ? 'h1' : 'h3', 'name', s.name), meta(s, ctx.km(s)));
   if (link) title.href = `#/stasjon/${encodeURIComponent(s.id)}`;
-  head.append(title, camButton(s) || '', starButton(s, ctx));
+  head.append(title, (big ? null : camButton(s, art)) || '', starButton(s, ctx));
   art.append(head);
 
   const ageEl = el('p', `age${fr === 'old' && o ? ' old' : stale ? ' old' : ''}`);
@@ -237,14 +237,14 @@ export function row(s, ctx, { area = false, placeName = null } = {}) {
     el('span', 'row-dir-t', o?.dir_deg == null || calm ? '–' : compass(o.dir_deg)));
   a.append(
     el('span', 'row-lvl', level ? LEVELS[level].symbol : '–'),
-    el('span', 'row-name', null, el('span', 'name', placeName ? sensorName(s, placeName) : s.name, camMark(s)), meta(s, ctx.km(s), { area })),
+    el('span', 'row-name', null, el('span', 'name', placeName ? sensorName(s, placeName) : s.name), meta(s, ctx.km(s), { area })),
     el('span', 'row-wind', null, el('strong', null, num(o?.wind_ms)), el('span', 'meta', `kast ${num(o?.gust_ms)}`)),
     dir,
   );
   const age = el('span', `row-age${stale || s.alert ? ' old' : ''}`, s.status ? `⚠ ${s.status}` : [o ? (stale ? `⚠ ${ageText(o.time)}` : ageText(o.time)) : 'Ingen målinger', s.alert ? `⚠ ${s.alert}` : null].filter(Boolean).join(' · '));
   a.append(age);
   if (cadenceText(s) === 'timeverdier' && !s.status) age.append(el('span', 'cad', ' · time'));
-  li.append(a, starButton(s, ctx));
+  li.append(a, el('span', 'row-act', null, camButton(s, li), starButton(s, ctx)));
   // Kilden med lenke til stasjonens side ved tallene på hver rad (noen kilder krever det)
   // Samme sted: gruppert står stedsnavnet over radene, ellers en kort merknad. Varsel når målerne spriker.
   if (s.also?.length) {
@@ -254,6 +254,7 @@ export function row(s, ctx, { area = false, placeName = null } = {}) {
     if (note.childNodes.length) li.append(note);
   }
   if (s.credit || s.credit_url) li.append(el('span', 'row-credit', null, credit(s, { short: true })));
+  camRestore(s, li);
   return li;
 }
 

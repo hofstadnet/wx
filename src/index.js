@@ -12,7 +12,7 @@ import { overlayInfo, overlayTile } from './overlay.js';
 import { airspace } from './airspace.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
-import { cameraImage, cameraMap } from './cameras.js';
+import { cameraImage, cameraMap, cameraJob } from './cameras.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -302,6 +302,8 @@ export default {
     if (min % 5 === 1) ctx.waitUntil(runJob(env, 'backfill-archive', () => archiveBackfillJob(env)));
     // Nye åpne stasjoner i områdene, ett område hvert femte minutt (gjør ingenting når alle er sjekket den siste uka)
     if (min % 5 === 3) ctx.waitUntil(runJob(env, 'discover', () => discoverJob(env)));
+    // Kameralistene (src/cameras.js): sjekkes 23 over hver time, hver liste hentes når den er gammel nok (standard daglig)
+    if (min === 23) ctx.waitUntil(runJob(env, 'cameras', () => cameraJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
     // Tokenene til API-et: utløpte og de til adresser uten tilgang (src/tokenapi.js)
