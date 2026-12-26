@@ -215,8 +215,9 @@ export function slo(api, fresh, at = nowS()) {
 }
 
 // Varsel når feilbudsjettet brukes opp fort: i dag og i går har minst 2 % av kallene feilet (fire ganger det målet
-// tåler) og minst 10, og den siste feilen er nyere enn seks timer. Uten nye feil blir det ok igjen av seg selv.
-const BURN = { rate: 4, min: 10, fresh: 6 * 3600, recentMin: 3, recent: 15 * 60 };
+// tåler) og minst 10, og den siste feilen er nyere enn 30 minutter. Uten nye feil blir det ok igjen av seg selv etter en halvtime, så
+// tilstanden viser det som skjer nå. Utfallet står fortsatt som hendelse i Logg på statussiden.
+const BURN = { rate: 4, min: 10, fresh: 30 * 60, recentMin: 3, recent: 15 * 60 };
 export function burning(api, at = nowS()) {
   const l = api.filter((d) => d.day >= dayOf(at - DAY)), errors = l.reduce((t, d) => t + d.errors, 0), n = l.reduce((t, d) => t + d.n, 0);
   const last = Math.max(0, ...l.map((d) => d.last_error || 0));
