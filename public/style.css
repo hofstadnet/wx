@@ -714,3 +714,32 @@ body.split #map { height: 100%; }
 #map-view:has(#map-sheet:not([hidden])) .map-ov { display: none; }
 .source-note .credit a { font-weight: 400; color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }
 .src-name .credit { color: var(--ink); }
+/* Skew-T (public/termikk.js) */
+.snd-iso { stroke: var(--line); stroke-width: 1; }
+.snd-moist { fill: none; stroke: var(--soft); stroke-width: .6; stroke-dasharray: 1 3; opacity: .5; }
+.snd-mix { fill: none; stroke: var(--ok); stroke-width: .6; stroke-dasharray: 4 4; opacity: .35; }
+.snd-dry { fill: none; }
+.snd-parcel { fill: none; }
+.snd-wet { stroke-dasharray: 1 3; stroke-width: 2.5; }
+.snd-ctop { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.snd-ctop-t { fill: var(--warn); }
+.snd-inv { fill: var(--warn); opacity: .14; }
+.snd-stable { opacity: .07; }
+.snd-inv-t { fill: var(--warn); font-size: 11px; }
+.snd-shear { fill: none; stroke: var(--warn); stroke-width: 2; }
+.snd-wv { fill: var(--ink); font: 600 12px var(--mono); }
+.snd-w.w-mid .snd-arrow { stroke: var(--warn); }
+.snd-w.w-hi .snd-arrow { stroke: var(--bad, var(--warn)); stroke-width: 2.5; }
+.snd-w.w-hi .snd-wv { fill: var(--warn); }
+.snd-step { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.sounding-page .snd-step button { min-height: 40px; min-width: 64px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 14px var(--body); cursor: pointer; }
+.sounding-page .snd-step button:disabled { opacity: .4; cursor: default; }
+.snd-when { flex: 1; text-align: center; font-weight: 600; }
+.snd-layers { color: var(--warn); margin: 0 0 4px; min-height: 1.2em; }
+.snd-point { margin: 4px 0 8px; }
+.snd-legend .k-inv::before { border-color: var(--warn); border-top-width: 6px; opacity: .4; }
+.snd-legend .k-sh::before { border-color: var(--warn); width: 6px; height: 12px; border: 2px solid var(--warn); border-left: 0; }
+.map-point-pop .leaflet-popup-content-wrapper, .map-point-pop .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+.map-point { display: grid; gap: 6px; font: 14px var(--body); }
+.map-point a { font-weight: 600; min-height: 32px; display: inline-flex; align-items: center; }
+.snd-verify:empty { display: none; }

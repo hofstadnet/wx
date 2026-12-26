@@ -136,6 +136,16 @@ export const test = base.extend({
           days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
       }
       if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+      if (u.pathname === '/api/v1/sounding') {
+        const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+        if (lat < 54) return r.fulfill({ status: 404, json: { error: 'Punktet er utenfor området' } });
+        const d = thermal(null, u.searchParams.get('model') || 'modell-a');
+        const cell = { lat: Math.round(lat / 0.05) * 0.05, lon: Math.round(lon * 10) / 10 };
+        for (const h of d.hours) Object.assign(h, cell, { elevation_m: 650 });
+        // Inversjon over toppen og vindskjær høyere opp, så de vises i diagrammet
+        for (const h of d.hours) { h.levels[2] = { ...h.levels[2], temp_c: h.levels[1].temp_c + 1.5 }; h.levels[3] = { ...h.levels[3], wind_ms: 16, dir_deg: 320 }; }
+        return r.fulfill({ json: { ...d, station: null, name: null, ...cell, elevation_m: 650 } });
+      }
       const th = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/);
       if (th) {
         if (th[2] === 'thermal-verify') return r.fulfill({ json: [{ station: th[1], model: 'modell-a', lead_d: 0, n: 42, base_bias_m: 120, base_mae_m: 260, lapse_n: 40, lapse_bias: -0.4 }] });
