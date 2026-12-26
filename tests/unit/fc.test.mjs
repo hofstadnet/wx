@@ -507,3 +507,36 @@ test('uten oppsett i fc_kv hentes ingenting, og oppsettet leses fra fc_kv', asyn
   assert.equal(c.api.runs_url, TEST_API.runs_url);
   useTestModels();
 });
+
+test('flyværet: to atskilte tidsrom blir ikke til ett', () => {
+  const now = Date.UTC(2026, 5, 1, 4); // 06 norsk tid
+  const rainy = new Set([Date.UTC(2026, 5, 1, 11), Date.UTC(2026, 5, 1, 12)]); // timene som slutter kl. 13 og 14
+  const hrs = fcHours(now, { model: ['modell-a'] }).map((h) => (rainy.has(Date.parse(h.valid)) ? { ...h, precip_mm: 2 } : h));
+  const d = rateSite(SITE, hrs, {}, now)[0];
+  assert.deepEqual(d.best, [10, 18], 'best spenner fortsatt over hele dagen');
+  assert.deepEqual(d.periods, [{ from: '2026-06-01T07:00:00Z', to: '2026-06-01T10:00:00Z' }, { from: '2026-06-01T12:00:00Z', to: '2026-06-01T16:00:00Z' }]);
+  // En time som mangler i varselet, deler også tidsrommet
+  const gap = fcHours(now, { model: ['modell-a'] }).filter((h) => Date.parse(h.valid) !== Date.UTC(2026, 5, 1, 10));
+  assert.equal(rateSite(SITE, gap, {}, now)[0].periods.length, 2);
+  // Uenige modeller: bare timer minst halvparten har innenfor, teller
+  const split = fcHours(now, { model: ['modell-a', 'modell-b', 'modell-c'], wind: (m) => (m === 'modell-a' ? 4 : 9) });
+  assert.deepEqual(rateSite(SITE, split, {}, now)[0].periods, []);
+  // Ingen timer innenfor grensene
+  assert.deepEqual(rateSite(SITE, fcHours(now, { dir: 90 }), {}, now)[0].periods, []);
+});
+
+test('flyværet: tidsrommene følger klokkeomstillingen og midnatt', () => {
+  for (const [now, hour] of [[Date.UTC(2026, 2, 29, 3), 7], [Date.UTC(2026, 9, 25, 3), 8]]) { // vår (UTC+2) og høst (UTC+1)
+    const d = rateSite(SITE, fcHours(now, { model: ['modell-a'] }), {}, now)[0];
+    assert.equal(d.periods.length, 1);
+    assert.equal(new Date(d.periods[0].from).getUTCHours(), hour, 'starter kl. 09 norsk tid');
+    assert.equal(d.date, new Date(now).toISOString().slice(0, 10));
+  }
+  // Rett før midnatt: i dag har bare passerte timer, dagene er regnet fra norsk dato
+  const late = Date.UTC(2026, 5, 1, 21, 30); // 23:30 norsk tid
+  const d = rateSite(SITE, fcHours(late, { model: ['modell-a'], from: late - 18 * 3600e3 }), {}, late);
+  assert.equal(d[0].date, '2026-06-01');
+  assert.equal(d[0].reason, 'past');
+  assert.equal(d[1].date, '2026-06-02');
+  assert.equal(d[1].periods.length, 1);
+});
