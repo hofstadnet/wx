@@ -187,26 +187,35 @@ const INDEXES = [
 // tidsrom går i stedet stasjon for stasjon i primærnøkkelen (station, time), se OBS_SINCE i src/history.js.
 const DROPPED = [`DROP INDEX IF EXISTS obs_time`];
 
-// Én gang per database og isolat
-const ready = new WeakMap();
+// Én gang per database og isolat. Bare at skjemaet ER sjekket huskes, aldri et løfte som venter: et løfte som startes
+// i ett kall (cron, RPC fra varselmodulen, en forespørsel) og deles med andre, henger for alltid hvis det første kallet
+// avsluttes underveis, og da feilet alle senere kall i isolatet til neste publisering (500 på stasjonene, des. 2026).
+// To kall samtidig ved kald start sjekker derfor hver for seg; alt er idempotent (IF NOT EXISTS, addColumn).
+const done = new WeakSet();
 
-export function ensureSchema(db) {
-  let p = ready.get(db);
-  if (!p) {
-    p = (async () => {
-      await db.batch(TABLES.map((s) => db.prepare(s)));
-      for (const [table, col, def] of COLUMNS) await addColumn(db, table, col, def);
-      await db.batch(INDEXES.map((s) => db.prepare(s)));
-      await db.batch(DROPPED.map((s) => db.prepare(s)));
-    })().catch((e) => { ready.delete(db); throw e; });
-    ready.set(db, p);
+export async function ensureSchema(db) {
+  if (done.has(db)) return;
+  await db.batch(TABLES.map((s) => db.prepare(s)));
+  // Én PRAGMA per tabell, ikke per kolonne
+  const have = new Map();
+  for (const [table, col, def] of COLUMNS) {
+    if (!have.has(table)) have.set(table, new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name)));
+    if (!have.get(table).has(col)) { await addColumn(db, table, col, def); have.get(table).add(col); }
   }
-  return p;
+  await db.batch(INDEXES.map((s) => db.prepare(s)));
+  await db.batch(DROPPED.map((s) => db.prepare(s)));
+  done.add(db);
 }
 
 export async function addColumn(db, table, col, def) {
   const { results } = await db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!results.some((r) => r.name === col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`).run();
+  if (results.some((r) => r.name === col)) return;
+  try {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`).run();
+  } catch (e) {
+    // Et annet kall la den til samtidig
+    if (!/duplicate column/i.test(String(e?.message))) throw e;
+  }
 }
 
 // Måleverdiene, med samme navn og enheter som i datakontrakten (docs/kontrakt.md)
