@@ -6,6 +6,18 @@ Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato
 `BACKUP`). Kopiene er låst i 30 dager og slettes av R2 etter 36.
 For de siste 30 dagene kan Time Travel i D1 også brukes.
 
+Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny tabell som ikke har et valg:
+
+| Valg | Tabeller | Ved gjenoppretting |
+|---|---|---|
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
+| Kopieres ikke | `api_tokens`, `metrics_*` | Brukerne lager nye tokens, så utløpte eller slettede tilganger ikke kommer tilbake. Driftstallene begynner på nytt |
+
+Kopien har ingen hemmeligheter. `auth_keys` har bare navnet på hver hemmelighet og verten den sendes til, så nøklene til
+kildene legges inn i Workeren på nytt (`wrangler secret put` med navnene fra `auth_keys`). Varselmodulen `wx-fc` har
+egen database og lager varslene på nytt fra modellene. Luftrommet hentes på nytt av `hofstadnet-airspace`.
+
 Gjenoppretting, som eier, innlogget på værsiden:
 
 1. Åpne utviklerverktøyet i nettleseren på værsiden og se hvilke kopier som finnes:
@@ -29,7 +41,8 @@ Gjenoppretting, som eier, innlogget på værsiden:
    Rader som finnes, beholdes. Gjør det derfor mot en tom database, eller etter at Time Travel har satt databasen
    tilbake til før feilen, så de nyeste dataene ikke blandes med eldre.
 3. Er databasen ødelagt eller slettet: lag en tom database med `infra/` (apply), publiser Workeren, og gjør steg 2.
-   Tabellene lages av seg selv.
+   Tabellene lages av seg selv. Legg så inn hemmelighetene for kildene (navnene står i `auth_keys`), og sjekk at en
+   stasjon får nye målinger, at krediteringen vises og at kartet og kameraene er der.
 
 ## Stasjoner uten temperaturmåler
 
