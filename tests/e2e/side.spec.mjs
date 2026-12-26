@@ -513,13 +513,40 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
   const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
   expect(box[2] - box[0]).toBeLessThanOrEqual(8);
-  await page.locator('path.as-zone.as-c').dispatchEvent('click');
-  await expect(page.locator('.as-tooltip')).toContainText('Prøveby TMA');
-  await expect(page.locator('.as-tooltip')).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
   await expect(page.locator('#as-note')).toContainText('Ubekreftede soner: Kontrollkilden.');
-  await page.locator('path.as-zone.as-unconfirmed').dispatchEvent('click');
-  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.');
-  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('havet til 2000 ft');
+  // Klikk inne i fareområdet, som ligger under TMA-en: begge sonene vises, lavest gulv øverst, med meter
+  // Et punkt i sonen der ingen stasjon ligger over kartet
+  const spot = async (sel) => {
+    const b = await page.locator(sel).boundingBox();
+    return page.evaluate(([x, y, w, h]) => {
+      for (let fx = 0.1; fx < 0.95; fx += 0.1) for (let fy = 0.1; fy < 0.95; fy += 0.1) {
+        const px = x + w * fx, py = y + h * fy;
+        if (px < 5 || py < 60 || px > innerWidth - 5 || py > innerHeight - 60) continue;
+        const e = document.elementFromPoint(px, py);
+        if (e && e.closest('.leaflet-container') && !e.closest('[class*="mk"], .leaflet-marker-icon, .leaflet-control, .map-peek, .chips, header')) return [px, py];
+      }
+      return [x + w / 2, y + h / 2];
+    }, [b.x, b.y, b.width, b.height]);
+  };
+  // Stasjonene ligger over sonene i testdataene: skjul dem, så klikket treffer kartet
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
+  const pt = await spot('path.as-zone.as-notam');
+  await page.mouse.click(...pt);
+  await page.waitForTimeout(300);
+  const pop = page.locator('.as-list');
+  await expect(pop).toContainText('2 soner her, lavest gulv øverst');
+  await expect(pop.locator('li').nth(0)).toContainText('Prøvefelt D');
+  await expect(pop.locator('li').nth(0)).toContainText('bakken til 3000 ft (910 m)');
+  await expect(pop.locator('li').nth(1)).toContainText('Prøveby TMA');
+  await expect(pop.locator('li').nth(1)).toContainText('4500 ft (1370 m) til FL105 (ca. 3200 m)');
+  await expect(pop.locator('li').nth(1)).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  await expect(page.locator('path.as-hl')).toHaveCount(1);
+  await pop.locator('li').nth(1).click();
+  await expect(page.locator('path.as-hl')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...(await spot('path.as-zone.as-unconfirmed')));
+  await expect(page.locator('.as-list li', { hasText: 'Prøvefelt U' })).toContainText('Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.');
+  await expect(page.locator('.as-list li', { hasText: 'Prøvefelt U' })).toContainText('havet til 2000 ft (610 m)');
   // Valget huskes
   await page.reload();
   await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');

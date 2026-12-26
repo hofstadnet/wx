@@ -250,30 +250,63 @@ export async function setOverlay(o) {
 
 // --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---
 // Sonene hentes for utsnittet når kartet flyttes, fra zoom 7. Fargen følger hva slags sone det er, og navnet,
-// klassen og høydene står i en boks ved peking og trykk. Krediteringen og merknaden står i et felt under kartet.
-let asLayer = null, asOn = false, asKey = '', asNoteFn = null, asTimer = null;
+// klassen og høydene for alle sonene i punktet står i en liste ved klikk og trykk, lavest gulv øverst. Krediteringen og merknaden står i et felt under kartet.
+let asLayer = null, asOn = false, asKey = '', asNoteFn = null, asTimer = null, asZones = [], asHl = null;
 const AS_MIN_ZOOM = 7;
 const asGroup = (z) => (['R', 'P'].includes(z.type) ? 'as-r'
   : ['D', 'MTA', 'TSA', 'TRA', 'ALERT', 'WARNING'].includes(z.type) ? 'as-d'
     : ['CTR', 'TMA', 'CTA', 'MCTR', 'ATZ', 'MATZ'].includes(z.type) ? 'as-c'
       : ['TIZ', 'TIA', 'RMZ', 'TMZ'].includes(z.type) ? 'as-i' : 'as-o');
-function asLimit(l, gnd) {
+// Høyden som tekst, med meter i tillegg: «4500 ft (1370 m)», «FL105 (ca. 3200 m)» (FL regnes fra standardtrykk, så
+// meteren er omtrentlig), og «over bakken» når grensen er over bakken.
+const m10 = (v) => Math.round(v / 10) * 10;
+export function asLimit(l, gnd) {
   if (!l) return '?';
-  if (l.unit === 'FL') return `FL${l.value}`;
+  if (l.unit === 'FL') return `FL${l.value} (ca. ${m10(l.value * 30.48)} m)`;
   if (l.value === 0 && l.ref === 'GND') return 'bakken';
   if (l.value === 0 && l.ref === 'MSL') return 'havet';
-  return `${Math.round(l.value)} ${l.unit === 'FT' ? 'ft' : 'm'}${gnd || l.ref === 'GND' ? ' over bakken' : ''}`;
+  const over = gnd || l.ref === 'GND' ? ' over bakken' : '';
+  if (l.unit === 'FT') return `${Math.round(l.value)} ft (${m10(l.value * 0.3048)} m)${over}`;
+  return `${Math.round(l.value)} m (${m10(l.value / 0.3048)} ft)${over}`;
 }
-/** Boksen ved en sone: navn, type og klasse, høydene og det som gjør den spesiell (bygd som elementer). */
-export function asTip(z) {
-  const box = el('div', 'as-tip');
+/** Én sone: navn, type og klasse, høydene og det som gjør den spesiell (bygd som elementer). */
+export function asTip(z, tag = 'div') {
+  const box = el(tag, 'as-tip');
   box.append(el('strong', null, z.name), el('div', null, [z.typeLabel || z.type, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
-  box.append(el('div', null, `${asLimit(z.lower, z.loGnd)} til ${asLimit(z.upper, z.hiGnd)}`));
+  box.append(el('div', 'as-limits', `${asLimit(z.lower, z.loGnd)} til ${asLimit(z.upper, z.hiGnd)}`));
   const extra = [z.byNotam ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
   if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
   if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
   else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
   else if (z.check?.about === 'lo') box.append(el('div', 'as-check', 'Kildene er uenige om nedre grense. Den laveste vises. Sjekk AIP.'));
+  return box;
+}
+// Om punktet [lon, lat] er inne i polygonet
+function asInside(poly, lon, lat) {
+  let inn = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inn = !inn;
+  }
+  return inn;
+}
+/** Sonene i et punkt, lavest gulv først (det som betyr mest for den som flyr lavt). */
+export function asZonesAt(zones, lon, lat) {
+  return zones.filter((z) => asInside(z.poly, lon, lat))
+    .sort((a, b) => (a.lo ?? 0) - (b.lo ?? 0) || (a.hi ?? 0) - (b.hi ?? 0) || String(a.name).localeCompare(String(b.name)));
+}
+/** Lista over sonene i et punkt. onHover(z) markerer omrisset av sonen ved peking, fokus og trykk. */
+export function asList(zones, onHover = () => {}) {
+  const box = el('div', 'as-list');
+  box.append(el('div', 'quiet', zones.length === 1 ? 'Én sone her' : `${zones.length} soner her, lavest gulv øverst`));
+  const ol = el('ol');
+  for (const z of zones) {
+    const li = asTip(z, 'li');
+    li.tabIndex = 0;
+    for (const ev of ['mouseenter', 'focus', 'click']) li.addEventListener(ev, () => onHover(z));
+    ol.append(li);
+  }
+  box.append(ol, el('div', 'quiet', 'AIP og NOTAM gjelder alltid.'));
   return box;
 }
 /** Teksten under kartet: hvor luftrommet kommer fra, når det er hentet, og at AIP og NOTAM gjelder. */
@@ -315,13 +348,26 @@ async function asDraw() {
   // Feilet det, prøves samme område igjen neste gang kartet flyttes
   if (r.missing) asKey = '';
   r = { ...r, clipped };
-  asLayer.clearLayers();
-  for (const z of r.zones || []) {
-    const poly = L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: 0.12 });
-    poly.bindTooltip(asTip(z), { sticky: true, className: 'as-tooltip' });
-    poly.addTo(asLayer);
+  asLayer.clearLayers(); asHl = null;
+  asZones = r.zones || [];
+  // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
+  for (const z of asZones) {
+    L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: 0.12, interactive: false }).addTo(asLayer);
   }
   asNoteFn?.(r);
+}
+function asMark(z) {
+  if (asHl) asLayer.removeLayer(asHl);
+  asHl = z ? L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: 'as-hl', weight: 3, fill: false, interactive: false }).addTo(asLayer) : null;
+}
+// Klikk eller trykk på kartet: lista over sonene i punktet, med omrisset av den øverste markert
+function asPick(e) {
+  if (!asOn || !asZones.length) return;
+  const { lat, lng } = e.latlng.wrap();
+  const here = asZonesAt(asZones, lng, lat);
+  if (!here.length) { asMark(null); return; }
+  asMark(here[0]);
+  L.popup({ closeButton: false, autoPan: true, maxWidth: 300, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark)).openOn(map);
 }
 /** Slår luftrommet på eller av. onNote(r, why) får svaret, eller null med why «zoom» når kartet er for langt ute. */
 export async function setAirspace(on, onNote) {
@@ -330,8 +376,10 @@ export async function setAirspace(on, onNote) {
   if (!asLayer) {
     asLayer = L.layerGroup();
     map.on('moveend', () => { clearTimeout(asTimer); asTimer = setTimeout(asDraw, 250); });
+    map.on('click', asPick);
+    map.on('popupclose', () => asMark(null));
   }
-  if (!asOn) { map.removeLayer(asLayer); asLayer.clearLayers(); asKey = ''; return; }
+  if (!asOn) { map.removeLayer(asLayer); asLayer.clearLayers(); asKey = ''; asZones = []; asHl = null; return; }
   asLayer.addTo(map);
   await asDraw();
 }
