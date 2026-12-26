@@ -26,8 +26,17 @@ innhold fra andre opprinnelser).
    måles ved stasjonene; den sammenlignes med turene i Flylogg, som henter radene over RPC (`thermalHours`).
 5. Dager tilbake til 2022 hentes fra arkivet over tidligere varsler hos leverandøren (de første timene av hver kjøring),
    én gang per sted, modell og dag, så de kan sammenlignes med turer og målinger.
-6. Siden (`/termikk.html#<stasjon>`) viser emagrammet, tabellen for dagen, treffsikkerheten og hvordan det er regnet ut,
+6. Siden (`/termikk.html#<stasjon>`) viser diagrammet, tabellen for dagen, treffsikkerheten og hvordan det er regnet ut,
    og sier at det er modell og ikke et klarsignal. Bare åpne stasjoner har termikk, som resten av varslene.
+7. Et fritt punkt på kartet (langt trykk eller høyreklikk, `/termikk.html?lat=…&lon=…`, `GET /api/v1/sounding`):
+   punktet rundes til en rute på 0,05° × 0,1° (ca. 5 km), og høyden er terrenget i ruta hos leverandøren. Svaret
+   holdes i minnet til varselmodulen i 3 timer (høyst 300 ruter) og i hurtiglageret foran leverandøren, og teller i
+   den samme kvoten. Ingenting om frie punkter lagres i databasen, fordi skrivingen der alt er høy og punktene er
+   tilfeldige. Bare innenfor Norden (`fc/src/point.js`).
+8. Diagrammet er et skew-T i høyde (moh.) med skrå isotermer, tørr- og fuktadiabater og blandingsforhold. Boblen følger
+   fuktadiabaten over skybasen, som gir et grovt anslag på skytoppen. Inversjoner (temperaturen stiger eller faller
+   under 2 °C per km) og vindskjær (minst 5 m/s og 6 m/s per km mellom to flater) regnes ut i nettleseren fra
+   flatene og vises i diagrammet og som tekst.
 
 ## Konsekvenser
 - Lokale forhold (sjø, snøflekker, le, skygge) og terreng finere enn modellen er ikke med. Toppen er ofte noe høyere

@@ -1,4 +1,5 @@
 // Oppdiktede stasjoner og et falskt API for nettlesertestene. Ingen ekte stasjoner, steder eller adresser.
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 
 export function stations(now = Date.now()) {
@@ -10,11 +11,17 @@ export function stations(now = Date.now()) {
     ...o,
   });
   return [
-    st('testfjell', 'Testfjellet'),
+    st('testfjell', 'Testfjellet', { cameras: [
+      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', shots: '/api/v1/cameras/kam-a/shots', archive_h: 24, page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+      { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: 'https://kamera.example.invalid/b', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+    ] }),
     st('feilstasjon', 'Feilfjellet', { lat: 61.3, lon: 9.6 }),
     st('off-1', 'Målestasjon Øst', { source: 'kilde-b', credit: 'Kilde B', site: 'valley', lat: 60.9, lon: 10.1, resolution_s: 3600 }),
     st('se-1', 'Gränsfjäll', { source: 'kilde-c', credit: 'Kilde C', site: 'mountain', lat: 63.1, lon: 12.6, tz: 'Europe/Stockholm' }),
-    st('privat-1', 'Privat testmast', { kind: 'private', source: 'private', visibility: 'owner', lat: 61.1, lon: 9.4 }),
+    st('privat-1', 'Privat testmast', { kind: 'private', source: 'private', visibility: 'owner', lat: 61.1, lon: 9.4, cameras: [
+      { id: 'kam-p1', name: 'Mot nord', mode: 'link', image: null, page_url: 'http://privatkamera.example.invalid/side', credit: 'Mastens eier', credit_url: null, refresh_s: 1800 },
+      { id: 'kam-p2', name: 'Mot sør', mode: 'link', image: null, page_url: 'http://privatkamera.example.invalid/side', credit: 'Mastens eier', credit_url: null, refresh_s: 1800 },
+    ] }),
   ];
 }
 
@@ -29,6 +36,8 @@ export const BASEMAP = { layers: [
   { credit: 'Testkart', credit_url: 'https://kart.example.invalid/', min_zoom: 0, max_zoom: 17 },
   { credit: 'Reservekart', credit_url: null, min_zoom: 0, max_zoom: 17 },
 ] };
+/** Oppdiktede kamerabilder (tegnet, ingen ekte steder). */
+const CAM = { 'kam-a': readFileSync(new URL('./kamera-a.jpg', import.meta.url)), 'kam-b': readFileSync(new URL('./kamera-b.jpg', import.meta.url)) };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 function rows(to) {
@@ -102,6 +111,22 @@ function thermal(id, model, now = Date.now()) {
     issued: new Date(h0).toISOString(), past: false, fresh: true, hours };
 }
 
+/** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
+export const AIRSPACE = {
+  at: '2026-12-26T06:00:00Z', stale: false, missing: false,
+  credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/', license: 'CC BY-NC 4.0', license_url: 'https://lisens.example.invalid/' },
+  control_credit: { label: 'Kontrollkilden', href: 'https://kontroll.example.invalid/', license: null, license_url: null },
+  notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',
+  zones: [
+    { id: 'z1', name: 'Prøveby TMA', type: 'TMA', typeLabel: 'Terminalområde', cls: 'D', lower: { value: 4500, unit: 'FT', ref: 'MSL' }, upper: { value: 105, unit: 'FL', ref: 'STD' },
+      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: { about: 'cls', other: 'C', was: null }, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
+    { id: 'z2', name: 'Prøvefelt D', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
+    { id: 'x-z3', name: 'Prøvefelt U', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'MSL' }, upper: { value: 2000, unit: 'FT', ref: 'MSL' },
+      lo: 0, hi: 610, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: true, check: { about: 'only', other: null, was: null }, poly: [[9.8, 61.0], [10.0, 61.0], [10.0, 61.1], [9.8, 61.1]] },
+  ],
+};
+
 /** Oppdiktede værmodeller (GET /api/v1/models). */
 const MODELS = { models: [['modell-a', 'Modell A', true], ['modell-b', 'Modell B', true], ['modell-c', 'Modell C', true], ['modell-d', 'Modell D', true], ['modell-e', 'Modell E', false]]
   .map(([id, label, thermal], color) => ({ id, label, color, thermal })), credit: 'Kilde A', credit_url: 'https://example.invalid/', thermal_default: 'modell-a' };
@@ -117,7 +142,8 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [] };
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [],
+      cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
       if (state.offline) return r.abort('internetdisconnected');
@@ -134,13 +160,41 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
+      if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
+      // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)
+      if (u.pathname === '/api/v1/cameras/kam-a/shots') {
+        const t = Math.floor(Date.now() / 60e3) * 60e3;
+        const shots = [90, 60, 30].map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/kam-a/shots/${t - m * 60e3}` }));
+        return r.fulfill({ json: { camera: 'kam-a', archive_h: 24, shots } });
+      }
+      const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-a\/shots\/(\d+)$/);
+      if (shot) { state.camShots.push(shot[1]); return r.fulfill({ contentType: 'image/jpeg', body: CAM[state.camShots.length % 2 ? 'kam-b' : 'kam-a'] }); }
+      const cam = u.pathname.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/);
+      if (cam) {
+        state.camImages.push(cam[1]);
+        return CAM[cam[1]] ? r.fulfill({ contentType: 'image/jpeg', body: CAM[cam[1]], headers: { 'Last-Modified': new Date(Date.now() - 7 * 60e3).toUTCString() } }) : r.fulfill({ status: 404, json: { error: 'Ikke funnet' } });
+      }
       if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
+      if (u.pathname === '/api/v1/airspace') {
+        state.airspaceAsked.push(u.searchParams.get('bbox'));
+        return r.fulfill({ json: state.airspace });
+      }
       if (u.pathname === '/api/v1/overlay') {
         const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
         return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8,
           days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
       }
       if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+      if (u.pathname === '/api/v1/sounding') {
+        const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+        if (lat < 54) return r.fulfill({ status: 404, json: { error: 'Punktet er utenfor området' } });
+        const d = thermal(null, u.searchParams.get('model') || 'modell-a');
+        const cell = { lat: Math.round(lat / 0.05) * 0.05, lon: Math.round(lon * 10) / 10 };
+        for (const h of d.hours) Object.assign(h, cell, { elevation_m: 650 });
+        // Inversjon over toppen og vindskjær høyere opp, så de vises i diagrammet
+        for (const h of d.hours) { h.levels[2] = { ...h.levels[2], temp_c: h.levels[1].temp_c + 1.5 }; h.levels[3] = { ...h.levels[3], wind_ms: 16, dir_deg: 320 }; }
+        return r.fulfill({ json: { ...d, station: null, name: null, ...cell, elevation_m: 650 } });
+      }
       const th = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/);
       if (th) {
         if (th[2] === 'thermal-verify') return r.fulfill({ json: [{ station: th[1], model: 'modell-a', lead_d: 0, n: 42, base_bias_m: 120, base_mae_m: 260, lapse_n: 40, lapse_bias: -0.4 }] });

@@ -1,7 +1,8 @@
 // Termikk og sounding for en stasjon (GET /api/v1/stations/{id}/thermal, regnet ut i varselmodulen, fc/src/thermal.js).
 // Et anslag fra værmodellene, som i vanlige termikkvarsler: termikktopp, skybase, W* og vind i laget, og soundingen tegnet som et
 // emagram (temperatur mot høyde). Modell, ikke måling: grunnlag for egen vurdering, ikke et klarsignal.
-// Adressen: /termikk.html#<stasjon>, valgfritt ?modell=<id>&dato=2025-06-01.
+// Adressen: /termikk.html#<stasjon>, valgfritt ?modell=<id>&dato=2025-06-01, eller et fritt punkt med
+// /termikk.html?lat=68.80&lon=16.40 (GET /api/v1/sounding, rundet til ca. 5 km, bare de neste døgnene).
 
 import { $, el, get, num, svgEl, HttpError } from './lib.js';
 import { compass } from './wind.js';
@@ -33,94 +34,229 @@ export function pickHour(hours, date) {
   return day.reduce((a, b) => (Math.abs(local(b.valid).hour - 14) < Math.abs(local(a.valid).hour - 14) ? b : a));
 }
 
-/**
- * Skalaene for emagrammet: høyde fra litt under bakken til godt over taket, temperatur fra kaldeste duggpunkt til
- * varmeste temperatur i det området. Gir { z0, z1, t0, t1 }.
- */
-export function scales(h) {
-  const ground = h.elevation_m ?? 0;
-  const lv = h.levels || [];
-  const top = Math.max(h.ceiling_m ?? ground, h.top_m ?? ground);
-  const z0 = Math.max(0, Math.floor((ground - 150) / 500) * 500);
-  const zMax = lv.length ? lv[lv.length - 1].z_m : ground + 3000;
-  const z1 = Math.min(zMax, Math.max(ground + 2500, Math.ceil((top + 1200) / 500) * 500));
-  const inside = lv.filter((x) => x.z_m <= z1 + 300);
-  const temps = [h.temp_c, h.dewpoint_c, ...inside.flatMap((x) => [x.temp_c, x.dewpoint_c])].filter((x) => x != null);
-  const t0 = Math.floor((Math.min(...temps) - 3) / 5) * 5, t1 = Math.ceil((Math.max(...temps) + 3) / 5) * 5;
-  return { z0, z1, t0, t1 };
+// Fysikken for diagrammet (samme konstanter som fc/src/thermal.js der de overlapper)
+const G = 9.81, CP = 1004, RD = 287, LV = 2.5e6, EPS = 0.622;
+/** Metningstrykket over vann i hPa (Magnus). */
+const es = (t) => 6.112 * Math.exp((17.67 * t) / (t + 243.5));
+/** Duggpunktet for damptrykket e (hPa). */
+const tdOf = (e) => { const l = Math.log(e / 6.112); return (243.5 * l) / (17.67 - l); };
+
+/** Profilen som punkter fra bakken og opp: { z, t, td, ws, wd, p }. */
+export function profile(h) {
+  const lv = (h.levels || []).filter((x) => x.z_m != null && x.temp_c != null).map((x) => ({ z: x.z_m, t: x.temp_c, td: x.dewpoint_c, ws: x.wind_ms, wd: x.dir_deg, p: x.p }));
+  const g = h.elevation_m;
+  const pts = g != null && h.temp_c != null ? [{ z: g, t: h.temp_c, td: h.dewpoint_c, ws: null, wd: null, p: null }, ...lv.filter((x) => x.z > g)] : lv;
+  return pts.sort((a, b) => a.z - b.z);
 }
 
-/** Emagrammet som SVG: temperatur og duggpunkt, boblen fra bakken, taket, skybasen, bakken og vinden per flate. */
-export function emagram(h, { width = 640, height = 440 } = {}) {
-  const P = { l: 52, r: 78, t: 12, b: 30 };
-  const { z0, z1, t0, t1 } = scales(h);
-  const X = (t) => P.l + ((t - t0) / (t1 - t0)) * (width - P.l - P.r);
-  const Y = (z) => height - P.b - ((z - z0) / (z1 - z0)) * (height - P.t - P.b);
+/** Trykket (hPa) i høyden z, logaritmisk mellom flatene, ellers fra standardatmosfæren. */
+export function pressureAt(h, z) {
+  const lv = (h.levels || []).filter((x) => x.z_m != null && x.p != null).sort((a, b) => a.z_m - b.z_m);
+  if (lv.length >= 2) {
+    let i = lv.findIndex((x) => x.z_m >= z);
+    if (i <= 0) i = i === 0 ? 1 : lv.length - 1;
+    const a = lv[i - 1], b = lv[i];
+    return Math.exp(Math.log(a.p) + ((z - a.z_m) * (Math.log(b.p) - Math.log(a.p))) / (b.z_m - a.z_m));
+  }
+  return 1013.25 * (1 - 2.25577e-5 * z) ** 5.2559;
+}
+
+/** Fuktadiabatisk temperaturfall (°C per km) ved temperaturen t og trykket p. */
+export function moistLapse(t, p) {
+  const T = t + 273.15, r = (EPS * es(t)) / Math.max(1, p - es(t));
+  return ((G * (1 + (LV * r) / (RD * T))) / (CP + (LV * LV * r * EPS) / (RD * T * T))) * 1000;
+}
+
+/** Lufta rundt i høyden z (lineært mellom punktene), eller null utenfor. */
+function envAt(pts, z, key = 't') {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (z >= a.z && z <= b.z && a[key] != null && b[key] != null) return a[key] + ((z - a.z) * (b[key] - a[key])) / (b.z - a.z || 1);
+  }
+  return null;
+}
+
+/**
+ * Boblen fra bakken: tørradiabatisk til kondensasjonen, så fuktadiabatisk til den blir kaldere enn lufta. Gir punktene
+ * [{ z, t }] og skytoppen (null uten sky) som et grovt anslag på hvor høyt skyene kan vokse.
+ */
+export function parcel(h, zMax) {
+  const g = h.elevation_m, pts = profile(h);
+  if (g == null || h.temp_c == null) return { path: [], cloudTop: null };
+  const base = h.base_m ?? Infinity, path = [{ z: g, t: h.temp_c }];
+  let z = g, t = h.temp_c, cloudTop = null, wasWarm = false;
+  const step = 50;
+  while (z < zMax) {
+    const lapse = z >= base ? moistLapse(t, pressureAt(h, z)) : DRY;
+    z += step; t -= (lapse * step) / 1000;
+    const env = envAt(pts, z);
+    const warm = env != null && t > env;
+    if (z <= base) { path.push({ z, t }); if (h.top_m != null && z >= h.top_m && !h.cu) break; continue; }
+    path.push({ z, t });
+    if (warm) wasWarm = true;
+    if (env != null && !warm && (wasWarm || z - base > 200)) { cloudTop = h.cu ? z : null; break; }
+  }
+  return { path, cloudTop };
+}
+
+/** Lag der temperaturen stiger med høyden eller nesten står stille (under 2 °C per km): inversjoner som demper termikken. */
+export function inversions(h, zMax = Infinity) {
+  const pts = profile(h).filter((x) => x.z <= zMax), out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], fall = ((a.t - b.t) / (b.z - a.z)) * 1000;
+    if (fall >= 2) continue;
+    const last = out[out.length - 1];
+    if (last && last.top_m === a.z) { last.top_m = b.z; last.dt_c = Math.round((b.t - last.t0) * 10) / 10; } else out.push({ base_m: a.z, top_m: b.z, t0: a.t, dt_c: Math.round((b.t - a.t) * 10) / 10 });
+  }
+  return out.map(({ t0: _t, ...x }) => ({ ...x, kind: x.dt_c > 0 ? 'inversjon' : 'stabilt lag' }));
+}
+
+/** Vindskjær mellom to flater: endringen i vind (som vektor) på minst 5 m/s og minst 6 m/s per km. */
+export function shears(h, zMax = Infinity) {
+  const pts = profile(h).filter((x) => x.z <= zMax && x.ws != null && x.wd != null), out = [];
+  const uv = (x) => [-x.ws * Math.sin((x.wd * Math.PI) / 180), -x.ws * Math.cos((x.wd * Math.PI) / 180)];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], [ua, va] = uv(a), [ub, vb] = uv(b);
+    const dv = Math.hypot(ub - ua, vb - va), perKm = (dv / (b.z - a.z)) * 1000;
+    if (dv >= 5 && perKm >= 6) out.push({ base_m: a.z, top_m: b.z, dv_ms: Math.round(dv), turn_deg: Math.round(((b.wd - a.wd + 540) % 360) - 180) });
+  }
+  return out;
+}
+
+/**
+ * Skalaene: høyde fra litt under bakken til godt over taket (eller skytoppen), og den skrå temperaturaksen
+ * (s = T + SKEW · km over z0) fra kaldeste til varmeste punkt i området. Gir { z0, z1, s0, s1 }.
+ */
+export const SKEW = 7;
+export function scales(h) {
+  const ground = h.elevation_m ?? 0;
+  const pts = profile(h);
+  const top = Math.max(h.ceiling_m ?? ground, h.top_m ?? ground);
+  const z0 = Math.max(0, Math.floor((ground - 150) / 500) * 500);
+  const zMax = pts.length ? pts[pts.length - 1].z : ground + 3000;
+  const z1 = Math.min(Math.max(zMax, ground + 2500), Math.max(ground + 2500, Math.ceil((top + 1500) / 500) * 500));
+  const sk = (t, z) => t + (SKEW * (z - z0)) / 1000;
+  const inside = pts.filter((x) => x.z <= z1 + 300);
+  const vals = inside.flatMap((x) => [sk(x.t, x.z), x.td == null ? null : sk(x.td, x.z)]).filter((x) => x != null);
+  if (!vals.length) vals.push(0, 20);
+  const s0 = Math.floor((Math.min(...vals) - 4) / 5) * 5, s1 = Math.ceil((Math.max(...vals) + 4) / 5) * 5;
+  return { z0, z1, s0, s1 };
+}
+
+const MIX = [1, 2, 4, 8, 12]; // g/kg
+
+/**
+ * Skew-T for timen (høyde i moh. loddrett, isotermene skrå): temperatur og duggpunkt, boblen fra bakken, tørr- og
+ * fuktadiabater, linjer for blandingsforhold, termikktopp, skybase, skytopp, inversjoner, vindskjær og vinden per flate.
+ */
+export function skewT(h, { width = 640, height = 460 } = {}) {
+  const narrow = width < 500;
+  const P = { l: 46, r: narrow ? 66 : 92, t: 26, b: 30 };
+  const { z0, z1, s0, s1 } = scales(h);
+  const W = width - P.l - P.r, H = height - P.t - P.b;
+  const X = (t, z) => P.l + ((t + (SKEW * (z - z0)) / 1000 - s0) / (s1 - s0)) * W;
+  const Y = (z) => height - P.b - ((z - z0) / (z1 - z0)) * H;
+  const pt = (t, z) => `${X(t, z).toFixed(1)},${Y(z).toFixed(1)}`;
   const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, class: 'snd', role: 'img',
     'aria-label': `Sounding kl. ${pad(local(h.valid).hour)}: tak ${m0(h.ceiling_m)}, skybase ${m0(h.base_m)}` });
   const clip = svgEl('clipPath', { id: 'snd-clip' });
-  clip.append(svgEl('rect', { x: P.l, y: P.t, width: width - P.l - P.r, height: height - P.t - P.b }));
+  clip.append(svgEl('rect', { x: P.l, y: P.t, width: W, height: H }));
   svg.append(clip);
   const plot = svgEl('g', { 'clip-path': 'url(#snd-clip)' });
-  // Rutenett: høyde hver 500 m, temperatur hver 10. grad, og tørradiabater
-  for (let z = z0; z <= z1; z += 500) {
-    svg.append(svgEl('line', { x1: P.l, x2: width - P.r, y1: Y(z), y2: Y(z), class: 'snd-grid' }));
-    const lab = svgEl('text', { x: P.l - 6, y: Y(z) + 4, class: 'snd-lab', 'text-anchor': 'end' });
-    lab.textContent = num(z, 0);
-    svg.append(lab);
-  }
-  for (let t = Math.ceil(t0 / 10) * 10; t <= t1; t += 10) {
-    plot.append(svgEl('line', { x1: X(t), x2: X(t), y1: P.t, y2: height - P.b, class: t === 0 ? 'snd-grid snd-zero' : 'snd-grid' }));
-    const lab = svgEl('text', { x: X(t), y: height - P.b + 16, class: 'snd-lab', 'text-anchor': 'middle' });
-    lab.textContent = `${num(t, 0)}°`;
-    svg.append(lab);
-  }
-  for (let t = t0 - 40; t <= t1 + 10; t += 10) {
-    plot.append(svgEl('line', { x1: X(t), y1: Y(z0), x2: X(t - (DRY * (z1 - z0)) / 1000), y2: Y(z1), class: 'snd-dry' }));
-  }
-  const ground = h.elevation_m;
-  if (ground != null) plot.append(svgEl('rect', { x: P.l, y: Y(ground), width: width - P.l - P.r, height: Math.max(0, Y(z0) - Y(ground)), class: 'snd-ground' }));
-  // Profilen: bakken og flatene over
-  const pts = [...(ground != null && h.temp_c != null ? [{ z_m: ground, temp_c: h.temp_c, dewpoint_c: h.dewpoint_c }] : []), ...(h.levels || [])];
-  const line = (key, cls) => {
-    const p = pts.filter((x) => x[key] != null).map((x) => `${X(x[key]).toFixed(1)},${Y(x.z_m).toFixed(1)}`);
+  const text = (x, y, t, cls, anchor = 'start', parent = svg) => { const e = svgEl('text', { x, y, class: cls, 'text-anchor': anchor }); e.textContent = t; parent.append(e); return e; };
+  const curve = (f, cls) => { // f(z) → t, tegnet hver 100. m
+    const p = [];
+    for (let z = z0; z <= z1; z += 100) { const t = f(z); if (t != null) p.push(pt(t, z)); }
     if (p.length > 1) plot.append(svgEl('polyline', { points: p.join(' '), class: cls }));
   };
-  line('dewpoint_c', 'snd-td');
-  line('temp_c', 'snd-t');
-  // Boblen tørradiabatisk fra bakken til toppen
-  if (ground != null && h.temp_c != null && h.top_m != null) {
-    plot.append(svgEl('line', { x1: X(h.temp_c), y1: Y(ground), x2: X(h.temp_c - (DRY * (h.top_m - ground)) / 1000), y2: Y(h.top_m), class: 'snd-parcel' }));
+  // Høyden hver 500 m
+  for (let z = z0; z <= z1; z += 500) {
+    svg.append(svgEl('line', { x1: P.l, x2: P.l + W, y1: Y(z), y2: Y(z), class: 'snd-grid' }));
+    text(P.l - 6, Y(z) + 4, num(z, 0), 'snd-lab', 'end');
   }
-  const mark = (z, cls, text, tcls = `${cls}-t`) => {
+  text(P.l - 6, P.t - 12, 'moh.', 'snd-lab', 'end');
+  // Skrå isotermer hver 10. grad (0 °C tydeligere), merket langs bunnen
+  const tMin = s0 - (SKEW * (z1 - z0)) / 1000 - 10;
+  for (let t = Math.floor(tMin / 10) * 10; t <= s1; t += 10) {
+    plot.append(svgEl('line', { x1: X(t, z0), y1: Y(z0), x2: X(t, z1), y2: Y(z1), class: t === 0 ? 'snd-iso snd-zero' : 'snd-iso' }));
+    const x = X(t, z0);
+    if (x >= P.l && x <= P.l + W) text(x, height - P.b + 16, `${num(t, 0)}°`, 'snd-lab', 'middle');
+  }
+  // Tørradiabater og fuktadiabater hver 10. grad fra bunnen, og blandingsforhold
+  for (let t = Math.floor(tMin / 10) * 10; t <= s1 + 40; t += 10) curve((z) => t - (DRY * (z - z0)) / 1000, 'snd-dry');
+  for (let t = Math.floor(tMin / 5) * 5; t <= s1 + 10; t += 5) {
+    if (t < -15) continue;
+    let tt = t, last = z0;
+    curve((z) => { tt -= (moistLapse(tt, pressureAt(h, z)) * (z - last)) / 1000; last = z; return tt; }, 'snd-moist');
+  }
+  for (const w of MIX) curve((z) => { const p = pressureAt(h, z), e = (w / 1000) * p / (EPS + w / 1000); return tdOf(e); }, 'snd-mix');
+  const ground = h.elevation_m;
+  if (ground != null) plot.append(svgEl('rect', { x: P.l, y: Y(ground), width: W, height: Math.max(0, Y(z0) - Y(ground)), class: 'snd-ground' }));
+  // Inversjoner og stabile lag som bånd bak kurvene
+  const inv = inversions(h, z1);
+  for (const x of inv) {
+    plot.append(svgEl('rect', { x: P.l, y: Y(x.top_m), width: W, height: Math.max(2, Y(x.base_m) - Y(x.top_m)), class: x.dt_c > 0 ? 'snd-inv' : 'snd-inv snd-stable' }));
+  }
+  // Profilen
+  const pts = profile(h);
+  const line = (key, cls) => {
+    const p = pts.filter((x) => x[key] != null).map((x) => pt(x[key], x.z));
+    if (p.length > 1) plot.append(svgEl('polyline', { points: p.join(' '), class: cls }));
+  };
+  line('td', 'snd-td');
+  line('t', 'snd-t');
+  // Boblen: tørr til skybasen, fuktig over
+  const par = parcel(h, z1);
+  const dry = par.path.filter((x) => x.z <= (h.base_m ?? Infinity));
+  const wet = h.base_m != null ? par.path.filter((x) => x.z >= h.base_m - 50) : [];
+  if (dry.length > 1) plot.append(svgEl('polyline', { points: dry.map((x) => pt(x.t, x.z)).join(' '), class: 'snd-parcel' }));
+  if (h.cu && wet.length > 1) plot.append(svgEl('polyline', { points: wet.map((x) => pt(x.t, x.z)).join(' '), class: 'snd-parcel snd-wet' }));
+  const mark = (z, cls, label, tcls = `${cls}-t`) => {
     if (z == null || z < z0 || z > z1) return;
-    plot.append(svgEl('line', { x1: P.l, x2: width - P.r, y1: Y(z), y2: Y(z), class: cls }));
-    const t = svgEl('text', { x: P.l + 6, y: Y(z) - 4, class: `snd-mark ${tcls}` });
-    t.textContent = text;
-    plot.append(t);
+    plot.append(svgEl('line', { x1: P.l, x2: P.l + W, y1: Y(z), y2: Y(z), class: cls }));
+    text(P.l + 6, Y(z) - 4, label, `snd-mark ${tcls}`, 'start', plot);
   };
   if (h.cu) mark(h.base_m, 'snd-base', `Skybase ${m0(h.base_m)}`);
   mark(h.top_m, 'snd-top', `${h.cu ? 'Termikktopp (i sky)' : 'Termikktopp'} ${m0(h.top_m)}`);
-  if (!h.cu && h.base_m != null && h.base_m <= z1) mark(h.base_m, 'snd-base snd-dim', `Kondensasjon ${m0(h.base_m)} (over toppen: blått)`, 'snd-base-t snd-dim');
+  if (!h.cu && h.base_m != null && h.base_m <= z1) mark(h.base_m, 'snd-base snd-dim', narrow ? `Kondensasjon ${m0(h.base_m)}` : `Kondensasjon ${m0(h.base_m)} (over toppen: blått)`, 'snd-base-t snd-dim');
+  if (h.cu && par.cloudTop != null && par.cloudTop - (h.base_m ?? 0) > 300) mark(par.cloudTop, 'snd-ctop', `Skytopp ca. ${m0(Math.round(par.cloudTop / 50) * 50)}`);
   svg.append(plot);
-  // Vinden per flate til høyre: pil dit vinden går, og styrken
-  const wx = width - P.r + 22;
-  for (const x of h.levels || []) {
-    if (x.z_m < z0 || x.z_m > z1 || x.wind_ms == null) continue;
-    const g = svgEl('g', { transform: `translate(${wx} ${Y(x.z_m).toFixed(1)})` });
-    if (x.dir_deg != null) {
-      const a = svgEl('path', { d: 'M0 -8 L0 8 M-4 3 L0 8 L4 3', class: 'snd-arrow', transform: `rotate(${(x.dir_deg + 180) % 360 - 180})` });
-      g.append(a);
-    }
-    const t = svgEl('text', { x: 12, y: 4, class: 'snd-lab' });
-    t.textContent = num(x.wind_ms, 0);
+  // Inversjonene merket i venstre kant
+  for (const x of inv) {
+    if (x.dt_c <= 0) continue;
+    const y = (Y(x.base_m) + Y(x.top_m)) / 2;
+    text(P.l + W - 4, y + 4, `inversjon +${num(x.dt_c)}°`, 'snd-mark snd-inv-t', 'end');
+  }
+  // Vinden per flate til høyre: pil dit vinden går, farge etter styrke, og vindskjær som klamme
+  const wx = P.l + W + 18;
+  for (const x of pts) {
+    if (x.z < z0 || x.z > z1 || x.ws == null) continue;
+    const g = svgEl('g', { transform: `translate(${wx} ${Y(x.z).toFixed(1)})`, class: `snd-w ${x.ws >= 10 ? 'w-hi' : x.ws >= 6 ? 'w-mid' : 'w-lo'}` });
+    if (x.wd != null) g.append(svgEl('path', { d: 'M0 -8 L0 8 M-4 3 L0 8 L4 3', class: 'snd-arrow', transform: `rotate(${(x.wd + 180) % 360 - 180})` }));
+    const t = svgEl('text', { x: 12, y: 4, class: 'snd-wv' });
+    t.textContent = num(x.ws, 0);
     g.append(t);
+    if (!narrow && x.p != null) { const p = svgEl('text', { x: 34, y: 4, class: 'snd-lab' }); p.textContent = `${x.p}`; g.append(p); }
     svg.append(g);
   }
-  const u = svgEl('text', { x: wx + 12, y: P.t + 4, class: 'snd-lab' });
-  u.textContent = 'm/s';
-  svg.append(u);
+  text(wx + 12, P.t - 12, narrow ? 'm/s' : 'm/s  hPa', 'snd-lab');
+  for (const x of shears(h, z1)) {
+    const ya = Y(x.base_m), yb = Y(x.top_m), bx = wx - 12;
+    svg.append(svgEl('path', { d: `M${bx + 4} ${ya} H${bx} V${yb} H${bx + 4}`, class: 'snd-shear' }));
+  }
   return svg;
+}
+/** Gammelt navn, beholdt for lenker og tester. */
+export const emagram = skewT;
+
+/** Kort tekst om lagene i diagrammet: inversjoner og vindskjær. */
+export function layersText(h) {
+  const lim = scales(h).z1, out = [];
+  const inv = inversions(h, lim).filter((x) => x.dt_c > 0);
+  if (inv.length) out.push(`Inversjon ${inv.map((x) => `${num(x.base_m, 0)}–${num(x.top_m, 0)} m (+${num(x.dt_c)}°)`).join(', ')}`);
+  const sh = shears(h, lim);
+  if (sh.length) out.push(`vindskjær ${sh.map((x) => `${num(x.base_m, 0)}–${num(x.top_m, 0)} m (${num(x.dv_ms, 0)} m/s)`).join(', ')}`);
+  return out.length ? `${out.join(' · ')}.` : '';
 }
 
 /** Tabellen for dagen: én kolonne per time, trykk velger timen. */
@@ -170,11 +306,13 @@ export function summary(h) {
 
 let overlay = null;
 // model null = standardmodellen fra varselmodulen
-let state = { id: null, model: null, date: null, data: null, day: null, hour: null, verify: null };
+let state = { id: null, point: null, model: null, date: null, data: null, day: null, hour: null, verify: null };
 
 function readUrl() {
   const q = new URLSearchParams(location.search);
   state.id = decodeURIComponent(location.hash.slice(1)) || q.get('stasjon');
+  const lat = Number(q.get('lat')), lon = Number(q.get('lon'));
+  state.point = !state.id && q.get('lat') && q.get('lon') && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
   const m = q.get('modell');
   state.model = /^[a-z0-9-]{2,20}$/.test(m || '') ? m : null;
   const d = q.get('dato');
@@ -184,16 +322,33 @@ function readUrl() {
 function writeUrl() {
   const q = new URLSearchParams();
   if (state.model && state.model !== modelInfo().thermal_default) q.set('modell', state.model);
+  if (state.point) {
+    const p = new URLSearchParams({ lat: state.point.lat.toFixed(3), lon: state.point.lon.toFixed(3) });
+    if (q.has('modell')) p.set('modell', q.get('modell'));
+    history.replaceState(null, '', `${location.pathname}?${p}`);
+    return;
+  }
   if (state.date) q.set('dato', state.date);
   history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}#${encodeURIComponent(state.id)}`);
 }
 
 function render() {
   const d = state.data;
-  $('#snd-title').textContent = d.name ? `Termikk ved ${d.name}` : 'Termikk';
   const back = $('#snd-station');
-  back.href = `/#/stasjon/${encodeURIComponent(d.station)}`;
-  back.textContent = d.name ? `Målingene ved ${d.name}` : 'Målingene ved stasjonen';
+  if (d.station == null) {
+    $('#snd-title').textContent = `Termikk ved ${placeName(d)}`;
+    back.href = `/#/kart`;
+    back.textContent = 'Til kartet';
+    $('#snd-point').hidden = false;
+    $('#snd-point-text').textContent = `Et fritt punkt, rundet til en rute på ca. 5 km. Bakken er satt til ${m0(d.elevation_m)}, som er terrenget i ruta slik modellen ser det, ikke nødvendigvis høyden der du starter.`;
+    $('#snd-past-box').hidden = true;
+  } else {
+    $('#snd-title').textContent = d.name ? `Termikk ved ${d.name}` : 'Termikk';
+    back.href = `/#/stasjon/${encodeURIComponent(d.station)}`;
+    back.textContent = d.name ? `Målingene ved ${d.name}` : 'Målingene ved stasjonen';
+    $('#snd-point').hidden = true;
+    $('#snd-past-box').hidden = false;
+  }
   $('#snd-models').replaceChildren(...(d.models || []).map((m) => {
     const b = el('button', null, modelLabel(m));
     b.type = 'button';
@@ -222,10 +377,18 @@ function render() {
   }
   $('#snd-status').textContent = d.fresh === false ? 'Viser et eldre varsel: et nytt kunne ikke hentes nå.' : '';
   $('#snd-sum').textContent = `Kl. ${pad(local(h.valid).hour - 1 < 0 ? 23 : local(h.valid).hour - 1)}–${pad(local(h.valid).hour)}: ${summary(h)}`;
-  const width = Math.max(320, Math.min($('#snd-chart').clientWidth || 640, 900));
-  $('#snd-chart').replaceChildren(emagram(h, { width, height: width < 500 ? 420 : 460 }));
+  $('#snd-layers').textContent = layersText(h);
+  const i = hours.indexOf(h);
+  $('#snd-prev').disabled = i <= 0;
+  $('#snd-next').disabled = i < 0 || i >= hours.length - 1;
+  $('#snd-when').textContent = `${dayName(local(h.valid).date, today)} kl. ${pad(local(h.valid).hour)}`;
+  const width = Math.max(300, Math.min($('#snd-chart').clientWidth || 640, 900));
+  $('#snd-chart').replaceChildren(skewT(h, { width, height: width < 500 ? Math.round(width * 1.35) : 500 }));
   $('#snd-day').replaceChildren(dayTable(dayHours, h, (x) => { state.hour = x; render(); }));
-  renderVerify();
+  // Den valgte timen synlig i tabellen også på smal skjerm
+  const wrap = $('#snd-day .table-wrap'), on = $('#snd-day th.on');
+  if (wrap && on) wrap.scrollLeft = Math.max(0, on.offsetLeft - wrap.clientWidth / 2 + on.clientWidth / 2);
+  if (d.station == null) $('#snd-verify').replaceChildren(); else renderVerify();
   const ext = $('#snd-ext');
   if (ext && overlay?.link && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
     ext.href = extUrl(overlay.link, d.lat, d.lon);
@@ -251,8 +414,35 @@ function renderVerify() {
   el('p', 'quiet', 'Mot skybasen regnet fra temperatur og duggpunkt ved en lavtliggende stasjon i nærheten, kl. 10–18. Over null betyr at modellen varsler for høy skybase.'));
 }
 
+/** Navnet på et fritt punkt: grader med én desimal og høyden. */
+export const placeName = (d) => `${num(d.lat, 2)}° N ${num(d.lon, 2)}° Ø`;
+
+/** Én time fram eller tilbake, også over til neste dag. */
+function step(n) {
+  const hours = state.data?.hours || [], i = hours.indexOf(state.hour), h = hours[i + n];
+  if (!h) return;
+  state.hour = h; state.day = local(h.valid).date;
+  render();
+}
+
+async function loadPoint() {
+  $('#snd-status').textContent = 'Henter …';
+  const q = new URLSearchParams({ lat: String(state.point.lat), lon: String(state.point.lon) });
+  if (state.model) q.set('model', state.model);
+  try {
+    const [data] = await Promise.all([get(`/api/v1/sounding?${q}`), loadModels()]);
+    state.data = data; state.verify = null;
+    render();
+  } catch (e) {
+    $('#snd-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se termikken.'
+      : e instanceof HttpError && e.status === 404 ? 'Punktet er utenfor området vi regner termikk for (Norden).'
+        : e instanceof HttpError ? 'Termikken kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
+  }
+}
+
 async function load() {
-  if (!state.id) { $('#snd-status').textContent = 'Velg en stasjon på værsiden og trykk «Termikk og sounding».'; return; }
+  if (state.point) return loadPoint();
+  if (!state.id) { $('#snd-status').textContent = 'Velg en stasjon på værsiden og trykk «Termikk og sounding», eller trykk lenge (høyreklikk) et sted på kartet.'; return; }
   $('#snd-status').textContent = 'Henter …';
   const id = encodeURIComponent(state.id);
   const q = new URLSearchParams();
@@ -283,8 +473,23 @@ if (typeof document !== 'undefined' && document.querySelector('#snd-chart')) {
     state.day = null; state.hour = null;
     writeUrl(); load();
   });
+  $('#snd-prev').addEventListener('click', () => step(-1));
+  $('#snd-next').addEventListener('click', () => step(1));
+  $('#snd-share').addEventListener('click', async () => {
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: document.title, url });
+      else { await navigator.clipboard.writeText(url); $('#snd-share').textContent = 'Lenken er kopiert'; }
+    } catch { /* avbrutt */ }
+  });
+  addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, select, textarea')) return;
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+  });
   $('#snd-ahead').addEventListener('click', () => { state.date = null; state.day = null; state.hour = null; writeUrl(); load(); });
   addEventListener('hashchange', () => { readUrl(); state.day = null; state.hour = null; load(); });
+  if (state.point) writeUrl();
   let rt;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => state.data && render(), 200); });
   load();

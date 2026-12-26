@@ -13,7 +13,7 @@ import { currentFile, hourFile, memoryD1 } from './helpers.mjs';
 const load = (n) => JSON.parse(readFileSync(new URL(`../../schema/v1/${n}.json`, import.meta.url)));
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv);
-for (const n of ['observation', 'station', 'forecast', 'model-day', 'lapse', 'sources']) ajv.addSchema(load(n));
+for (const n of ['observation', 'station', 'forecast', 'model-day', 'lapse', 'sources', 'airspace']) ajv.addSchema(load(n));
 const valid = (n, v) => {
   const f = ajv.getSchema(`urn:wx:schema:v1:${n}`);
   assert.ok(f(v), JSON.stringify(f.errors));

@@ -16,6 +16,7 @@ import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } f
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
+import { soundingAt } from './point.js';
 import { klaffJob, importFlyDays, readKlaff } from './klaff.js';
 
 // Bare FcApi og default eksporteres: Workers godtar bare håndterere og klasser som navngitte eksporter.
@@ -146,6 +147,14 @@ export class FcApi extends WorkerEntrypoint {
     const m = model ?? defaultThermal();
     if (!ID.test(String(station)) || !m || !thermalModels()[m] || (date != null && !DAY.test(String(date)))) throw new RangeError('ugyldig');
     return sounding(this.env, station, { model: m, date });
+  }
+
+  /** Sounding for et fritt punkt (rundet til ca. 5 km), de neste døgnene. Lagres ikke. null utenfor Norden. */
+  async soundingAt(lat, lon, { model = null } = {}) {
+    await ready(this.env.FC_DB);
+    const m = model ?? defaultThermal();
+    if (!m || !thermalModels()[m]) throw new RangeError('ugyldig');
+    return soundingAt(this.env, lat, lon, { model: m });
   }
 
   /** Hvor godt skybasen i termikkvarselet har truffet den målte, per modell og ledetid, siste år. */

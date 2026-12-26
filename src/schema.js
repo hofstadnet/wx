@@ -7,6 +7,7 @@
 // - obs: målingene i enhetene fra datakontrakten, én rad per stasjon og tid (UTC-sekunder).
 // - model_days og model_need: modellværet per rute og dag, og køen (src/model.js).
 // - api_tokens: tokenene til API-et og MCP (src/tokenapi.js).
+// - cameras: webkameraene ved stasjonene (src/cameras.js). Adressene ligger bare her.
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS stations (
@@ -71,6 +72,11 @@ const TABLES = [
   // Hvor ferske kildene er, målt én gang i timen: summen av påslåtte og av ferske kilder per dag og format
   `CREATE TABLE IF NOT EXISTS metrics_fresh (day TEXT NOT NULL, format TEXT NOT NULL, samples INTEGER NOT NULL,
     total INTEGER NOT NULL, fresh INTEGER NOT NULL, PRIMARY KEY (day, format))`,
+  // Webkameraene ved stasjonene (src/cameras.js): hvilken stasjon eller hvilket sted (place) de hører til, navnet,
+  // om siden bare lenker til kilden (link) eller viser siste bilde (image), og krediteringen. Adressene står bare her.
+  `CREATE TABLE IF NOT EXISTS cameras (id TEXT PRIMARY KEY, station TEXT, place TEXT, name TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'link', page_url TEXT, image_url TEXT, credit TEXT, credit_url TEXT, refresh_s INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
 ];
@@ -143,6 +149,18 @@ const COLUMNS = [
   ['stations', 'masl_src', 'TEXT'],
   // Område for hele landet (landkode, for eksempel NO): punktet og radiusen brukes ikke (src/discover.js)
   ['areas', 'country', 'TEXT'],
+  // Webkameraer fra en kameraliste (src/cameras.js, cameraJob): posisjon, kilden i app_kv 'camera_sources', id-en hos
+  // kilden, hvor nær en stasjon de må stå for å vises der (meter), og når de sist var med i lista
+  ['cameras', 'lat', 'REAL'],
+  ['cameras', 'lon', 'REAL'],
+  ['cameras', 'source', 'TEXT'],
+  ['cameras', 'ext_ref', 'TEXT'],
+  ['cameras', 'near_m', 'INTEGER'],
+  ['cameras', 'seen_at', 'INTEGER'],
+  // 1: bildet går rett gjennom uten hurtiglager hos oss (eieren har sagt ja til visning, men ikke til mellomlagring)
+  ['cameras', 'no_cache', 'INTEGER NOT NULL DEFAULT 0'],
+  // Tidslinja: hvor mange timer bildene tas vare på (0 = av, høyst 72). Bare når vilkårene tillater lagring.
+  ['cameras', 'archive_h', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Indekser som bruker kolonner fra COLUMNS, så de lages etter dem. Uten dem leser jobbene hele tabeller i hvert kall:

@@ -36,7 +36,9 @@
   "services": [
     { "binding": "FLIGHTS", "service": "flights", "entrypoint": "FlightsAccess" },
     { "binding": "FC", "service": "wx-fc", "entrypoint": "FcApi" },
-    { "binding": "STATUS", "service": "hofstadnet-status", "entrypoint": "StatusIngest" }
+    { "binding": "STATUS", "service": "hofstadnet-status", "entrypoint": "StatusIngest" },
+    // Luftrommet på kartet fra den felles luftromstjenesten (hofstadnet/airspace, schema/rpc/AirspaceApi.json)
+    { "binding": "AIRSPACE", "service": "hofstadnet-airspace", "entrypoint": "AirspaceApi" }
   ],
   // Fartsgrensen per token på /api/token/v1/ og /api/mcp (src/tokenapi.js, beslutning 0010). limit må være lik
   // PER_MINUTE der. namespace_id er et tall vi velger selv, unikt på kontoen (Flylogg bruker 4341).

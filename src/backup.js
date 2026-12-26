@@ -3,7 +3,8 @@
 // Én kopi i uka, laget over flere kjøringer så ingen kjøring blir for stor: hver tabell skrives som gzip-komprimerte
 // JSON-linjer i biter på høyst CHUNK rader (backup/<dato>/<tabell>/<nr>.ndjson.gz). Fremdriften ligger i tabellen
 // app_kv, så kopien fortsetter der den slapp. Når kopien er ferdig, skrives manifest.json, og kopier eldre enn
-// KEEP_DAYS slettes. Kildeadressene i feeds er med, fordi kopien er like privat som databasen.
+// KEEP_DAYS slettes. Kildeadressene i feeds, kildene og kameraene er med, fordi kopien er like privat som databasen.
+// Hvilke tabeller som kopieres, står i PLAN.
 //
 // Manifestet lister hver del (fil, tabell, antall rader og sha-256 av filen), og restore() kontrollerer delene mot
 // det før noe leses inn. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
@@ -12,10 +13,28 @@
 
 import { ensureSchema } from './schema.js';
 
-export const TABLES = ['stations', 'feeds', 'areas', 'obs_hour', 'obs', 'backfill', 'model_days'];
+// Hva som skjer med hver tabell ved gjenoppretting. Hver tabell i src/schema.js skal stå her (testen i
+// tests/unit/drift.test.mjs stopper en ny tabell uten valg):
+//   copy     kopieres. Uten disse virker ikke tjenesten fra en tom database: stasjonene og målingene, men også kildene og
+//            krediteringen (sources), hvilken vert hver nøkkel sendes til (auth_keys, bare navnet på hemmeligheten, aldri
+//            verdien), kameraene og oppsettet i app_kv (kartet, kildene, kameralistene)
+//   rebuild  lages på nytt av jobbene (køen for modellvær)
+//   discard  kopieres ikke: driftstall som bare gjelder den gamle databasen, og tokenene til API-et (brukerne lager nye,
+//            så utløpte eller slettede tilganger ikke kommer tilbake)
+// Hemmelighetene selv (nøklene til kildene) ligger i Workeren og må legges inn på nytt (docs/drift.md).
+export const PLAN = {
+  stations: 'copy', feeds: 'copy', areas: 'copy', obs_hour: 'copy', obs: 'copy', backfill: 'copy', model_days: 'copy',
+  sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy',
+  model_need: 'rebuild',
+  api_tokens: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
+};
+export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
 const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
-  backfill: ['station', 'start'], model_days: ['cell', 'date'] };
+  backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'] };
+// Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien, siste kjøring, pauser og testvarsel)
+// hører til databasen de ble laget i
+const SKIP = { app_kv: `k <> 'backup' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
 export const CHUNK = 5000;
 export const KEEP_DAYS = 35;
 const PER_RUN = 10;
@@ -74,7 +93,8 @@ export async function backupJob(env, at = now()) {
   let parts = 0;
   while (parts < PER_RUN && s.table < TABLES.length) {
     const t = TABLES[s.table], k = KEYS[t];
-    const where = s.after ? `WHERE (${k.join(', ')}) > (${k.map(() => '?').join(', ')})` : '';
+    const cond = [s.after ? `(${k.join(', ')}) > (${k.map(() => '?').join(', ')})` : '', SKIP[t] || ''].filter(Boolean);
+    const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const { results } = await db.prepare(`SELECT * FROM ${t} ${where} ORDER BY ${k.join(', ')} LIMIT ${CHUNK}`)
       .bind(...(s.after || [])).all();
     if (results.length) {

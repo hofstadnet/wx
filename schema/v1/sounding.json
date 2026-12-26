@@ -19,7 +19,8 @@
   ],
   "properties": {
     "station": {
-      "type": "string"
+      "type": ["string", "null"],
+      "description": "null for et fritt punkt (GET /api/v1/sounding), der lat/lon er rundet til ruta og elevation_m er terrenget i ruta"
     },
     "name": {
       "type": [
@@ -105,7 +106,7 @@
       ],
       "properties": {
         "station": {
-          "type": "string"
+          "type": ["string", "null"]
         },
         "lat": {
           "type": "number",

@@ -6,6 +6,18 @@ Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato
 `BACKUP`). Kopiene er låst i 30 dager og slettes av R2 etter 36.
 For de siste 30 dagene kan Time Travel i D1 også brukes.
 
+Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny tabell som ikke har et valg:
+
+| Valg | Tabeller | Ved gjenoppretting |
+|---|---|---|
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
+| Kopieres ikke | `api_tokens`, `metrics_*` | Brukerne lager nye tokens, så utløpte eller slettede tilganger ikke kommer tilbake. Driftstallene begynner på nytt |
+
+Kopien har ingen hemmeligheter. `auth_keys` har bare navnet på hver hemmelighet og verten den sendes til, så nøklene til
+kildene legges inn i Workeren på nytt (`wrangler secret put` med navnene fra `auth_keys`). Varselmodulen `wx-fc` har
+egen database og lager varslene på nytt fra modellene. Luftrommet hentes på nytt av `hofstadnet-airspace`.
+
 Gjenoppretting, som eier, innlogget på værsiden:
 
 1. Åpne utviklerverktøyet i nettleseren på værsiden og se hvilke kopier som finnes:
@@ -29,7 +41,8 @@ Gjenoppretting, som eier, innlogget på værsiden:
    Rader som finnes, beholdes. Gjør det derfor mot en tom database, eller etter at Time Travel har satt databasen
    tilbake til før feilen, så de nyeste dataene ikke blandes med eldre.
 3. Er databasen ødelagt eller slettet: lag en tom database med `infra/` (apply), publiser Workeren, og gjør steg 2.
-   Tabellene lages av seg selv.
+   Tabellene lages av seg selv. Legg så inn hemmelighetene for kildene (navnene står i `auth_keys`), og sjekk at en
+   stasjon får nye målinger, at krediteringen vises og at kartet og kameraene er der.
 
 ## Stasjoner uten temperaturmåler
 
@@ -78,7 +91,9 @@ e-post merket TESTVARSEL og sletter nøkkelen.
 ## Skrevne rader
 
 Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften
-lav skriver innsamleren ikke målinger vi alt har fra veistasjonene, og timeverdiene skrives bare når de er endret.
+lav skriver innsamleren ikke målinger vi alt har fra veistasjonene. En måling som finnes fra før, skrives bare når et felt
+får en ny verdi eller et nytt flagg, og timeverdiene skrives bare når de er endret. Grensen gjelder hele kontoen, så
+alle databasene teller sammen.
 Utregningen av de siste 26 timene hver time koster derfor bare lesing. Fordelingen per spørring finnes i GraphQL-tabellen
 `d1QueriesAdaptiveGroups` (sum `rowsWritten`, gruppert på `query`).
 
@@ -124,6 +139,9 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `app_kv` `basemap` | Bakgrunnskartet: `{ layers: [{ tile, credit, credit_url, min_zoom, max_zoom }] }`, flisene går gjennom Workeren |
 | `app_kv` `reanalysis`, `elevation` | Modellværet til turene `{ url, model }` og høydemodellen `{ url }` |
 | `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
+| `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, eller `lat`/`lon` med `near_m` (vises ved stasjonene innenfor så mange meter, standard 1500), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 72; bare med ja fra eieren eller vilkår som tillater det), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
+| `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
+| `app_kv` `camera_map` | Lenken «Webkameraer i nærheten»: `{ url (med {lat} og {lon}), label, credit, credit_url }` |
 | `app_kv` `format-alias` | Bare under et bytte: eldre format-id → ny, så kilder virker mens `feeds.format` endres |
 | `fc_kv` `models`, `model-api` (wx-fc) | Værmodellene (`id`, `api`, `label`, `thermal`; rekkefølgen gir fargen) og adressene og krediteringen til leverandøren |
 

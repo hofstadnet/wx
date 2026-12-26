@@ -250,6 +250,39 @@ test('dager som kan klaffe: lenken vises ikke for andre enn eieren', async ({ pa
   await expect(page.locator('#klaff-link')).toBeHidden();
 });
 
+test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, timevelger og delbar lenke', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  // Langt trykk på telefonen kommer som contextmenu (høyreklikk gir ikke det i den emulerte telefonen)
+  await page.evaluate(() => document.querySelector('.leaflet-container').dispatchEvent(new MouseEvent('contextmenu', { clientX: 200, clientY: 500, bubbles: true, cancelable: true })));
+  const link = page.locator('.map-point a');
+  await expect(link).toHaveText('Termikk og sounding her ›');
+  await expect(link).toHaveAttribute('href', /^\/termikk\.html\?lat=-?\d+\.\d{3}&lon=-?\d+\.\d{3}$/);
+  await page.goto('/termikk.html?lat=68.8035&lon=16.3687');
+  await expect(page).toHaveURL(/\/termikk(\.html)?\?lat=68\.80\d&lon=16\.369$/);
+  await expect(page.locator('#snd-title')).toHaveText('Termikk ved 68,80° N 16,40° Ø');
+  await expect(page.locator('#snd-point-text')).toContainText('650 m');
+  await expect(page.locator('#snd-past-box')).toBeHidden();
+  await expect(page.locator('#snd-verify')).toBeEmpty();
+  await expect(page.locator('#snd-chart .snd-iso').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-moist').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-mix').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-inv').first()).toBeAttached();
+  await expect(page.locator('#snd-chart .snd-shear').first()).toBeAttached();
+  await expect(page.locator('#snd-layers')).toContainText('Inversjon 1 500–2 000 m');
+  await expect(page.locator('#snd-layers')).toContainText('vindskjær 2 000–3 050 m');
+  // ±1 time, også over til neste dag
+  const when = await page.locator('#snd-when').textContent();
+  await page.locator('#snd-next').click();
+  await expect(page.locator('#snd-when')).not.toHaveText(when);
+  await page.locator('#snd-prev').click();
+  await expect(page.locator('#snd-when')).toHaveText(when);
+  await page.locator('#snd-models button', { hasText: 'Modell B' }).click();
+  await expect(page).toHaveURL(/lat=68\.80\d&lon=16\.369&modell=modell-b$/);
+  await page.goto('/termikk.html?lat=40&lon=10');
+  await expect(page.locator('#snd-status')).toContainText('utenfor området');
+});
+
 test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra egen opprinnelse', async ({ page, api }) => {
   const tiles = [];
   page.on('request', (r) => { if (r.url().includes('/api/v1/overlay/')) tiles.push(r.url()); });
@@ -418,8 +451,8 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') outside.push(u.hostname); });
   await page.goto('/');
   // Krediteringen under lista er fra kildene som har den
-  await expect(page.locator('#source-note')).toContainText('Kilde B (testlisens)');
-  await expect(page.locator('#source-note a')).toHaveAttribute('href', 'https://b.example.invalid/');
+  await expect(page.locator('#source-note')).toContainText('Målinger fra Kilde B.');
+  await expect(page.locator('#source-note a').first()).toHaveAttribute('href', 'https://b.example.invalid/');
   await page.goto('/#/kart');
   await expect(page.locator('.map-credit')).toContainText('© Testkart · Reservekart');
   await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
@@ -437,4 +470,157 @@ test('uten svar fra kildene vises stasjonene likevel, som «annen»', async ({ p
   await page.goto('/');
   await expect(page.locator('#groups')).toContainText('Testfjellet');
   await expect(page.locator('#source-note')).toHaveText('Krediteringen står ved tallene.');
+});
+
+test('kildene: én kort linje under lista med bare kilder som har stasjoner, og egen side med kreditering og lisens', async ({ page, api }) => {
+  api.set({ sources: [...api.state.sources,
+    { id: 'kilde-d', label: 'Kilde D', tag: '', group: null, group_label: null, local: true, credit: 'Kilde D uten stasjoner', credit_url: 'https://d.example.invalid/' },
+    { id: 'kilde-e', label: 'Kilde E', tag: '', group: null, group_label: null, local: true, credit: 'Kilde E', credit_url: null, description: 'Oppdiktet beskrivelse', license: 'Testlisens 1.0', license_url: 'https://lisens.example.invalid/' }],
+    list: [...api.state.list, { ...api.state.list[0], id: 'e-1', name: 'Testmast E', source: 'kilde-e', lat: 61.5, lon: 9.9 }] });
+  await page.goto('/');
+  const note = page.locator('#source-note');
+  await expect(note).toContainText('Kilde B');
+  await expect(note).toContainText('Kilde E');
+  await expect(note).not.toContainText('Kilde D');
+  await note.getByRole('link', { name: 'Kilder og lisenser' }).click();
+  await expect(page).toHaveURL(/#\/kilder$/);
+  const body = page.locator('#src-body');
+  await expect(body.locator('li')).toHaveCount(2);
+  await expect(body).toContainText('Oppdiktet beskrivelse');
+  await expect(body.getByRole('link', { name: 'Testlisens 1.0' })).toHaveAttribute('href', 'https://lisens.example.invalid/');
+  await expect(body).toContainText('Kilde B (testlisens)');
+  await expect(body).toContainText('1 stasjon');
+  await expect(body.getByRole('link', { name: 'Kilde B (testlisens)' })).toHaveAttribute('href', 'https://b.example.invalid/');
+  await expect(body).not.toContainText('Kilde D');
+});
+
+test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva den andre kilden sier', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'false');
+  expect(api.state.airspaceAsked).toHaveLength(0);
+  await page.locator('#as-btn').click();
+  await expect(page.locator('#as-note')).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('path.as-zone')).toHaveCount(3);
+  await expect(page.locator('path.as-zone.as-notam')).toHaveCount(1);
+  await expect(page.locator('path.as-zone.as-unconfirmed')).toHaveCount(1);
+  await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
+  await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
+  await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
+  const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
+  expect(box[2] - box[0]).toBeLessThanOrEqual(8);
+  await page.locator('path.as-zone.as-c').dispatchEvent('click');
+  await expect(page.locator('.as-tooltip')).toContainText('Prøveby TMA');
+  await expect(page.locator('.as-tooltip')).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  await expect(page.locator('#as-note')).toContainText('Ubekreftede soner: Kontrollkilden.');
+  await page.locator('path.as-zone.as-unconfirmed').dispatchEvent('click');
+  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.');
+  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('havet til 2000 ft');
+  // Valget huskes
+  await page.reload();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#as-btn').click();
+  await expect(page.locator('path.as-zone')).toHaveCount(0);
+  await expect(page.locator('#as-note')).toBeHidden();
+});
+
+test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
+  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler'); i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
+
+test('webkamera: knappen ved stjerna viser bildene rett under raden, sveipbare, og stasjonssiden har dem åpne', async ({ page, api }) => {
+  await page.goto('/');
+  const btn = page.locator('li.row[data-id="testfjell"] .cam-btn, article[data-id="testfjell"] .cam-btn').first();
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-id="off-1"] .cam-btn')).toHaveCount(0);
+  expect(api.state.camImages).toEqual([]);
+  // Ett trykk: bildene under, med tid fra kilden og kreditering. Et nytt trykk lukker.
+  await btn.click();
+  const strip = page.locator('[data-id="testfjell"] > .cam-inline').first();
+  await expect(strip.locator('.cam-shot')).toHaveCount(2);
+  await expect(strip.locator('img.cam-img').first()).toHaveJSProperty('complete', true);
+  expect(await strip.locator('img.cam-img').first().getAttribute('src')).toMatch(/^blob:/);
+  await expect(strip.locator('.cam-when').first()).toContainText(/kl\. \d\d:\d\d \(7 min siden\)/);
+  await expect(strip).toContainText('Foto: Testkameraeieren');
+  expect([...new Set(api.state.camImages)].sort()).toEqual(['kam-a', 'kam-b']);
+  await expect(btn).toHaveAttribute('aria-expanded', 'true');
+  await btn.click();
+  await expect(page.locator('[data-id="testfjell"] > .cam-inline')).toHaveCount(0);
+  // Stasjonssiden: åpne, bildene brukes igjen fra minnet, og et trykk åpner bildet stort
+  const n = api.state.camImages.length;
+  await page.goto('/#/stasjon/testfjell');
+  const big = page.locator('.cam-strip .cam-inline.big');
+  await expect(big.locator('.cam-shot')).toHaveCount(2);
+  await expect(big.locator('a.cam-near')).toHaveAttribute('href', 'https://kamerakart.example.invalid/?61.2,9.5,11');
+  await big.locator('.cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('img.cam-img')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  expect(api.state.camImages.length).toBe(n, 'bildene brukes igjen fra minnet, også når det åpnes stort');
+  // Kameraer som bare lenker: rader til kilden i ny fane, ingen bilder hentes
+  const before = api.state.camImages.length;
+  await page.goto('/#/stasjon/privat-1');
+  const rows = page.locator('.cam-strip a.cam-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('href', 'http://privatkamera.example.invalid/side');
+  await expect(rows.first()).toHaveAttribute('target', '_blank');
+  await expect(page.locator('.cam-strip')).toContainText('Bildene vises hos kilden');
+  expect(api.state.camImages.length).toBe(before);
+});
+
+test('webkamera: tidslinja i det store bildet spoler, blar og spiller av bildene siste døgn', async ({ page, api }) => {
+  await page.goto('/#/stasjon/testfjell');
+  const big = page.locator('.cam-strip .cam-inline.big');
+  await expect(big.locator('.cam-shot').first().locator('.cam-tl-tag')).toHaveText('◷ 24 t');
+  await expect(big.locator('.cam-shot').nth(1).locator('.cam-tl-tag')).toHaveCount(0);
+  expect(api.state.camShots).toEqual([]);
+  await big.locator('.cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  const range = dlg.locator('input.cam-range');
+  await expect(range).toBeEnabled();
+  await expect(range).toHaveAttribute('max', '3');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  const live = await dlg.locator('img.cam-img').getAttribute('src');
+  // Forrige: det nyeste lagrede bildet, med klokkeslett
+  await dlg.getByRole('button', { name: 'Forrige bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/^kl\. \d\d:\d\d/);
+  await expect.poll(() => dlg.locator('img.cam-img').getAttribute('src')).not.toBe(live);
+  expect(api.state.camShots.length).toBeGreaterThan(0);
+  // Glidebryteren med tastatur helt til starten, så avspilling fram til nå
+  await range.focus();
+  await page.keyboard.press('Home');
+  await expect(range).toHaveValue('0');
+  await expect(dlg.getByRole('button', { name: 'Forrige bilde' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Spill av' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå', { timeout: 5000 });
+  await expect(dlg.getByRole('button', { name: 'Spill av' })).toBeVisible();
+  expect(await dlg.locator('img.cam-img').getAttribute('src')).toBe(live);
+  expect(new Set(api.state.camShots).size).toBe(3);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+});
+
+test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting når det ikke er satt opp', async ({ page, api }) => {
+  await page.goto('/#/stasjon/off-1');
+  await expect(page.locator('.detail-card .cam-btn')).toHaveCount(0);
+  await expect(page.locator('.cam-only-near a.cam-near')).toBeVisible();
+  api.set({ cameraMap: { enabled: false } });
+  await page.reload();
+  await expect(page.locator('.detail-card .card')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.cam-only-near')).toHaveCount(0);
 });

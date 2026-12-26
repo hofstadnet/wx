@@ -162,6 +162,8 @@ export function setSources(list) {
       id: x.id, label: String(x.label || x.id), tag: x.tag ? String(x.tag) : '', local: !!x.local,
       group: x.group ? String(x.group) : null, group_label: x.group_label ? String(x.group_label) : null,
       credit: x.credit ? String(x.credit) : null, credit_url: typeof x.credit_url === 'string' && /^https:\/\//.test(x.credit_url) ? x.credit_url : null,
+      description: x.description ? String(x.description) : null, license: x.license ? String(x.license) : null,
+      license_url: typeof x.license_url === 'string' && /^https:\/\//.test(x.license_url) ? x.license_url : null,
     };
     INFO.set(info.id, info);
     SOURCES[info.id] = info.label;

@@ -68,5 +68,7 @@ export function toStation(row) {
     owner: row.owner_name ? { name: row.owner_name, url: row.owner_url ?? null } : null,
     battery: batteryOf(row),
     latest: row.time == null ? null : toObservation(row.id, row),
+    // Bare når stasjonen har webkamera (src/cameras.js)
+    ...(row.cameras?.length ? { cameras: row.cameras } : {}),
   };
 }

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { healthJob, ALERTS } from '../../src/health.js';
-import { backupJob, restore, pruneBackups, listBackups, CHUNK } from '../../src/backup.js';
+import { backupJob, restore, pruneBackups, listBackups, CHUNK, PLAN } from '../../src/backup.js';
+import { ensureSchema } from '../../src/schema.js';
 import { putStation, putFeed, stations } from '../../src/api.js';
 import { storeObs } from '../../src/harvest.js';
 import { rollupHours } from '../../src/history.js';
@@ -263,4 +264,43 @@ test('batteriet: siste spenning lagres på stasjonen også når den er stille, m
   assert.equal(b('st-fin').level, 'ok');
   assert.equal(r.alerts['st-fin'], undefined);
   assert.equal(list.find((s) => s.id === 'st-ok'), undefined);
+});
+
+test('hver tabell i skjemaet har et valg for gjenoppretting', async () => {
+  const db = await memoryD1();
+  await ensureSchema(db);
+  const { results } = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`).all();
+  const missing = results.map((r) => r.name).filter((t) => !PLAN[t]);
+  assert.deepEqual(missing, [], 'ny tabell: velg copy, rebuild eller discard i PLAN i src/backup.js');
+  for (const v of Object.values(PLAN)) assert.ok(['copy', 'rebuild', 'discard'].includes(v));
+});
+
+test('fra en tom database gir kopien en tjeneste med kilder, kreditering, kart og kameraer', async () => {
+  const db = await memoryD1();
+  const env = { WX_DB: db, RAW: memoryR2() };
+  await ensureSchema(db);
+  await putStation(db, 'st-1', { name: 'Testfjellet', kind: 'official' });
+  await db.prepare(`INSERT INTO sources (id, label, credit, credit_url) VALUES ('kilde-a', 'Kilde A', 'Kilde A, CC BY 4.0', 'https://kilde-a.example.invalid/')`).run();
+  await db.prepare(`INSERT INTO auth_keys (name, host, mode) VALUES ('KILDE_A_ID', 'kilde-a.example.invalid', 'basic-user')`).run();
+  await db.prepare(`INSERT INTO cameras (id, station, name, mode, image_url) VALUES ('kam-1', 'st-1', 'Mot sør', 'image', 'https://bilde.example.invalid/k.jpg')`).run();
+  const kv = (k, v) => db.prepare('INSERT OR REPLACE INTO app_kv (k, v) VALUES (?, ?)').bind(k, v).run();
+  await kv('basemap', JSON.stringify({ layers: [{ tile: 'https://fliser.example.invalid/{z}/{x}/{y}.png' }] }));
+  await kv('job:harvest', JSON.stringify({ at: 1, ok: 1 }));
+  await kv('backfill:archive', '9999999999');
+  await kv('notify:test', '1');
+  await db.prepare(`INSERT INTO api_tokens (id, email, hash, created_at, expires_at) VALUES ('t1', 'pilot@example.invalid', 'abc', 1, 2)`).run();
+  let r, runs = 0;
+  do { r = await backupJob(env, at); runs++; } while (!r.done && runs < 20);
+  assert.ok(r.done);
+  const db2 = await memoryD1();
+  let step = { after: null }, n = 0;
+  do { step = await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { after: step.after }); n++; } while (!step.done && n < 50);
+  assert.ok(step.verified);
+  const one = (sql) => db2.prepare(sql).first();
+  assert.equal((await one(`SELECT credit FROM sources WHERE id = 'kilde-a'`)).credit, 'Kilde A, CC BY 4.0', 'krediteringen');
+  assert.equal((await one(`SELECT host FROM auth_keys WHERE name = 'KILDE_A_ID'`)).host, 'kilde-a.example.invalid', 'hvilken vert nøkkelen sendes til');
+  assert.equal((await one(`SELECT station FROM cameras WHERE id = 'kam-1'`)).station, 'st-1', 'kameraet');
+  assert.ok(await one(`SELECT v FROM app_kv WHERE k = 'basemap'`), 'kartoppsettet');
+  for (const k of ['job:harvest', 'backfill:archive', 'notify:test']) assert.equal(await one(`SELECT v FROM app_kv WHERE k = '${k}'`), null, `${k} hører til den gamle databasen`);
+  assert.equal((await one(`SELECT COUNT(*) AS n FROM api_tokens`)).n, 0, 'tokenene kommer ikke tilbake');
 });

@@ -1,5 +1,7 @@
 // Felles for forsiden og styringssiden. Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
+import { traceparent, errorCode } from './trace.js';
+
 export const $ = (s, root = document) => root.querySelector(s);
 
 /** Lager et element med klasse og tekst. Barn kan legges ved som resten av argumentene. */
@@ -61,7 +63,7 @@ export function ageText(iso, now = Date.now()) {
 export const QUALITY_TEXT = { icing: 'Mulig ising', calm_cold: 'Stille i kulde: kan være frosset' };
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code = null) { super(code ? `${message}. Feilkode: ${code}` : message); this.status = status; this.code = code; }
 }
 
 export const LOGIN_TEXT = 'Innloggingen har gått ut. Last siden på nytt for å logge inn.';
@@ -75,18 +77,24 @@ export const TIMEOUT_MS = 12e3;
 export async function get(path, { revalidate = false } = {}) {
   // Access sender en utløpt innlogging videre til innloggingssiden. Det skal ikke se ut som manglende dekning.
   // Et nett som henger (vanlig på fjellet) gir opp etter TIMEOUT_MS og vises som manglende dekning.
-  const r = await fetch(path, { credentials: 'same-origin', cache: revalidate ? 'no-cache' : 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  // Hvert kall får en ny sporings-ID, så en feil kan slås opp på statussiden (trace.js)
+  const tp = traceparent();
+  const r = await fetch(path, { credentials: 'same-origin', headers: { traceparent: tp }, cache: revalidate ? 'no-cache' : 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (r.type === 'opaqueredirect' || r.status === 401) throw new HttpError(401, LOGIN_TEXT);
-  if (!r.ok) throw new HttpError(r.status, r.status === 403 ? 'Du har ikke tilgang til værsiden' : `Værtjenesten svarte med en feil (${r.status})`);
+  if (!r.ok) {
+    const code = r.status >= 500 ? errorCode(await r.json().catch(() => null), tp) : null;
+    throw new HttpError(r.status, r.status === 403 ? 'Du har ikke tilgang til værsiden' : `Værtjenesten svarte med en feil (${r.status})`, code);
+  }
   return r.json();
 }
 
 export async function send(method, path, body) {
-  const init = { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } };
+  const tp = traceparent();
+  const init = { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', traceparent: tp } };
   if (body !== undefined) init.body = JSON.stringify(body);
   const r = await fetch(path, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpError(r.status, data.error || `Feil ${r.status}`);
+  if (!r.ok) throw new HttpError(r.status, data.error || `Feil ${r.status}`, r.status >= 500 ? errorCode(data, tp) : null);
   return data;
 }
 
