@@ -300,8 +300,12 @@ function obsStatements(db, station, rows, noTemp) {
   const cols = OBS_FIELDS.join(', ');
   const marks = OBS_FIELDS.map(() => '?').join(', ');
   const upd = OBS_FIELDS.map((c) => `${c} = COALESCE(excluded.${c}, obs.${c})`).join(', ');
+  // En rad som finnes fra før, skrives bare når et felt får en ny verdi eller et nytt flagg. Kildene sender ofte de samme
+  // målingene flere ganger, og hver skriving teller mot grensen for skrevne rader.
+  const changed = OBS_FIELDS.map((c) => `(excluded.${c} IS NOT NULL AND excluded.${c} IS NOT obs.${c})`)
+    .concat('(obs.flags | excluded.flags) IS NOT obs.flags').join(' OR ');
   const sql = `INSERT INTO obs (station, time, ${cols}, flags) VALUES (?, ?, ${marks}, ?)
-               ON CONFLICT (station, time) DO UPDATE SET ${upd}, flags = obs.flags | excluded.flags`;
+               ON CONFLICT (station, time) DO UPDATE SET ${upd}, flags = obs.flags | excluded.flags WHERE ${changed}`;
   const stmts = rows.map((o) => db.prepare(sql).bind(station, o.time, ...OBS_FIELDS.map((c) => o[c] ?? null), flagsFor(o)));
   // Flaggene regnes på nytt fra den sammenslåtte raden: temperatur og fukt kan komme fra hver sin fil. Bare rader der
   // flaggene faktisk endres, skrives.
