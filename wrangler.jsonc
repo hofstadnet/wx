@@ -7,7 +7,7 @@
   "name": "wx",
   "main": "src/index.js",
   "compatibility_date": "2026-11-21",
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/konto", "/konto/*"] },
   "routes": [{ "pattern": "wx.example.invalid", "custom_domain": true }],
   // Bare via egen adresse, der Access står foran alt
   "workers_dev": false,
@@ -34,6 +34,8 @@
   // STATUS: den felles statussiden (Workeren hofstadnet-status), som får sammendraget hvert femte minutt (src/status.js,
   // docs/status.md, beslutning 0012)
   "services": [
+    // Den felles kontoen (hofstadnet/account): tilgang og /konto/ (src/access.js, src/konto.js)
+    { "binding": "ACCOUNT", "service": "hofstadnet-account", "entrypoint": "AccountApi" },
     { "binding": "FLIGHTS", "service": "flights", "entrypoint": "FlightsAccess" },
     { "binding": "FC", "service": "wx-fc", "entrypoint": "FcApi" },
     { "binding": "STATUS", "service": "hofstadnet-status", "entrypoint": "StatusIngest" },
