@@ -47,7 +47,6 @@ const TABLES = [
     n INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, src TEXT,
     PRIMARY KEY (station, hour)
   ) WITHOUT ROWID`,
-  `CREATE INDEX IF NOT EXISTS obs_time ON obs (time)`,
   // Henting bakover (src/history.js, backfillJob): én rad per stasjon og periode, next er neste dag som skal hentes
   `CREATE TABLE IF NOT EXISTS backfill (station TEXT NOT NULL, start TEXT NOT NULL, stop TEXT NOT NULL, next TEXT,
     done INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (station, start)) WITHOUT ROWID`,
@@ -184,6 +183,10 @@ const INDEXES = [
   `CREATE INDEX IF NOT EXISTS backfill_todo ON backfill (done, prio, start)`,
 ];
 
+// Indekser som er tatt bort. obs_time (obs etter tid) kostet én ekstra skrevet rad per måling. Spørringene på et
+// tidsrom går i stedet stasjon for stasjon i primærnøkkelen (station, time), se OBS_SINCE i src/history.js.
+const DROPPED = [`DROP INDEX IF EXISTS obs_time`];
+
 // Én gang per database og isolat. Bare at skjemaet ER sjekket huskes, aldri et løfte som venter: et løfte som startes
 // i ett kall (cron, RPC fra varselmodulen, en forespørsel) og deles med andre, henger for alltid hvis det første kallet
 // avsluttes underveis, og da feilet alle senere kall i isolatet til neste publisering (500 på stasjonene, des. 2026).
@@ -200,6 +203,7 @@ export async function ensureSchema(db) {
     if (!have.get(table).has(col)) { await addColumn(db, table, col, def); have.get(table).add(col); }
   }
   await db.batch(INDEXES.map((s) => db.prepare(s)));
+  await db.batch(DROPPED.map((s) => db.prepare(s)));
   done.add(db);
 }
 

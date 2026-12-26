@@ -94,7 +94,11 @@ Skrevne rader i D1 koster når de går over det som er med i planen, og indekser
 lav skriver innsamleren ikke målinger vi alt har fra veistasjonene. En måling som finnes fra før, skrives bare når et felt
 får en ny verdi eller et nytt flagg, og timeverdiene skrives bare når de er endret. Grensen gjelder hele kontoen, så
 alle databasene teller sammen.
-Utregningen av de siste 26 timene hver time koster derfor bare lesing. Fordelingen per spørring finnes i GraphQL-tabellen
+Utregningen av de siste 26 timene hver time koster derfor bare lesing.
+Målingene (`obs`) har ingen egen indeks på tid, fordi den kostet én ekstra skrevet rad per måling (rundt 15 millioner i
+måneden med 2 300 stasjoner). Spørringer på et tidsrom går i stedet stasjon for stasjon i primærnøkkelen
+(`OBS_SINCE` i src/history.js: `stations` først med `CROSS JOIN`, så `obs` med stasjon og tid). Det leser like få eller
+færre rader enn indeksen gjorde. Ikke legg indeksen tilbake. Fordelingen per spørring finnes i GraphQL-tabellen
 `d1QueriesAdaptiveGroups` (sum `rowsWritten`, gruppert på `query`).
 
 ## Leste rader

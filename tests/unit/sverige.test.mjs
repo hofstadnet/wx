@@ -63,6 +63,7 @@ test('timeverdiene: en time som er lik den lagrede, skrives ikke på nytt', asyn
   await ensureSchema(db);
   const h = 1784116800;
   await db.batch([
+    db.prepare(`INSERT INTO stations (id, name) VALUES ('st-a', 'A')`),
     db.prepare(`INSERT INTO obs (station, time, wind_ms, temp_c) VALUES ('st-a', ?, 3, 5)`).bind(h + 600),
     db.prepare(`INSERT INTO obs (station, time, wind_ms, temp_c) VALUES ('st-a', ?, 5, 6)`).bind(h + 1200),
     db.prepare('CREATE TABLE cnt (n INTEGER)'), db.prepare('INSERT INTO cnt VALUES (0)'),

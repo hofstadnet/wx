@@ -12,6 +12,7 @@
 import { BATTERY } from './contract.js';
 import { ensureSchema } from './schema.js';
 import { distanceKm } from './api.js';
+import { OBS_SINCE } from './history.js';
 
 export const STUCK_H = 6;
 // Uten temperaturmåler: samme 0,0 i alle målingene siste NO_TEMP_H timer, og minst NO_TEMP_N av dem. En ekte
@@ -47,7 +48,8 @@ export async function stoppedFeeds(db, at = now()) {
 export async function batteryState(db, at = now()) {
   const { results: ids } = await db.prepare(
     `SELECT id FROM stations WHERE battery_at IS NOT NULL
-     UNION SELECT DISTINCT station FROM obs WHERE time >= ? AND battery_v IS NOT NULL`).bind(at - 30 * 86400).all();
+     UNION SELECT s.id FROM stations s WHERE EXISTS
+       (SELECT 1 FROM obs o WHERE o.station = s.id AND o.time >= ? AND o.battery_v IS NOT NULL)`).bind(at - 30 * 86400).all();
   const out = [];
   for (const { id } of ids) {
     const raw = await db.prepare(`SELECT time AS t, battery_v AS v FROM obs WHERE station = ? AND battery_v IS NOT NULL
@@ -84,11 +86,11 @@ export async function healthJob(db, at = now()) {
   // stasjon har stoppet. Stoppet når siste måling er eldre enn SHARED_STOP_H timer, men fra den siste uka (eldre er
   // nedlagt eller tatt ut, og varsles ikke). Stasjoner der kilden selv melder feil, får kildens tekst lenger ned.
   const { results: shared } = await db.prepare(
-    `SELECT o.station, MAX(o.time) AS last FROM obs o JOIN stations s ON s.id = o.station
-      WHERE o.time >= ? AND s.source_ref IS NOT NULL AND s.source_status IS NULL
+    `SELECT * FROM (SELECT s.id AS station, (SELECT MAX(o.time) FROM obs o WHERE o.station = s.id AND o.time >= ?) AS last
+      FROM stations s WHERE s.source_ref IS NOT NULL AND s.source_status IS NULL
         AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1)
-        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station = '*' AND f.enabled = 1 AND s.source_ref LIKE f.format || ':%')
-      GROUP BY o.station`).bind(at - 7 * 86400).all();
+        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station = '*' AND f.enabled = 1 AND s.source_ref LIKE f.format || ':%'))
+      WHERE last IS NOT NULL`).bind(at - 7 * 86400).all();
   for (const r of shared) if (at - r.last > SHARED_STOP_H * 3600) { add(r.station, 'stopped'); stopped.push({ feed: '*', station: r.station, since: r.last }); }
 
   // Fastlåst måler og ising: målingene de siste STUCK_H timene
@@ -96,7 +98,7 @@ export async function healthJob(db, at = now()) {
   const { results: recent } = await db.prepare(
     `SELECT o.station, COUNT(*) AS n, MIN(o.wind_ms) AS lo, MAX(o.wind_ms) AS hi, AVG(o.wind_ms) AS avg, MIN(o.time) AS first,
             AVG(o.temp_c) AS t, s.lat, s.lon, s.place, s.sensor
-       FROM obs o JOIN stations s ON s.id = o.station WHERE o.time >= ? AND o.wind_ms IS NOT NULL GROUP BY o.station`).bind(since).all();
+       ${OBS_SINCE} AND o.time >= ? WHERE o.wind_ms IS NOT NULL GROUP BY o.station`).bind(since).all();
   for (const r of recent) {
     if (r.n < 4 || r.first > since + 3600 || r.lo !== r.hi) continue;
     const windyNear = recent.some((o) => o.station !== r.station && o.lat != null && r.lat != null && o.avg >= 3
@@ -116,8 +118,8 @@ export async function healthJob(db, at = now()) {
   // Kommer det en annen temperatur senere, slås det av igjen.
   const tFrom = at - NO_TEMP_H * 3600;
   const { results: temps } = await db.prepare(
-    `SELECT o.station, COUNT(o.temp_c) AS n, SUM(o.temp_c = 0) AS zero, s.no_temp FROM obs o JOIN stations s ON s.id = o.station
-      WHERE o.time >= ? GROUP BY o.station`).bind(tFrom).all();
+    `SELECT o.station, COUNT(o.temp_c) AS n, SUM(o.temp_c = 0) AS zero, s.no_temp ${OBS_SINCE} AND o.time >= ?
+      GROUP BY o.station`).bind(tFrom).all();
   const noTemp = [];
   for (const r of temps) {
     if (!r.no_temp && r.n >= NO_TEMP_N && r.zero === r.n) {
@@ -141,9 +143,9 @@ export async function healthJob(db, at = now()) {
 
   // Lavt batteri
   const { results: batt } = await db.prepare(
-    `SELECT station, (SELECT battery_v FROM obs o2 WHERE o2.station = o.station AND o2.battery_v IS NOT NULL ORDER BY time DESC LIMIT 1) AS last,
-            AVG(battery_v) AS usual, COUNT(*) AS n
-       FROM obs o WHERE battery_v IS NOT NULL AND time >= ? GROUP BY station`).bind(at - 30 * 86400).all();
+    `SELECT o.station, (SELECT battery_v FROM obs o2 WHERE o2.station = o.station AND o2.battery_v IS NOT NULL ORDER BY time DESC LIMIT 1) AS last,
+            AVG(o.battery_v) AS usual, COUNT(*) AS n
+       ${OBS_SINCE} AND o.time >= ? WHERE o.battery_v IS NOT NULL GROUP BY o.station`).bind(at - 30 * 86400).all();
   for (const b of batt) if (b.n >= 24 && b.last != null && b.last < 0.9 * b.usual) add(b.station, 'battery');
   for (const b of await batteryState(db, at)) {
     if (b.v < BATTERY.warn_v) add(b.id, `Lavt batteri: ${b.v.toFixed(2).replace('.', ',')} V`);

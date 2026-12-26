@@ -24,6 +24,11 @@ export const HOUR_FIELDS = ['wind_ms', 'gust_ms', 'wind_min_ms', 'dir_deg', 'tem
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
 const now = () => Math.floor(Date.now() / 1000);
 
+// Målingene i et tidsrom, stasjon for stasjon: stations først (CROSS JOIN låser rekkefølgen), så et oppslag i
+// primærnøkkelen (station, time) per stasjon. Da leses bare radene i tidsrommet, uten en egen indeks på tid, som ville
+// kostet én ekstra skrevet rad per måling. Bruk: `SELECT … ${OBS_SINCE} AND o.time >= ? …`.
+export const OBS_SINCE = 'FROM stations s CROSS JOIN obs o ON o.station = s.id';
+
 /** Timeverdien for en liste målinger i samme time. */
 export function aggregate(rows) {
   const out = { n: rows.length, flags: 0 };
@@ -74,7 +79,8 @@ export async function rollupHours(db, from, to) {
   await ensureSchema(db);
   const h0 = Math.floor(from / 3600) * 3600;
   const { results } = await db.prepare(
-    `SELECT station, time, ${HOUR_FIELDS.join(', ')}, flags FROM obs WHERE time >= ? AND time < ? ORDER BY station, time`)
+    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?
+       ORDER BY o.station, o.time`)
     .bind(h0, to).all();
   const groups = new Map();
   for (const r of results) {
@@ -99,14 +105,16 @@ export async function thinObs(db, at = now(), limit = 20000) {
   const cut = at - KEEP_RAW_DAYS * 86400;
   let deleted = 0;
   while (deleted < limit) {
-    const first = await db.prepare('SELECT MIN(time) AS t FROM obs WHERE time < ?').bind(cut).first();
+    const first = await db.prepare(
+      'SELECT MIN(t) AS t FROM (SELECT (SELECT MIN(o.time) FROM obs o WHERE o.station = s.id AND o.time < ?) AS t FROM stations s)')
+      .bind(cut).first();
     if (first?.t == null) break;
     const from = Math.floor(first.t / 3600) * 3600;
     const to = Math.min(Math.floor(cut / 3600) * 3600, from + 86400);
     if (to <= from) break;
     await rollupHours(db, from, to);
     const r = await db.prepare(
-      `DELETE FROM obs WHERE time >= ? AND time < ?
+      `DELETE FROM obs WHERE station IN (SELECT id FROM stations) AND time >= ? AND time < ?
          AND EXISTS (SELECT 1 FROM obs_hour h WHERE h.station = obs.station AND h.hour = (obs.time / 3600) * 3600)`)
       .bind(from, to).run();
     const n = r.meta?.changes ?? 0;
