@@ -290,7 +290,12 @@ test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra 
   await expect(page.locator('.mk').first()).toBeVisible();
   await page.locator('#map-mode button[data-mode="thermal"]').click();
   await expect(page.locator('#map-ov')).toBeVisible();
-  await expect(page.locator('#ov-credit')).toHaveText('Testkartet');
+  // Kilden til termikkartet står bare under «Kilder» nede til høyre
+  await expect(page.locator('#map-ov')).not.toContainText('Testkartet');
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel')).toContainText('Termikk Testkartet');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#mc-panel')).toBeHidden();
   await expect(page.locator('#ov-hour-out')).toHaveText('14');
   await expect.poll(() => tiles.length).toBeGreaterThan(0);
   expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/14\.png\?g=1000$/.test(u))).toBe(true);
@@ -512,12 +517,17 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await expect(page.locator('path.as-zone')).toHaveCount(5);
   await expect(page.locator('path.as-zone.as-notam')).toHaveCount(2);
   await expect(page.locator('path.as-zone.as-unconfirmed')).toHaveCount(1);
-  await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
+  await expect(page.locator('#as-note')).toContainText('Luftrom hentet 26. des.');
+  // Kilden og lisensen står bare under «Kilder» nede til høyre
+  await expect(page.locator('#as-note')).not.toContainText('Prøvekilden');
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel')).toContainText('Luftrom Prøvekilden, CC BY-NC 4.0');
+  await expect(page.locator('#mc-panel')).toContainText('Ubekreftede soner Kontrollkilden');
+  await expect(page.locator('#mc-panel').getByRole('link', { name: 'Prøvekilden', exact: true })).toHaveAttribute('href', 'https://kilde.example.invalid/');
+  await page.keyboard.press('Escape');
   await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
-  await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
   const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
   expect(box[2] - box[0]).toBeLessThanOrEqual(8);
-  await expect(page.locator('#as-note')).toContainText('Ubekreftede soner: Kontrollkilden.');
   // Klikk inne i fareområdet, som ligger under TMA-en: begge sonene vises, lavest gulv øverst, med meter
   // Et punkt i sonen der ingen stasjon ligger over kartet
   const spot = async (sel) => {
@@ -898,7 +908,7 @@ test('kartet: feilstripen skyver ikke knappene ut av bildet, og krediteringen er
   await expect(credit).toContainText('© Testkart');
   // Én linje: ikke en løs © og ikke lenkene under hverandre
   expect((await credit.boundingBox()).height).toBeLessThan(26);
-  await expect(credit.locator('.mc-btn')).toBeHidden();
+  await expect(credit.locator('.mc-btn')).toHaveText('Kilder');
   expect(await credit.locator('.mc-list').innerText()).toBe('© Testkart · © Reservekart');
   api.set({ stationsFail: true });
   await page.locator('#refresh').click();
@@ -912,14 +922,19 @@ test('kartet: feilstripen skyver ikke knappene ut av bildet, og krediteringen er
   expect(box.y + box.height).toBeLessThanOrEqual(800);
 });
 
-test('kartet på mobil: krediteringen er foldet til ©, og åpnes med et trykk', async ({ page, api }) => {
+test('kartet på mobil: bare «Kilder» nede til høyre, og panelet har kartet og lenken til alle kildene', async ({ page, api }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/kart');
   const btn = page.locator('.map-credit .mc-btn');
-  await expect(btn).toBeVisible();
+  await expect(btn).toHaveText('Kilder');
   await expect(page.locator('.map-credit .mc-list')).toBeHidden();
   await btn.click();
   await expect(btn).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.map-credit a')).toHaveAttribute('href', 'https://kart.example.invalid/');
-  await expect(page.locator('.map-credit .mc-list')).toBeVisible();
+  const panel = page.locator('#mc-panel');
+  await expect(panel).toContainText('Kart Testkart · Reservekart');
+  await expect(panel.locator('a').first()).toHaveAttribute('href', 'https://kart.example.invalid/');
+  await expect(panel.locator('.mc-all')).toHaveAttribute('href', '#/kilder');
+  // Trykk utenfor lukker panelet
+  await page.locator('#map').click({ position: { x: 100, y: 300 } });
+  await expect(panel).toBeHidden();
 });

@@ -643,11 +643,13 @@ async function loadOverlay() {
   try { const i = await get('/api/v1/overlay'); overlay.info = i && i.enabled ? i : null; } catch { overlay.info = null; }
   return overlay.info;
 }
+// Kildene for lagene på kartet, til panelet «Kilder» (mapSrc i map.js)
+const mapSrcSet = (k, v) => { import('./map.js').then((m) => { m.mapSrc[k] = v; }).catch(() => {}); };
 function renderOverlayBar() {
   const i = overlay.info, on = mapMode() === 'thermal';
   $('#map-mode button[data-mode="thermal"]').hidden = !i?.days?.length;
   $('#map-ov').hidden = !on;
-  if (!on) return null;
+  if (!on) { mapSrcSet('overlay', null); return null; }
   if (!i.days.some((d) => d.day === overlay.day)) overlay.day = i.days[0].day;
   const day = i.days.find((d) => d.day === overlay.day);
   if (!day.hours.includes(overlay.hour)) overlay.hour = day.hours.reduce((a, b) => (Math.abs(b - 14) < Math.abs(a - 14) ? b : a));
@@ -661,8 +663,8 @@ function renderOverlayBar() {
   const r = $('#ov-hour');
   r.min = String(Math.min(...day.hours)); r.max = String(Math.max(...day.hours)); r.value = String(overlay.hour);
   $('#ov-hour-out').textContent = String(overlay.hour).padStart(2, '0');
-  const c = $('#ov-credit');
-  c.textContent = i.name; c.href = i.url;
+  // Kilden står under «Kilder» nede til høyre, ikke ved valgene
+  mapSrcSet('overlay', { label: i.name, href: i.url });
   $('#ov-time').textContent = day.calculated ? `· utregnet ${day.calculated.slice(5).replace('-', '.')} · sommertid` : '· sommertid';
   return { day: day.day, hour: overlay.hour, g: day.generated, minZoom: i.minZoom, maxZoom: i.maxZoom };
 }
