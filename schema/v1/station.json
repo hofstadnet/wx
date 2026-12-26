@@ -380,7 +380,7 @@
           "archive_h": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 24,
+            "maximum": 720,
             "description": "Hvor mange timer bildene tas vare på"
           }
         }

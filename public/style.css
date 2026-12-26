@@ -859,3 +859,6 @@ a.cam-row:hover { background: var(--surface-3); }
   .cam-tl-when { margin-left: auto; }
 }
 .cam-frame.stale .cam-img { opacity: .35; }
+.cam-tl-chips { display: flex; gap: 6px; }
+.cam-tl-chip { padding: 4px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.cam-tl-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #0b1a10); }

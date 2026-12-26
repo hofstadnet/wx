@@ -151,18 +151,19 @@ function timeline(c, fig, when, host) {
   let shots = [], cur = -1, timer = 0, alive = true, live = img.src, liveWhen = null;
   const got = new Map();
   const load = (i) => {
+    const key = shots[i].image;
     // Høyst 40 bilder i minnet; de som ble hentet først, frigjøres (ikke det som vises)
-    while (!got.has(i) && got.size >= 40) {
+    while (!got.has(key) && got.size >= 40) {
       const [k, p] = got.entries().next().value;
       got.delete(k);
       p.then((u) => { if (u && img.src !== u) URL.revokeObjectURL(u); });
     }
-    if (!got.has(i)) {
-      got.set(i, fetch(shots[i].image, { credentials: 'same-origin' })
+    if (!got.has(key)) {
+      got.set(key, fetch(key, { credentials: 'same-origin' })
         .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
-        .then((b) => URL.createObjectURL(b)).catch(() => { got.delete(i); return null; }));
+        .then((b) => URL.createObjectURL(b)).catch(() => { got.delete(key); return null; }));
     }
-    return got.get(i);
+    return got.get(key);
   };
   const last = () => shots.length; // siste plass er bildet nå
   const frameBox = img.closest('.cam-frame');
@@ -216,11 +217,32 @@ function timeline(c, fig, when, host) {
   range.addEventListener('input', () => { halt(); show(Number(range.value)); });
   fetch(c.shots, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!alive) return;
-    shots = Array.isArray(d?.shots) ? d.shots : [];
-    if (!shots.length) { label.textContent = 'Ingen bilder lagret ennå'; return; }
-    range.max = String(last()); range.disabled = false; play.disabled = false;
-    bar.title = `Bildene de siste ${d.archive_h} timene`;
-    show(last());
+    const all = Array.isArray(d?.shots) ? d.shots : [];
+    if (!all.length) { label.textContent = 'Ingen bilder lagret ennå'; return; }
+    // Perioden: siste døgn som standard, og lengre når kameraet har det (7 og 30 dager)
+    const period = (h) => {
+      halt();
+      const from = Date.now() - h * 3600e3;
+      shots = all.filter((x) => Date.parse(x.at) >= from);
+      range.max = String(last()); range.disabled = !shots.length; play.disabled = !shots.length;
+      for (const b of chips.children) b.setAttribute('aria-pressed', String(Number(b.dataset.h) === h));
+      bar.title = `Bildene ${h <= 24 ? 'det siste døgnet' : `de siste ${Math.round(h / 24)} dagene`}`;
+      show(last());
+    };
+    const oldest = (Date.now() - Date.parse(all[0].at)) / 3600e3;
+    const opts = [[24, '24 t'], [168, '7 d'], [720, '30 d']].filter(([h], i) => h <= d.archive_h && (i === 0 || oldest > [24, 168][i - 1]));
+    const chips = el('div', 'cam-tl-chips');
+    if (opts.length > 1) {
+      for (const [h, t] of opts) {
+        const b = el('button', 'cam-tl-chip', t);
+        b.type = 'button'; b.dataset.h = String(h);
+        b.addEventListener('click', () => period(h));
+        chips.append(b);
+      }
+      chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Periode');
+      bar.after(chips);
+    }
+    period(24);
   }).catch(() => { if (alive) label.textContent = 'Fikk ikke hentet tidslinja'; });
   return () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
 }
@@ -237,7 +259,7 @@ export function camStrip(s, { big = false } = {}) {
       const b = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
       b.type = 'button';
       b.setAttribute('aria-label', c.shots ? `Vis større bilde og tidslinje fra ${c.name}` : `Vis større bilde fra ${c.name}`);
-      if (c.shots) b.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h} t`));
+      if (c.shots) b.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h >= 48 ? `${Math.round(c.archive_h / 24)} d` : `${c.archive_h} t`}`));
       b.addEventListener('click', () => openBig(s, c));
       track.append(b);
     } else track.append(linkRow(c));

@@ -10,7 +10,7 @@
 //   i Cloudflare-hurtiglageret noen minutter, og med no_cache = 1 ikke der heller. Krediteringen (credit) vises når den
 //   er satt; kilder som krever det, skal ha den.
 // - Tidslinja (archive_h > 0, av som standard): cameraArchiveJob tar vare på bildene i R2 (RAW, cam/<id>/<ms>) i så
-//   mange timer, høyst 24, og sletter dem etterpå. Slås bare på der vilkårene eller eieren tillater lagring. Bildene
+//   mange timer, høyst 720 (30 dager), og sletter dem etterpå. Slås bare på der vilkårene eller eieren tillater lagring. Bildene
 //   hentes bak innloggingen med samme synlighet som kameraet (cameraShots, cameraShot).
 // - Adressen til bildet (image_url) går aldri ut av Workeren.
 // - Hvem som ser kameraet (audience): 'station' (standard) betyr at det følger stasjonen eller stedet det hører til, så
@@ -154,17 +154,17 @@ async function fetchImage(env, c, fetcher) {
 
 // Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller
 // når det ble hentet. Ingen kopi i D1: lista over bildene er lista i R2.
-// Høyst ett døgn, som personvernsiden lover. R2 sletter også alt under cam/ etter ett døgn (infra/main.tf).
-const MAX_KEEP_H = 24;
+// Høyst 30 dager, som personvernsiden lover. R2 sletter også alt under cam/ etter 31 dager (infra/main.tf).
+const MAX_KEEP_H = 30 * 24;
 const SHOTS = 'cam/';
 const archiveHours = (c) => (Number.isInteger(c.archive_h) && c.archive_h > 0 ? Math.min(MAX_KEEP_H, c.archive_h) : 0);
 const shotKey = (id, at) => `${SHOTS}${id}/${String(at).padStart(13, '0')}`;
 
-async function listShots(bucket, prefix, max = 2000) {
+async function listShots(bucket, prefix, { max = 10000, startAfter } = {}) {
   const out = [];
   let cursor;
   do {
-    const l = await bucket.list({ prefix, cursor, limit: 1000, include: ['customMetadata'] });
+    const l = await bucket.list({ prefix, cursor, startAfter: cursor ? undefined : startAfter, limit: 1000, include: ['customMetadata'] });
     out.push(...l.objects);
     cursor = l.truncated ? l.cursor : null;
   } while (cursor && out.length < max);
@@ -177,11 +177,11 @@ const SWEEP_PER_RUN = 1000;
 /**
  * Tidslinja, hvert femte minutt:
  * 1. Kameraene med tidslinje (archive_h > 0) gås gjennom i tur og orden, høyst 30 per kjøring, de som har ventet lengst
- *    først. For hvert kamera listes bare dets egne bilder: de som er for gamle, slettes, og et nytt bilde hentes når
- *    forrige er minst én takt gammelt. Det lagres bare når det er nytt.
+ *    først. For hvert kamera listes bare dets bilder fra det siste døgnet, og et nytt bilde hentes når forrige er minst
+ *    én takt gammelt. Det lagres bare når det er nytt.
  * 2. En feiing fortsetter gjennom hele cam/ fra der forrige stoppet (app_kv 'camera_sweep'), 1000 om gangen, og sletter
  *    alt som er eldre enn kameraets archive_h, eller som hører til et kamera uten tidslinje.
- * R2 sletter i tillegg alt under cam/ etter ett døgn (infra/main.tf), så bildene forsvinner også når jobben svikter.
+ * R2 sletter i tillegg alt under cam/ etter 31 dager (infra/main.tf), så bildene forsvinner også når jobben svikter.
  */
 export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() } = {}) {
   if (!env.RAW) return { saved: 0, removed: 0 };
@@ -208,10 +208,9 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
   // 1. Kameraene som har ventet lengst, først
   const order = [];
   for (const c of cams.values()) {
-    const objs = await listShots(env.RAW, `${SHOTS}${c.id}/`);
-    const keep = keepOf(c.id);
-    const old = objs.filter((o) => !(Number(o.key.split('/')[2]) >= now - keep)).map((o) => o.key);
-    if (old.length) { await env.RAW.delete(old); removed += old.length; }
+    // Bare det siste døgnet trengs for å finne forrige bilde; det gamle sletter feiingen
+    const keep = Math.min(keepOf(c.id), 86400e3);
+    const objs = await listShots(env.RAW, `${SHOTS}${c.id}/`, { startAfter: shotKey(c.id, now - keep) });
     let prev = null;
     for (const o of objs) {
       const at = Number(o.key.split('/')[2]);
