@@ -58,10 +58,11 @@ test('nærmeste sted fra tabellen places, innen største avstand, og på nytt n�
   const { localityJob } = await import('../../src/places.js');
   const db = await setup();
   assert.deepEqual(await localityJob({ WX_DB: db }), { skipped: 'ingen steder' });
-  for (const [id, name, lat, lon] of [[1, 'Nærby', 68.82, 16.52], [2, 'Fjernby', 68.95, 16.5], [3, 'Annenby', 67.86, 20.32]]) {
-    await db.prepare('INSERT INTO places (id, cc, name, lat, lon, pop) VALUES (?, ?, ?, ?, ?, ?)').bind(id, 'AA', name, lat, lon, 0).run();
+  // st-a (68.8, 16.5): en gård 2,4 km unna og et tettsted 4,5 km unna. st-b (67.85, 20.3): bare en grend 1,1 km unna.
+  for (const [id, name, lat, lon, pop] of [[1, 'Gården', 68.82, 16.52, 0], [2, 'Nærby', 68.84, 16.5, 900], [3, 'Fjernby', 68.95, 16.5, 5000], [4, 'Annenby', 67.86, 20.32, 0]]) {
+    await db.prepare('INSERT INTO places (id, cc, name, lat, lon, pop) VALUES (?, ?, ?, ?, ?, ?)').bind(id, 'AA', name, lat, lon, pop).run();
   }
-  await db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?)').bind('places', JSON.stringify({ max_km: 5 })).run();
+  await db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?)').bind('places', JSON.stringify({ max_km: 5, near_km: 5 })).run();
   assert.deepEqual(await localityJob({ WX_DB: db }), { done: 2, found: 2 });
   const s = Object.fromEntries((await stations(db)).map((x) => [x.id, x]));
   assert.equal(s['st-a'].locality, 'Nærby');
