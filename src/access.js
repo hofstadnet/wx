@@ -70,6 +70,11 @@ export async function userFor(req, env) {
   try { return await accessFor(email, env, { strict: true }); } catch { return { unavailable: true }; }
 }
 
+const KONTO_TTL_MS = 60 * 1000;
+const kontoCache = new Map();
+/** Bare for testene. */
+export const clearKontoCache = () => kontoCache.clear();
+
 /** Gir { email, owner } når adressen har tilgang nå, ellers null. Brukes også for tokenene (src/tokenapi.js). */
 // strict: kast når Flylogg ikke svarer, i stedet for å gi null. Ryddingen av tokener (src/tokenapi.js) bruker det, så en
 // midlertidig feil aldri sletter noe.
@@ -78,8 +83,21 @@ export async function accessFor(email, env, { strict = false } = {}) {
   if (!email) return null;
   const owner = list(env.OWNER_EMAIL).includes(email);
   if (owner) return { email, owner };
-  // Flylogg har den eneste tilgangslisten når bindingen finnes. ALLOWED_USERS gjelder bare uten den (lokalt og før
-  // bindingen er satt opp), så den som er fjernet i Flylogg, ikke beholder tilgangen her.
+  // Den felles kontoen (hofstadnet/account) avgjør når bindingen ACCOUNT finnes. Et ja huskes høyst 60 s, et nei
+  // huskes ikke. Svarer ikke Konto, slipper bare eieren inn (over), aldri flere.
+  if (env.ACCOUNT?.access) {
+    const hit = kontoCache.get(email);
+    if (hit && Date.now() - hit.at < KONTO_TTL_MS) return hit.user;
+    let r;
+    try { r = await env.ACCOUNT.access(email, 'vaeret'); } catch (e) { if (strict) throw e; return null; }
+    if (!r?.ok) { if (strict) throw new Error('Konto svarer ikke'); return null; }
+    if (!r.allowed) { kontoCache.delete(email); return null; }
+    const user = { email, owner: false, level: r.level?.id || 'basic', rights: Array.isArray(r.rights) ? r.rights : [], deny: Array.isArray(r.deny) ? r.deny : [] };
+    if (kontoCache.size > 500) kontoCache.clear();
+    kontoCache.set(email, { at: Date.now(), user });
+    return user;
+  }
+  // Før Konto: Flylogg har tilgangslisten når bindingen FLIGHTS finnes. ALLOWED_USERS gjelder bare uten den (lokalt).
   if (env.FLIGHTS?.hasWeatherAccess) {
     try { if (await env.FLIGHTS.hasWeatherAccess(email)) return { email, owner: false }; } catch (e) {
       // Flylogg svarer ikke: ingen tilgang nå

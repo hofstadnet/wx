@@ -1,0 +1,35 @@
+{
+  "$comment": "Kopi. Eies av Konto (hofstadnet/account, contracts/rpc/AccountApi.json) og holdes lik der (hofstadnet/operations, crosscheck.json).",
+  "contract": "rpc/AccountApi/1",
+  "owner": "hofstadnet/account",
+  "service": "hofstadnet-account",
+  "entrypoint": "AccountApi",
+  "common": {
+    "ok": "true, eller false når Konto feilet. Metodene kaster aldri. ok: false betyr ukjent, aldri ja: siden slipper da bare inn eieren.",
+    "site": "flylogg | vaeret | status"
+  },
+  "methods": {
+    "access": {
+      "args": [
+        "email",
+        "site"
+      ],
+      "returns": "{ ok, allowed, id, name, owner, level: { id, name }, admin, sites, rights, deny }. allowed: false gir bare { ok, allowed }. Sidene husker et ja høyst 60 s og et nei ikke i det hele tatt."
+    },
+    "checkToken": {
+      "args": [
+        "token",
+        "site",
+        "kind"
+      ],
+      "returns": "{ ok, allowed, id, token, level: { id, name }, rights, deny, write }. kind er api eller mcp. Personens nivå og sider sjekkes på nytt ved hvert kall."
+    },
+    "handle": {
+      "args": [
+        "request",
+        "who"
+      ],
+      "returns": "Response for /konto/ (filer, who uten e-post) og /api/konto/ (who = { email, site } etter at siden har sjekket JWT-en fra Access)."
+    }
+  }
+}

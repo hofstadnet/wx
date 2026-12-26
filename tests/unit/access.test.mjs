@@ -46,3 +46,22 @@ test('eier, vanlig bruker via Flylogg, og bruker uten tilgang', async () => {
   assert.equal(await userFor(req(null), { ...env, DEV_USER: 'eier@example.invalid' }), null);
   assert.equal((await userFor(req(null, 'localhost'), { ...env, DEV_USER: 'eier@example.invalid' })).owner, true);
 });
+
+test('Konto avgjør når bindingen finnes, og feil slipper bare inn eieren', async () => {
+  const { accessFor, clearKontoCache } = await import('../../src/access.js');
+  clearKontoCache();
+  let calls = 0;
+  const ACCOUNT = { access: async (e, site) => { calls++; assert.equal(site, 'vaeret'); return e === 'vip@example.invalid' ? { ok: true, allowed: true, level: { id: 'vip' }, rights: ['private'] } : { ok: true, allowed: false }; } };
+  const env = { OWNER_EMAIL: 'eier@example.invalid', ACCOUNT, FLIGHTS: { hasWeatherAccess: async () => true } };
+  const u = await accessFor('VIP@example.invalid', env);
+  assert.equal(u.level, 'vip');
+  assert.deepEqual(u.rights, ['private']);
+  await accessFor('vip@example.invalid', env);
+  assert.equal(calls, 1, 'et ja huskes');
+  assert.equal(await accessFor('annen@example.invalid', env), null, 'Flylogg spørres ikke lenger');
+  const down = { OWNER_EMAIL: 'eier@example.invalid', ACCOUNT: { access: async () => ({ ok: false, allowed: false }) } };
+  clearKontoCache();
+  assert.equal(await accessFor('vip@example.invalid', down), null);
+  await assert.rejects(accessFor('vip@example.invalid', down, { strict: true }));
+  assert.equal((await accessFor('eier@example.invalid', down)).owner, true);
+});

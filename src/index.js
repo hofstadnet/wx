@@ -5,6 +5,7 @@
 //   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
 
+import { isKontoPath, konto } from './konto.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -294,6 +295,8 @@ export default {
         return json(body, body.ok ? 200 : 503);
       } catch { return json({ ok: false }, 503); }
     }
+    // Den felles kontoen (src/konto.js): /konto/ og /api/konto/
+    if (isKontoPath(path)) return konto(req, env);
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     // Svartid og status per del av API-et. Bare stien som fast navn, aldri spørrestrengen, brukeren eller innholdet.
     const t = Date.now();
