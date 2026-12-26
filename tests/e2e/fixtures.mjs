@@ -157,7 +157,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -174,7 +174,7 @@ export const test = base.extend({
       }
       if (u.pathname === '/api/v1/outlook') return r.fulfill({ json: outlook() });
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
-      if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
+      if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources, datasets: state.datasets } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
       if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
       // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)
