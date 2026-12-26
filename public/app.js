@@ -7,6 +7,7 @@ import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, f
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
 import { loadMeasurements, loadForecast } from './detail.js';
+import { loadModels as loadModelInfo, modelLabel, modelInfo } from './models.js';
 
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
@@ -705,7 +706,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#lp-
 const passesCount = () => stations.filter((s) => passes(s, filter) || favShown(s)).length;
 
 /** Vind (standard), temperatur eller termikk (når kartlaget finnes) på kartet. Valget huskes. */
-const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 'temp' ? 'temp' : m === 'thermal' && overlay.info?.days?.length ? 'thermal' : 'wind'; };
+const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 'temp' || m === 'fc' ? m : m === 'thermal' && overlay.info?.days?.length ? 'thermal' : 'wind'; };
 
 // Kartlaget med termikk fra en ekstern kilde: dagene og timene hentes høyst hvert 10. minutt
 const overlay = { info: null, at: 0, day: 0, hour: 14 };
@@ -757,6 +758,100 @@ $('#ov-hour').addEventListener('input', (e) => {
   clearTimeout(overlay.t);
   overlay.t = setTimeout(() => renderMap().catch(() => {}), 150);
 });
+// Varselet på kartet (GET /api/v1/forecast-area): én modell, for stasjonene i utsnittet, dag og time valgt i panelet.
+// Hentes når kartet flyttes (høyst ett kall per utsnitt og modell hvert 10. minutt), og merkene viser varslet vind.
+const fcView = { model: null, day: null, hour: 14, data: null, key: '', at: 0, busy: null, play: null };
+const FC_TZ = 'Europe/Oslo';
+const fcLocal = (iso) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: FC_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
+};
+async function loadFc() {
+  const { mapBbox } = await import('./map.js');
+  const b = mapBbox();
+  if (!b) return null;
+  const key = `${b.join(',')}|${fcView.model || ''}`;
+  if (key === fcView.key && Date.now() - fcView.at < 10 * 60e3) return fcView.data;
+  fcView.key = key; fcView.at = Date.now();
+  const q = new URLSearchParams({ bbox: b.join(',') });
+  if (fcView.model) q.set('model', fcView.model);
+  try {
+    fcView.data = await get(`api/v1/forecast-area?${q}`);
+    $('#fc-note').textContent = '';
+  } catch (e) {
+    fcView.data = null;
+    $('#fc-note').textContent = e instanceof HttpError && e.status === 400 ? 'Zoom inn for å se varselet.' : 'Varselet kunne ikke hentes nå.';
+  }
+  return fcView.data;
+}
+/** Panelet for varselet, og stasjonene med varslet vind for timen som «siste måling» (for merkene). */
+function renderFcBar(list) {
+  const on = mapMode() === 'fc';
+  $('#map-fc').hidden = !on;
+  if (!on) { stopFcPlay(); return list; }
+  const d = fcView.data;
+  $('#fc-models').replaceChildren(...(d?.models || []).map((m) => {
+    const b = el('button', null, modelLabel(m));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(m === d.model));
+    b.addEventListener('click', () => { fcView.model = m; renderMap().catch(() => {}); });
+    return b;
+  }));
+  const hours = (d?.points || []).flatMap((p) => p.hours.map((h) => h.valid));
+  const uniq = [...new Set(hours)].sort().filter((v) => { const h = fcLocal(v).hour; return h >= 6 && h <= 21; });
+  const days = [...new Set(uniq.map((v) => fcLocal(v).date))];
+  if (!days.includes(fcView.day)) fcView.day = days[0] || null;
+  const today = fcLocal(new Date().toISOString()).date;
+  $('#fc-days').replaceChildren(...days.map((x, i) => {
+    const t = x === today ? 'I dag' : i === 1 || (days[0] === today && i === 1) ? 'I morgen' : new Date(`${x}T12:00:00Z`).toLocaleDateString('nb-NO', { weekday: 'short' }).replace('.', '');
+    const b = el('button', null, x === today ? 'I dag' : new Date(`${x}T12:00:00Z`) - new Date(`${today}T12:00:00Z`) === 864e5 ? 'I morgen' : t);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(x === fcView.day));
+    b.addEventListener('click', () => { fcView.day = x; renderMap().catch(() => {}); });
+    return b;
+  }));
+  const dayHours = uniq.filter((v) => fcLocal(v).date === fcView.day).map((v) => fcLocal(v).hour);
+  if (dayHours.length && !dayHours.includes(fcView.hour)) fcView.hour = dayHours.reduce((a, b) => (Math.abs(b - 14) < Math.abs(a - 14) ? b : a));
+  const r = $('#fc-hour');
+  if (dayHours.length) { r.min = String(Math.min(...dayHours)); r.max = String(Math.max(...dayHours)); }
+  r.value = String(fcView.hour);
+  $('#fc-hour-out').textContent = String(fcView.hour).padStart(2, '0');
+  $('#fc-ticks').replaceChildren(...dayHours.filter((h, i) => dayHours.length <= 10 || i % 2 === 0).map((h) => el('span', h === fcView.hour ? 'on' : null, String(h).padStart(2, '0'))));
+  if (!d) return [];
+  if (!d.points.length) { $('#fc-note').textContent = 'Ingen stasjoner med varsel her. Flytt kartet eller zoom ut.'; return []; }
+  const credit = modelInfo().credit;
+  $('#fc-note').textContent = `${modelLabel(d.model)}${credit ? ` via ${credit}` : ''} · modell, ikke måling`;
+  const at = new Map(d.points.map((p) => [p.station, p.hours.find((h) => fcLocal(h.valid).date === fcView.day && fcLocal(h.valid).hour === fcView.hour)]));
+  const out = [];
+  for (const s of list) {
+    const h = at.get(s.id) || s.also?.map((o) => at.get(o.id)).find(Boolean);
+    if (!h) continue;
+    out.push({ ...s, status: null, alert: null, also: [], latest: { time: h.valid, wind_ms: h.wind_ms, gust_ms: h.gust_ms, dir_deg: h.dir_deg, temp_c: h.temp_c } });
+  }
+  return out;
+}
+$('#fc-hour').addEventListener('input', (e) => {
+  fcView.hour = Number(e.target.value);
+  $('#fc-hour-out').textContent = String(fcView.hour).padStart(2, '0');
+  clearTimeout(fcView.t);
+  fcView.t = setTimeout(() => renderMap().catch(() => {}), 120);
+});
+function stopFcPlay() { clearInterval(fcView.play); fcView.play = null; $('#fc-play').setAttribute('aria-pressed', 'false'); $('#fc-play').setAttribute('aria-label', 'Spill av timene'); }
+$('#fc-play').addEventListener('click', () => {
+  if (fcView.play) { stopFcPlay(); return; }
+  const r = $('#fc-hour');
+  if (Number(r.value) >= Number(r.max)) { r.value = r.min; r.dispatchEvent(new Event('input')); }
+  $('#fc-play').setAttribute('aria-pressed', 'true');
+  $('#fc-play').setAttribute('aria-label', 'Stopp avspillingen');
+  fcView.play = setInterval(() => {
+    if ($('#map-fc').hidden || Number(r.value) >= Number(r.max)) { stopFcPlay(); return; }
+    r.value = String(Number(r.value) + 1);
+    r.dispatchEvent(new Event('input'));
+  }, 1200);
+});
+import('./map.js').then((m) => m.onMove(() => { if (mapMode() === 'fc') renderMap().catch(() => {}); })).catch(() => {});
+
 // Avspilling: én time om gangen, og stopp ved siste time eller når laget slås av
 function stopPlay() { clearInterval(overlay.play); overlay.play = null; $('#ov-play').setAttribute('aria-pressed', 'false'); $('#ov-play').setAttribute('aria-label', 'Spill av timene'); }
 $('#ov-play').addEventListener('click', () => {
@@ -863,10 +958,11 @@ async function renderMap() {
   for (const b of document.querySelectorAll('#map-mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode()));
   $('#map-legend').hidden = mapMode() !== 'temp';
   const { showMap, setOverlay } = await import('./map.js');
+  if (mapMode() === 'fc') await Promise.all([loadModelInfo(), loadFc()]);
   // Lista tas etter at modulen er lastet, så et kall som startet før stasjonene kom, ikke tegner en gammel liste
   // Steder med flere målere får snittene med, så kartet varsler når de spriker
-  const list = places().filter((s) => passes(s, filter) || favShown(s))
-    .map((s) => (s.also?.length ? withMates(byId(s.id)) : s));
+  const list = renderFcBar(places().filter((s) => passes(s, filter) || favShown(s))
+    .map((s) => (s.also?.length ? withMates(byId(s.id)) : s)));
   const sheet = $('#map-sheet');
   await showMap($('#map'), list, {
     here,

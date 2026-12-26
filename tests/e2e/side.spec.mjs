@@ -253,6 +253,27 @@ test('dager som kan klaffe: lenken vises ikke for andre enn eieren', async ({ pa
   await expect(page.locator('#klaff-link')).toBeHidden();
 });
 
+test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bare stasjoner med varsel', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await expect(page.locator('#map-fc')).toBeVisible();
+  await expect(page.locator('#fc-models button')).toHaveCount(4);
+  await expect(page.locator('#fc-note')).toContainText('modell, ikke måling');
+  await expect(page.locator('.mk')).toHaveCount(1);
+  await expect(page.locator('.mk').first()).toContainText('3');
+  await page.locator('#fc-models button', { hasText: 'Modell B' }).click();
+  await expect(page.locator('#fc-models button[aria-pressed="true"]')).toHaveText('Modell B');
+  await expect(page.locator('.mk').first()).toContainText('11');
+  expect(api.state.fcAsked).toContain('modell-b');
+  await page.locator('#fc-days button').nth(1).click();
+  await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fc-hour-out')).toHaveText('14');
+  await page.locator('#map-mode button[data-mode="wind"]').click();
+  await expect(page.locator('#map-fc')).toBeHidden();
+  await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
+});
+
 test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, timevelger og delbar lenke', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();

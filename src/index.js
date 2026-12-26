@@ -11,7 +11,7 @@ import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
-import { airspace } from './airspace.js';
+import { airspace, bboxOf } from './airspace.js';
 import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
@@ -130,6 +130,19 @@ async function handleApi(req, env, trace = traceFrom(null)) {
         return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
       } catch (e) {
         if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model eller date' }, 400);
+        return json({ error: 'Varslene svarer ikke nå' }, 503);
+      }
+    }
+    // Varselet for stasjonene i kartutsnittet fra én modell (?bbox=vest,sør,øst,nord&model=). Lagres ikke.
+    if (req.method === 'GET' && path === '/api/v1/forecast-area') {
+      const q = url.searchParams, model = q.get('model');
+      const bbox = bboxOf(q.get('bbox'));
+      if (!bbox || (model != null && !/^[a-z0-9-]{2,20}$/.test(model))) return json({ error: 'ugyldig bbox eller model' }, 400);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try {
+        return json(await env.FC.area(bbox, { model }));
+      } catch (e) {
+        if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model' }, 400);
         return json({ error: 'Varslene svarer ikke nå' }, 503);
       }
     }

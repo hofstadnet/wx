@@ -130,8 +130,21 @@
         <button type="button" data-mode="wind">Vind</button>
         <button type="button" data-mode="temp">Temperatur</button>
         <button type="button" data-mode="thermal" hidden>Termikk</button>
+        <button type="button" data-mode="fc">Varsel</button>
       </div>
       <div id="as-note" class="as-note" role="status" hidden></div>
+      <div id="map-fc" class="map-ov map-fc" hidden>
+        <div class="ov-head">
+          <strong class="ov-title">Varsel</strong>
+          <div id="fc-models" class="ov-days" role="group" aria-label="Værmodell"></div>
+        </div>
+        <div class="ov-head">
+          <div id="fc-days" class="ov-days" role="group" aria-label="Dag for varselet"></div>
+          <button id="fc-play" type="button" class="ov-play" aria-pressed="false" aria-label="Spill av timene"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+        </div>
+        <label class="ov-hour"><span class="ov-clock">Kl. <output id="fc-hour-out">14</output></span><input id="fc-hour" type="range" min="6" max="21" step="1" value="14" aria-label="Time for varselet"><span id="fc-ticks" class="ov-ticks" aria-hidden="true"></span></label>
+        <p class="ov-credit"><span id="fc-note" role="status"></span></p>
+      </div>
       <div id="map-ov" class="map-ov" hidden>
         <div class="ov-head">
           <strong id="ov-title" class="ov-title">Termikk</strong>

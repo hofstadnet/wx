@@ -301,6 +301,15 @@ function hidePeek(x) {
   if (peekBox) peekBox.hidden = true;
 }
 
+// Utsnittet [vest, sør, øst, nord] med to desimaler, eller null før kartet finnes. onMove(f) kalles når kartet er flyttet.
+const moveFns = new Set();
+export const onMove = (f) => moveFns.add(f);
+export function mapBbox() {
+  if (!map) return null;
+  const b = map.getBounds(), r = (x) => Math.round(x * 100) / 100;
+  return [r(b.getWest()), r(b.getSouth()), r(b.getEast()), r(b.getNorth())];
+}
+
 // --- Kartlaget med termikk fra en ekstern kilde (GET /api/v1/overlay, flisene gjennom Workeren) ---
 let overlayLayer = null, overlayKey = '';
 
@@ -683,6 +692,7 @@ async function setup(container, onPick) {
       L.popup({ closeButton: false, autoPan: true, className: 'map-point-pop' }).setLatLng(e.latlng).setContent(box).openOn(map);
     });
     map.on('moveend', render);
+    map.on('moveend', () => { for (const f of moveFns) f(); });
     // Oversikten ved peking eller fokus: én boks som flyttes, skjules når kartet flyttes eller zoomes
     peekBox = el('div', 'map-peek');
     peekBox.hidden = true;

@@ -17,6 +17,7 @@ import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
 import { soundingAt } from './point.js';
+import { areaAhead } from './area.js';
 import { klaffJob, importFlyDays, readKlaff } from './klaff.js';
 
 // Bare FcApi og default eksporteres: Workers godtar bare håndterere og klasser som navngitte eksporter.
@@ -150,6 +151,12 @@ export class FcApi extends WorkerEntrypoint {
   }
 
   /** Sounding for et fritt punkt (rundet til ca. 5 km), de neste døgnene. Lagres ikke. null utenfor Norden. */
+  /** Varselet for stasjonene i et kartutsnitt [vest, sør, øst, nord], fra én modell. Lagres ikke (fc/src/area.js). */
+  async area(bbox, { model = null } = {}) {
+    await ready(this.env.FC_DB);
+    return areaAhead(this.env, bbox, { model });
+  }
+
   async soundingAt(lat, lon, { model = null } = {}) {
     await ready(this.env.FC_DB);
     const m = model ?? defaultThermal();
