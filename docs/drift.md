@@ -171,3 +171,9 @@ Jobben `geo` (hvert tiende minutt) slår opp land, landsdel, fylke og kommune fo
 og lagrer dem på stasjonen. Oppslagene, kodene og landsdelene står i `app_kv` `geo` (se `src/geo.js`). Uten oppsettet
 gjør jobben ingenting. Flyttes en stasjon, slås den opp på nytt. En stasjon som ikke traff noe oppslag, får `geo_at`
 uten land og prøves ikke igjen før den flyttes. Sett `geo_at` til null for å prøve på nytt.
+
+## Stasjonsnummer
+
+Jobben `numbers` (hvert tiende minutt) gir stasjoner uten nummer et fast nummer fra 10001 og oppover, i rekkefølge etter
+id. Det høyeste som er delt ut, står i `app_kv` `station_number`, så et nummer aldri brukes igjen etter at en stasjon er
+slettet. Endre aldri et nummer som er delt ut: det står i lenker.

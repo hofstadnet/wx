@@ -7,6 +7,7 @@
   "additionalProperties": false,
   "required": [
     "id",
+    "number",
     "name",
     "kind",
     "lat",
@@ -24,6 +25,7 @@
     "sectors",
     "status",
     "source",
+    "source_station_id",
     "site",
     "site_auto",
     "place",
@@ -37,6 +39,14 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "number": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 10001,
+      "description": "Fast stasjonsnummer hos oss. Deles ut én gang og endres eller gjenbrukes aldri"
     },
     "name": {
       "type": "string",
@@ -198,6 +208,14 @@
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
       "description": "Hvem som leverer målingene: id-en til en kilde i /api/v1/sources, private (egen stasjon) eller other"
+    },
+    "source_station_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 40,
+      "description": "Kildens egen id for stasjonen. Alltid null for private stasjoner"
     },
     "site": {
       "enum": [
