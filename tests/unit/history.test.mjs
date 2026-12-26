@@ -279,3 +279,32 @@ test('historikk i arkivformatet uten stasjons-id i svaret, og feilkoder fra kild
   const txt = await archiveBackfillJob(env, { at, fetcher: async () => new Response('Error: something hemmelig') });
   assert.equal(txt.error, 'ikke JSON');
 });
+
+test('målingene har ingen egen indeks på tid, og tidsrommene leses stasjon for stasjon i primærnøkkelen', async () => {
+  const { OBS_SINCE } = await import('../../src/history.js');
+  const db = await memoryD1();
+  await db.prepare('CREATE TABLE obs (station TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (station, time)) WITHOUT ROWID').run();
+  await db.prepare('CREATE INDEX obs_time ON obs (time)').run();
+  await ensureSchema(db);
+  const idx = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'obs'`).all();
+  assert.deepEqual(idx.results, [], 'obs_time skal være tatt bort, den koster én ekstra skrevet rad per måling');
+  // Planen: stations ytterst, og obs slås opp i primærnøkkelen med både stasjon og tid, aldri hele tabellen
+  const plan = await db.prepare(`EXPLAIN QUERY PLAN SELECT o.station, COUNT(*) ${OBS_SINCE} AND o.time >= ? GROUP BY o.station`).bind(0).all();
+  const steps = plan.results.map((r) => r.detail).join(' | ');
+  assert.match(steps, /SCAN s\b/);
+  assert.match(steps, /SEARCH o USING PRIMARY KEY \(station=\? AND time>\?\)/);
+});
+
+test('tynningen sletter gamle målinger for alle stasjoner uten indeks på tid', async () => {
+  const db = await memoryD1();
+  await ensureSchema(db);
+  const at = 1784116800, old = at - (KEEP_RAW_DAYS + 2) * 86400;
+  for (const id of ['st-a', 'st-b']) {
+    await db.prepare(`INSERT INTO stations (id, name) VALUES (?, ?)`).bind(id, id).run();
+    await db.prepare(`INSERT INTO obs (station, time, wind_ms) VALUES (?, ?, 3), (?, ?, 4)`).bind(id, old + 600, id, at - 600).run();
+  }
+  assert.equal(await thinObs(db, at), 2);
+  const left = await db.prepare('SELECT station, time FROM obs ORDER BY station').all();
+  assert.deepEqual(left.results.map((r) => r.time), [at - 600, at - 600]);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs_hour').first()).n, 2);
+});
