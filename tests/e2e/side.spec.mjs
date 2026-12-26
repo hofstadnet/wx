@@ -490,3 +490,53 @@ test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes no
   }
   await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
 });
+
+test('webkamera: merke i lista, arket med bildene først når det åpnes, lenke for kameraer som bare lenker, og miniatyrer på stasjonssiden', async ({ page, api }) => {
+  await page.goto('/');
+  // Merket ved navnet, ingen bilder hentet før noe åpnes
+  await expect(page.locator('[data-id="testfjell"] .cam-mark, [data-id="testfjell"] .cam-btn').first()).toBeVisible();
+  await expect(page.locator('[data-id="off-1"] .cam-mark, [data-id="off-1"] .cam-btn')).toHaveCount(0);
+  expect(api.state.camImages).toEqual([]);
+  // Kortet: knappen åpner arket med bildene, tid fra kilden, kreditering og lenke
+  await page.goto('/#/stasjon/testfjell');
+  const strip = page.locator('.cam-strip');
+  await expect(strip.locator('.cam-thumb')).toHaveCount(2);
+  await expect(strip.locator('.cam-thumb img').first()).toHaveJSProperty('complete', true);
+  await expect(strip).toContainText('Foto: Testkameraeieren');
+  await expect(strip.locator('.cam-when').first()).toContainText(/Bilde fra kl\. \d\d:\d\d \(7 min siden\)/);
+  await expect(strip.locator('a.cam-near')).toHaveAttribute('href', 'https://kamerakart.example.invalid/?61.2,9.5,11');
+  // Bildene kommer fra egen opprinnelse (blob fra /api/v1/cameras/)
+  expect(await strip.locator('.cam-thumb img').first().getAttribute('src')).toMatch(/^blob:/);
+  expect([...new Set(api.state.camImages)].sort()).toEqual(['kam-a', 'kam-b']);
+  await strip.locator('.cam-thumb').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('img.cam-img')).toHaveCount(1);
+  await expect(dlg.locator('.cam-meta a').first()).toHaveAttribute('href', 'https://kamera.example.invalid/');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  // Privat mast med kameraer som bare lenker: ingen bilder hentes, lenke til kilden i ny fane
+  const before = api.state.camImages.length;
+  await page.goto('/#/stasjon/privat-1');
+  await page.locator('.detail-card .cam-btn').click();
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('img')).toHaveCount(0);
+  await expect(dlg.locator('a.cam-row')).toHaveCount(2);
+  await expect(dlg.locator('a.cam-row').first()).toHaveAttribute('href', 'http://privatkamera.example.invalid/side');
+  await expect(dlg.locator('a.cam-row').first()).toHaveAttribute('target', '_blank');
+  await expect(dlg).toContainText('Bildene vises hos kilden');
+  await dlg.locator('.cam-close').click();
+  await expect(dlg).toHaveCount(0);
+  expect(api.state.camImages.length).toBe(before);
+});
+
+test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting når det ikke er satt opp', async ({ page, api }) => {
+  await page.goto('/#/stasjon/off-1');
+  await expect(page.locator('.detail-card .cam-btn')).toHaveCount(0);
+  await expect(page.locator('.cam-only-near a.cam-near')).toBeVisible();
+  api.set({ cameraMap: { enabled: false } });
+  await page.reload();
+  await expect(page.locator('.detail-card .card')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.cam-only-near')).toHaveCount(0);
+});

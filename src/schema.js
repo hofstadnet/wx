@@ -7,6 +7,7 @@
 // - obs: målingene i enhetene fra datakontrakten, én rad per stasjon og tid (UTC-sekunder).
 // - model_days og model_need: modellværet per rute og dag, og køen (src/model.js).
 // - api_tokens: tokenene til API-et og MCP (src/tokenapi.js).
+// - cameras: webkameraene ved stasjonene (src/cameras.js). Adressene ligger bare her.
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS stations (
@@ -71,6 +72,11 @@ const TABLES = [
   // Hvor ferske kildene er, målt én gang i timen: summen av påslåtte og av ferske kilder per dag og format
   `CREATE TABLE IF NOT EXISTS metrics_fresh (day TEXT NOT NULL, format TEXT NOT NULL, samples INTEGER NOT NULL,
     total INTEGER NOT NULL, fresh INTEGER NOT NULL, PRIMARY KEY (day, format))`,
+  // Webkameraene ved stasjonene (src/cameras.js): hvilken stasjon eller hvilket sted (place) de hører til, navnet,
+  // om siden bare lenker til kilden (link) eller viser siste bilde (image), og krediteringen. Adressene står bare her.
+  `CREATE TABLE IF NOT EXISTS cameras (id TEXT PRIMARY KEY, station TEXT, place TEXT, name TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'link', page_url TEXT, image_url TEXT, credit TEXT, credit_url TEXT, refresh_s INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
 ];

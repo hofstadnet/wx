@@ -3,8 +3,8 @@
 // lagres aldri her; siden har sin egen siste liste i localStorage. Bare vanlige svar fra egen opprinnelse lagres, aldri
 // en videresending til innloggingen.
 
-const CACHE = 'wx-shell-v11';
-const SHELL = ['/', '/app.js', '/card.js', '/detail.js', '/lib.js', '/wind.js', '/theme.js', '/sso.js', '/style.css', '/icon.svg',
+const CACHE = 'wx-shell-v12';
+const SHELL = ['/', '/app.js', '/card.js', '/camera.js', '/detail.js', '/lib.js', '/wind.js', '/theme.js', '/sso.js', '/style.css', '/icon.svg',
   '/vendor/fonts/fonts.css', '/map.js', '/table.js', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css'];
 const TIMEOUT_MS = 6000;
 

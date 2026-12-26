@@ -12,6 +12,7 @@ import { overlayInfo, overlayTile } from './overlay.js';
 import { airspace } from './airspace.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
+import { cameraImage, cameraMap } from './cameras.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -134,6 +135,14 @@ async function handleApi(req, env) {
     if (req.method === 'GET' && path === '/api/v1/airspace') {
       const r = await airspace(env, url.searchParams.get('bbox'));
       return json(r.body, r.status);
+    }
+    // Siste bilde fra et webkamera, gjennom Workeren og uten lagring (src/cameras.js). Bare kameraer som viser bilder hos
+    // oss, og bare for den som ser stasjonen.
+    // Lenken til kamerakartet rundt en stasjon, fra databasen (src/cameras.js)
+    if (req.method === 'GET' && path === '/api/v1/camera-map') return json(await cameraMap(env.WX_DB));
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/))) {
+      const r = await cameraImage(env, decodeURIComponent(m[1]), { owner: user.owner });
+      return r || json({ error: 'Ikke funnet' }, 404);
     }
     // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
     if (req.method === 'GET' && path === '/api/v1/sources') return json(await publicSources(env.WX_DB));

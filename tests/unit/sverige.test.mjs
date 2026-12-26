@@ -76,3 +76,22 @@ test('timeverdiene: en time som er lik den lagrede, skrives ikke på nytt', asyn
   assert.equal((await db.prepare('SELECT n FROM cnt').first()).n, 1);
   assert.equal((await db.prepare('SELECT n FROM obs_hour').first()).n, 3);
 });
+
+test('målingene: en rad som allerede er lagret likt, skrives ikke på nytt', async () => {
+  const { storeObs } = await import('../../src/harvest.js');
+  const db = await memoryD1();
+  await ensureSchema(db);
+  await db.batch([
+    db.prepare('CREATE TABLE cnt (n INTEGER)'), db.prepare('INSERT INTO cnt VALUES (0)'),
+    db.prepare('CREATE TRIGGER t_obs AFTER UPDATE ON obs BEGIN UPDATE cnt SET n = n + 1; END'),
+  ]);
+  const t = 1784116800;
+  await storeObs(db, 'st-a', [{ time: t, wind_ms: 3, temp_c: 5 }]);
+  await storeObs(db, 'st-a', [{ time: t, wind_ms: 3, temp_c: 5 }]);
+  await storeObs(db, 'st-a', [{ time: t, wind_ms: 3 }]);
+  assert.equal((await db.prepare('SELECT n FROM cnt').first()).n, 0);
+  await storeObs(db, 'st-a', [{ time: t, rh_pct: 80 }]);
+  assert.equal((await db.prepare('SELECT n FROM cnt').first()).n, 1);
+  const o = await db.prepare('SELECT wind_ms, temp_c, rh_pct FROM obs').first();
+  assert.deepEqual({ ...o }, { wind_ms: 3, temp_c: 5, rh_pct: 80 });
+});

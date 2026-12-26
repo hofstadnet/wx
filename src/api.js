@@ -8,6 +8,7 @@ import { ensureSchema, OBS_FIELDS } from './schema.js';
 import { toStation, toObservation, toHour, STATION_KINDS, VISIBILITY } from './contract.js';
 import { HOUR_FIELDS } from './history.js';
 import { SITES } from './classify.js';
+import { camerasFor } from './cameras.js';
 
 const MAX_RANGE = 31 * 86400;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -42,6 +43,9 @@ export async function stations(db, { owner = false } = {}) {
     r.source_id = r.source || src.get(r.id) || (fmt && bySrcFormat.get(fmt)) || null;
     r.resolution_s = r.res_s ?? per.get(r.id) ?? null;
   }
+  // Webkameraene ved stasjonene (src/cameras.js), bare for stasjonene brukeren ser
+  const cams = await camerasFor(db, results);
+  for (const r of results) r.cameras = cams.get(r.id) ?? null;
   // Valget om varsel på e-post er bare for eieren
   return results.map((r) => (owner ? { ...toStation(r), notify: r.notify === 1 } : toStation(r)));
 }

@@ -728,3 +728,54 @@ body.split #map { height: 100%; }
 .as-tip { display: grid; gap: 2px; font-size: 13px; }
 .as-check { color: #b35c00; }
 #map-view:has(#map-sheet:not([hidden])) .as-note { display: none; }
+/* Webkamera (public/camera.js): merke i lista, knapp i kortet, ark med bildene og miniatyrer på stasjonssiden */
+.cam-ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; vertical-align: -0.12em; flex: none; }
+.cam-mark { display: inline-flex; margin-left: 6px; color: var(--soft); font-size: 14px; vertical-align: 1px; }
+.cam-btn { position: relative; z-index: 1; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--soft); cursor: pointer; border-radius: 22px; display: grid; place-items: center; margin: -6px -6px 0 0; font-size: 22px; }
+.cam-btn:hover, .cam-btn:focus-visible { background: var(--surface-3); color: var(--ink); }
+.cam-dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--rule); border-radius: var(--r, 14px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-hi); overflow: auto; }
+.cam-dialog::backdrop { background: rgba(4, 12, 18, .62); }
+.cam-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.cam-head h2 { flex: 1; display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; color: var(--ink); min-width: 0; }
+.cam-head h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--ink); font-size: 26px; line-height: 1; cursor: pointer; }
+.cam-close:hover { background: var(--surface-3); }
+.cam-list { display: grid; gap: 14px; padding: 14px 16px; }
+.cam { margin: 0; display: grid; gap: 6px; }
+.cam figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cam-name { color: var(--ink); font-size: 15px; }
+.cam-when, .cam-meta, .cam-note { font-size: 13px; color: var(--soft); }
+.cam-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.cam-meta a, .cam-note a { color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }
+.cam-note { margin: 0; padding: 0 16px 14px; }
+.cam-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+.cam-frame.loading::after { content: 'Henter bildet …'; position: absolute; font-size: 13px; color: var(--soft); }
+.cam-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface-2); color: var(--ink); text-decoration: none; }
+a.cam-row:hover { background: var(--surface-3); }
+.cam-row-t { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cam-row .cam-ext { font-size: 18px; }
+.cam-m-link + .cam-m-link { margin-top: -6px; }
+.cam-ico.big { font-size: 30px; color: var(--soft); }
+.cam-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; }
+.cam-link:hover { background: var(--surface-3); }
+.cam-ext { color: var(--soft); font-weight: 400; }
+.cam-fail { margin: 0; font-size: 13px; color: var(--soft); }
+.cam-strip { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cam-strip-h { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; color: var(--ink); }
+.cam-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.cam-strip .cam-note { padding: 8px 0 0; }
+.cam-thumb { width: 168px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: zoom-in; font: inherit; }
+.cam-thumb .cam-frame { border-radius: 8px; }
+.cam-thumb .cam-name { font-size: 13px; }
+.cam-thumb .cam-when { font-size: 12px; }
+@media (max-width: 600px) {
+  .cam-dialog { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; border-bottom: 0; }
+  .cam-list { padding: 12px; }
+  .cam-thumb { width: calc(50% - 4px); }
+}
+.cam-near { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.cam-near:hover { color: var(--ink); }
+.cam-near-p { margin: 0; padding: 0 16px 4px; }
+.cam-only-near { margin: 10px 0 0; padding-top: 4px; border-top: 1px solid var(--line); }
+.cam-near-row { margin: 4px 0 0; }

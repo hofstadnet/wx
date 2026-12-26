@@ -78,7 +78,9 @@ e-post merket TESTVARSEL og sletter nøkkelen.
 ## Skrevne rader
 
 Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften
-lav skriver innsamleren ikke målinger vi alt har fra veistasjonene, og timeverdiene skrives bare når de er endret.
+lav skriver innsamleren ikke målinger vi alt har fra veistasjonene. En måling som finnes fra før, skrives bare når et felt
+får en ny verdi eller et nytt flagg, og timeverdiene skrives bare når de er endret. Grensen gjelder hele kontoen, så
+alle databasene teller sammen.
 Utregningen av de siste 26 timene hver time koster derfor bare lesing. Fordelingen per spørring finnes i GraphQL-tabellen
 `d1QueriesAdaptiveGroups` (sum `rowsWritten`, gruppert på `query`).
 
