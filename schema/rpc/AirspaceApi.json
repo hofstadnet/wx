@@ -40,8 +40,51 @@
     "bb": "[vest, sør, øst, nord]"
   },
   "methods": {
-    "zones": { "args": ["{ bbox: [vest, sør, øst, nord], maxLo?: meter }"], "returns": "{ ok, at, credit, controlCredit, notice, maxBox, coverage, truncated, old, zones: [zone] }, laveste nedre grense først" },
-    "at": { "args": ["{ lat, lon }"], "returns": "{ ok, at, credit, controlCredit, notice, maxBox, coverage, truncated, old, zones: [zone uten poly og bb], ceiling: { m, gnd, name, type, cls, id, unconfirmed } | null }" },
-    "info": { "args": [], "returns": "{ ok, at, credit, notice, maxBox, countries: { NO: { gen, at, n } }, check: { NO: { at, compared, agree, differs, unmatched, onlyControl, added } }, last }" }
+    "zones": {
+      "args": [
+        "{ bbox: [vest, sør, øst, nord], maxLo?: meter }"
+      ],
+      "returns": "{ ok, at, credit, controlCredit, notice, maxBox, coverage, truncated, old, zones: [zone] }, laveste nedre grense først"
+    },
+    "at": {
+      "args": [
+        "{ lat, lon }"
+      ],
+      "returns": "{ ok, at, credit, controlCredit, notice, maxBox, coverage, truncated, old, zones: [zone uten poly og bb], ceiling: { m, gnd, name, type, cls, id, unconfirmed } | null }"
+    },
+    "info": {
+      "args": [],
+      "returns": "{ ok, at, credit, notice, maxBox, countries: { NO: { gen, at, n } }, check: { NO: { at, compared, agree, differs, unmatched, onlyControl, added } }, last }"
+    },
+    "notams": {
+      "args": [
+        "{ bbox?: [vest, sør, øst, nord], locations?: [ICAO], firs?: [ICAO] }"
+      ],
+      "returns": "{ ok, available, reason?, updatedAt, stale, lastError, credit: { label, href } | null, notice, truncated?, notams: [notam] }. available er false (med reason) til NOTAM er hentet fra produksjon og slått på: da skal siden si at NOTAM mangler, aldri at det ikke finnes noen. stale: over 30 minutter siden siste oppdatering."
+    }
+  },
+  "notam": {
+    "id": "id hos kilden",
+    "series": "serie",
+    "number": "nummer, f.eks. 01/123",
+    "type": "N, R eller C",
+    "fir": "regionen (ICAO)",
+    "loc": "stedet (ICAO)",
+    "issued": "ms",
+    "updated": "ms",
+    "starts": "ms",
+    "ends": "ms, eller null for permanent",
+    "estimated": "sluttiden er anslått",
+    "cancelled": "ms eller null",
+    "schedule": "tidsrom i teksten, eller null",
+    "lower": "nedre grense som tekst",
+    "upper": "øvre grense som tekst",
+    "qcode": "Q-koden",
+    "scope": "",
+    "purpose": "",
+    "traffic": "",
+    "text": "teksten (E)",
+    "icao": "hele NOTAM-en i ICAO-format",
+    "bb": "[vest, sør, øst, nord] eller null"
   }
 }

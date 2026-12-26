@@ -667,9 +667,9 @@ async function renderAirspace() {
   const on = !!store.get(LS.airspace, false), note = $('#as-note');
   $('#as-btn').setAttribute('aria-pressed', String(on));
   note.hidden = !on;
-  const { setAirspace, asNote } = await import('./map.js');
+  const { setAirspace, asNote, notamPart } = await import('./map.js');
   await setAirspace(on, (r, why) => {
-    note.replaceChildren(why === 'zoom' ? 'Zoom inn for å se luftrommet.' : asNote(r));
+    note.replaceChildren(...(why === 'zoom' ? ['Zoom inn for å se luftrommet og NOTAM.'] : [asNote(r), notamPart(r?.notam)]));
   });
 }
 
