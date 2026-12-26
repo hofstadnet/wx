@@ -128,7 +128,8 @@ export function sourcesPanel(layers = basemap || [], src = mapSrc) {
   if (maps.length) {
     const parts = [];
     maps.forEach((x, k) => { if (k) parts.push(' · '); parts.push(credit({ credit: x.credit, credit_url: x.credit_url })); });
-    row('Kart', ...parts);
+    // Lisensen krever at endringer nevnes: i mørk visning snus fargene på kartet (style.css, .topo-tiles)
+    row('Kart', ...parts, el('span', 'mc-dark', ' (farger snudd i mørk visning)'));
   }
   if (src.overlay?.label) row('Termikk', extLink(src.overlay.label, src.overlay.href));
   const a = src.airspace;
@@ -232,7 +233,8 @@ function topoLayer(layers) {
       return canvas;
     },
   });
-  return new Topo({ maxZoom: Math.max(17, ...layers.map((x) => x.max)) });
+  // Klassen topo-tiles gjør kartet mørkt i mørk visning (style.css). Termikklaget over har sin egen klasse og beholder fargene.
+  return new Topo({ maxZoom: Math.max(17, ...layers.map((x) => x.max)), className: 'topo-tiles' });
 }
 
 // --- Oversikten ved peking ---

@@ -984,3 +984,20 @@ test('lag og filtre: valgene ligger i ett panel, linja med antall forsvinner av 
   await expect(page.locator('.mk')).toHaveCount(5);
   await expect(page.locator('#lp-count')).toBeHidden();
 });
+
+test('kartet er mørkt i mørk visning og som før i lys, og kilden sier at fargene er snudd', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  const tiles = page.locator('.leaflet-tile-pane > .topo-tiles');
+  await expect(tiles).toHaveCount(1);
+  await expect.poll(() => tiles.evaluate((e) => getComputedStyle(e).filter)).toContain('invert(1)');
+  // Termikklaget og markørene ligger utenfor bakgrunnskartet og får ikke filteret
+  await expect(page.locator('.leaflet-tile-pane > .ov-layer')).toHaveCount(0);
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel .mc-dark')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('header.top:not(.pub-top) .mode').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(() => tiles.evaluate((e) => getComputedStyle(e).filter)).toBe('none');
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel .mc-dark')).toBeHidden();
+});

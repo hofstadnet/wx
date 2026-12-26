@@ -294,6 +294,11 @@ body[data-view="map"] main { max-width: none; padding: 0; }
 #map { height: calc(100vh - 72px - var(--banner-h, 0px)); height: calc(100dvh - 72px - var(--banner-h, 0px)); background: var(--surface-3); }
 .map-credit { position: absolute; right: 6px; bottom: 4px; z-index: 500; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 12px); margin: 0; padding: 2px 8px; border-radius: 6px; background: var(--surface); font-size: 11px; line-height: 16px; white-space: nowrap; opacity: .9; }
 .map-credit .credit { display: inline; font-size: inherit; }
+/* Mørk visning: bakgrunnskartet snus til mørke farger (lys tekst, mørkt vann), som i Flylogg. Termikklaget, soner og
+   markører ligger i egne lag og beholder fargene. */
+:root[data-theme="dark"] #map { background: #1E2D38; }
+:root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
+:root:not([data-theme="dark"]) .mc-dark { display: none; }
 .mc-btn { min-height: 20px; padding: 0 4px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
 .mc-list { overflow: hidden; text-overflow: ellipsis; }
 .mc-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(320px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); white-space: normal; font-size: 12px; line-height: 1.45; }
