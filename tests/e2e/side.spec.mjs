@@ -594,8 +594,21 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await expect(page.locator('path.as-ntm')).toHaveCount(2);
   await expect(page.locator('.as-ntm-tag')).toHaveCount(2);
   await expect(page.locator('.as-ntm-tag').first()).toHaveText('NOTAM');
-  await expect(page.locator('.notam-list > summary')).toContainText('2 NOTAM om luftrom, aktivitet og hindre i utsnittet');
-  await expect(page.locator('.notam-rest > summary')).toHaveText('Vis alle: 1 til om flyplass, lys, navigasjon o.l.');
+  await expect(page.locator('.notam-list > summary')).toContainText('2 NOTAM om luftrom, aktivitet og hindre neste 48 timer');
+  await expect(page.locator('.notam-list .as-tag-now').first()).toHaveText('Aktiv nå');
+  // Tidsrommet: det som starter om fem dager, står under «Utenfor tidsrommet» og tegnes ikke før det er valgt
+  await expect(page.locator('.notam-rest > summary').first()).toHaveText('Utenfor tidsrommet: 1 til');
+  await page.locator('#notam-when').selectOption('7d');
+  await expect(page.locator('path.as-ntm')).toHaveCount(3);
+  await expect(page.locator('.notam-list > summary')).toContainText('3 NOTAM om luftrom, aktivitet og hindre neste 7 dager');
+  await page.locator('#notam-when').selectOption('date');
+  const later = await page.evaluate(() => { const d = new Date(Date.now() + 5.5 * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.locator('#notam-date').fill(later);
+  await page.locator('#notam-date').dispatchEvent('change');
+  await expect(page.locator('.notam-list')).toContainText('OPPDIKTET SENERE ØVELSE');
+  await page.locator('#notam-when').selectOption('48h');
+  await expect(page.locator('#notam-date')).toBeHidden();
+  await expect(page.locator('.notam-rest > summary').last()).toHaveText('Vis alle: 1 til om flyplass, lys, navigasjon o.l.');
   // Sonen som NOTAM-en nevner ved betegnelsen, er aktivert
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
   await expect(page.locator('path.as-zone.as-m')).toHaveCount(1);
