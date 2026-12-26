@@ -109,6 +109,8 @@
         <button type="button" data-mode="temp">Temperatur</button>
         <button type="button" data-mode="thermal" hidden>Termikk</button>
       </div>
+      <button id="as-btn" type="button" class="chip-btn as-btn" aria-pressed="false">Luftrom</button>
+      <p id="as-note" class="as-note" role="status" hidden></p>
       <div id="map-ov" class="map-ov" hidden>
         <div id="ov-days" class="seg ov-days" role="group" aria-label="Dag for termikkartet"></div>
         <label class="ov-hour">Kl. <output id="ov-hour-out">14</output><input id="ov-hour" type="range" min="10" max="19" step="1" value="14" aria-label="Time for termikkartet"></label>
