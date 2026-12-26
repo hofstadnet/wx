@@ -1,7 +1,7 @@
 // Tabellvisningen av stasjonslista: én rad per måler, alle kolonner kan sorteres. Samme utvalg som kortene (filter og
 // søk), og sorteringen huskes. Bygges med textContent (Trusted Types).
 import { el, num, ageText, batteryInfo } from './lib.js';
-import { windLevel, compass, freshness, doubtful, sourceKind, SOURCE_TAG, SITES, sensorText } from './wind.js';
+import { windLevel, compass, freshness, doubtful, sourceKind, SOURCE_TAG, SITES, sensorText, stationHref } from './wind.js';
 import { kmText } from './card.js';
 
 /** Kolonnene: overskrift, verdi til sortering, og tekst. Batteri og avstand vises bare når noen har verdien. */
@@ -88,7 +88,7 @@ export function stationTable(list, ctx, { sort, onSort, limit = Infinity, onMore
         const th = el('th', 'st-name');
         th.scope = 'row';
         const a = el('a', null, s.name);
-        a.href = `#/stasjon/${encodeURIComponent(s.id)}`;
+        a.href = stationHref(s);
         th.append(ctx.isFav(s.id) ? el('span', 'st-fav', '★ ') : '', a);
         // Måleren når flere står på samme sted, og ⚠ med varselet når målingen er usikker
         if (s.place) th.append(el('span', 'st-sensor', ` ${sensorText(s)}`));

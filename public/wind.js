@@ -116,10 +116,26 @@ export function distanceKm(lat1, lon1, lat2, lon2) {
 }
 
 /** Søk som tåler store og små bokstaver, og æøå skrevet som ae, o og a. */
+const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/**
+ * Stasjonsnummeret hos oss (number fra API-et: fast, fra 10001, gjenbrukes aldri), eller null. Det vises på
+ * stasjonen, står i adressen og kan søkes på. Favoritter, målinger og varsler bruker alltid id, og gamle lenker med id
+ * virker fortsatt. Den interne id-en vises aldri.
+ */
+export const stationNo = (s) => (Number.isInteger(s?.number) && s.number > 0 ? String(s.number) : null);
+/** Det som står i adressen: nummeret, ellers id. */
+export const shownId = (s) => stationNo(s) || s?.id;
+/** Kildens egen id, bare for åpne kilder (API-et gir null for private). */
+export const sourceStationId = (s) => (s?.kind === 'private' ? null : text(s?.source_station_id != null ? String(s.source_station_id) : null));
+/** Lenken til stasjonssiden. */
+export const stationHref = (s) => `#/stasjon/${encodeURIComponent(shownId(s))}`;
+
 export function matches(station, q) {
   const fold = (t) => String(t || '').toLocaleLowerCase('nb').replace(/ø/g, 'o').replace(/æ/g, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const words = fold(q).split(/\s+/).filter(Boolean);
-  const hay = fold(`${station.name} ${station.area || ''} ${station.credit || ''}`);
+  // Navn, område og alle stedsnivåene (land, region, fylke, kommune, by/sted), så «Harstad» finner stasjonene der
+  const c = COUNTRIES[countryOf(station)] || '';
+  const hay = fold(`${station.name} ${stationNo(station) || ''} ${sourceStationId(station) || ''} ${station.area || ''} ${station.locality || ''} ${station.municipality || ''} ${station.county || ''} ${regionOf(station)} ${c} ${station.credit || ''}`);
   return words.every((w) => hay.includes(w));
 }
 
@@ -141,8 +157,15 @@ const BUILTIN = [
   { id: 'private', label: 'Egen stasjon', tag: '', group: 'own', group_label: 'Egne', local: true },
   { id: 'other', label: 'Annen', tag: '', group: 'other', group_label: 'Andre', local: false },
 ];
-// Landene som kan skjules for seg, ut fra stasjonens tidssone
-const REGION_GROUPS = { 'Europe/Stockholm': ['sverige', 'Sverige'], 'Europe/Helsinki': ['finland', 'Finland'] };
+// Landene: fra feltet country på stasjonen (ISO-kode), ellers fra tidssonen
+export const COUNTRIES = { NO: 'Norge', SE: 'Sverige', FI: 'Finland' };
+const TZ_COUNTRY = { 'Europe/Oslo': 'NO', 'Europe/Stockholm': 'SE', 'Europe/Helsinki': 'FI' };
+/** Landet til en stasjon som ISO-kode, eller null når det ikke er kjent. */
+export function countryOf(s) {
+  const c = typeof s?.country === 'string' ? s.country.toUpperCase() : null;
+  // Uten land og tidssone: Norge når posisjonen er kjent (de fleste stasjonene, og egne stasjoner)
+  return (c && COUNTRIES[c] ? c : null) || TZ_COUNTRY[s?.tz] || (Number.isFinite(s?.lat) ? 'NO' : null);
+}
 const INFO = new Map();
 /** Navnet på hver kilde: { <id>: label }. Fylles av setSources. */
 export const SOURCES = {};
@@ -171,10 +194,9 @@ export function setSources(list) {
     if (info.group && !groups.some((g) => g[0] === info.group)) groups.push([info.group, info.group_label || info.label]);
   }
   SOURCE_TAG.road = 'Vei';
-  // Kildegruppene først, så landene, så egne og andre
+  // Kildegruppene først, så egne og andre. Landet velges for seg (filter.country).
   const tail = groups.filter(([k]) => k === 'own' || k === 'other');
   for (const [k, label] of groups.filter(([g]) => g !== 'own' && g !== 'other')) SRC_GROUPS[k] = label;
-  for (const [k, label] of Object.values(REGION_GROUPS)) SRC_GROUPS[k] = label;
   for (const [k, label] of tail) SRC_GROUPS[k] = label;
 }
 setSources([]);
@@ -200,28 +222,23 @@ export function officialGroup() {
   return null;
 }
 
-/**
- * Gruppene en stasjon hører til. En svensk veistasjon er både vei og Sverige, og skjules når en av dem er skjult.
- * Landet kommer av tidssonen, gruppen av kilden. Uten gruppe og land er stasjonen «andre».
- */
+/** Kildegruppen en stasjon hører til (filteret og kartet). Veistasjoner har egen bryter; uten gruppe er den «andre». */
 export function srcGroups(s) {
-  const g = [];
-  const r = REGION_GROUPS[s?.tz];
-  if (r) g.push(r[0]);
-  if (isRoad(s)) return g;
+  if (isRoad(s)) return [];
   const grp = sourceInfo(s)?.group;
-  if (grp && grp !== 'other') g.push(grp);
-  else if (!g.length) g.push('other');
-  return g;
+  return [grp || 'other'];
 }
 
 /**
- * Om en stasjon passer filteret. f: { roads, hideSrc: [], sources: [], sites: [], areas: [], minElev }. Tomme lister
- * betyr alle; hideSrc er grupperne som er skjult (SRC_GROUPS).
+ * Om en stasjon passer filteret. f: { roads, country, regions: [], counties: [], hideSrc: [], sources: [], sites: [],
+ * areas: [], minElev }. Tomme lister og tomt land betyr alle; hideSrc er gruppene som er skjult (SRC_GROUPS).
  * Veistasjoner vises bare når roads er på, eller når filteret ber om beliggenheten «road».
  */
 export function passes(s, f) {
   if (isRoad(s) && !f.roads && !(f.sites || []).includes('road')) return false;
+  if (f.country && countryOf(s) !== f.country) return false;
+  if (f.regions?.length && !f.regions.includes(regionOf(s))) return false;
+  if (f.counties?.length && !f.counties.includes(countyOf(s) || '')) return false;
   if (f.hideSrc?.length && srcGroups(s).some((g) => f.hideSrc.includes(g))) return false;
   if (f.sources?.length && !f.sources.includes(sourceOf(s))) return false;
   if (f.sites?.length && !f.sites.includes(s.site || (isRoad(s) ? 'road' : 'none'))) return false;
@@ -244,14 +261,25 @@ export function freshness(s, now = Date.now()) {
 /** Tvilsom måling: fastlåst eller iset ifølge kontrollen, eller mye lavere enn en annen måler på samme sted i kulde. */
 export const doubtful = (s) => /fast|ising/i.test(s?.alert || '') || (s?.also || []).some((o) => icedLow(s, o) === s);
 
+/** Fylket (län, landskap) fra API-et, eller null. */
+export const countyOf = (s) => text(s?.county);
+/** Kommune og by/sted fra API-et, for raden: «Harstad» eller «Kilbotn, Harstad». */
+export function placeText(s) {
+  const m = text(s?.municipality), l = text(s?.locality);
+  return [l && l !== m ? l : null, m].filter(Boolean).join(', ') || null;
+}
+
 /**
- * Landsdel grovt etter posisjon, for å dele en lang liste i biter. Stasjonens eget område (area) vises i raden.
+ * Regionen (landsdelen) fra API-et, ellers grovt etter posisjon, for å dele en lang liste i biter og velge i
+ * filteret. Under regionen kommer fylket (countyOf), kommunen og by/sted.
  */
 export function regionOf(s) {
+  if (text(s?.region)) return text(s.region);
   const { lat, lon } = s || {};
-  // Svensk og finsk tidssone er Sverige og Finland, uansett breddegrad
-  if (REGION_GROUPS[s?.tz]) return REGION_GROUPS[s.tz][1];
+  const c = countryOf(s);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'Uten posisjon';
+  if (c === 'SE') return lat >= 63.6 ? 'Nord-Norrland' : lat >= 60.7 ? 'Sør-Norrland' : lat >= 58.6 ? 'Svealand' : 'Götaland';
+  if (c === 'FI') return lat >= 66 ? 'Lappland' : lat >= 64 ? 'Nord-Finland' : 'Sør-Finland';
   if (lat >= 65) return 'Nord-Norge';
   if (lat >= 62.3) return 'Midt-Norge';
   if (lon < (lat >= 60.5 ? 8.0 : 7.3)) return 'Vestlandet'; // indre Sogn hører til Vestlandet
@@ -259,7 +287,9 @@ export function regionOf(s) {
   return 'Østlandet';
 }
 
-export const REGION_ORDER = ['Nord-Norge', 'Midt-Norge', 'Vestlandet', 'Østlandet', 'Sørlandet', 'Sverige', 'Finland', 'Uten posisjon'];
+/** Rekkefølgen på de grove landsdelene: nord til sør i hvert land. Andre navn fra API-et sorteres etter navn. */
+export const REGION_ORDER = ['Nord-Norge', 'Midt-Norge', 'Vestlandet', 'Østlandet', 'Sørlandet',
+  'Nord-Norrland', 'Sør-Norrland', 'Svealand', 'Götaland', 'Lappland', 'Nord-Finland', 'Sør-Finland', 'Uten posisjon'];
 
 /** Avstandsbånd for lista når posisjonen er kjent. */
 export function distanceBand(km) {

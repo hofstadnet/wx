@@ -862,3 +862,6 @@ a.cam-row:hover { background: var(--surface-3); }
 .cam-tl-chips { display: flex; gap: 6px; }
 .cam-tl-chip { padding: 4px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .cam-tl-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #0b1a10); }
+.quick.country { mask-image: none; padding-top: 8px; }
+.chip-sep { flex: none; width: 1px; align-self: stretch; margin: 4px 2px; background: var(--rule); }
+.chip-id { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

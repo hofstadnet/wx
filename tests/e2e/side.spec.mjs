@@ -59,14 +59,14 @@ test('utlogget: forsiden vises og ingen lagrede målinger blir liggende', async 
   expect(await page.evaluate(() => localStorage.getItem('wx.stations'))).toBe('null');
 });
 
-test('kildene kan slås av på kartet, og valget gjelder også lista', async ({ page, api }) => {
+test('kildene og landet kan velges på kartet, og valget gjelder også lista', async ({ page, api }) => {
   await page.goto('/#/kart');
   const chips = page.locator('#map-src .chip-btn');
   await expect(chips.filter({ hasText: 'Sverige' })).toBeVisible();
-  // Fem oppdiktede stasjoner, alle med posisjon
+  // Fem oppdiktede stasjoner, alle med posisjon. Landet velges ett om gangen, og valget gjelder også lista.
   await expect(page.locator('.mk')).toHaveCount(5);
-  await chips.filter({ hasText: 'Sverige' }).click();
-  await expect(page.locator('#map-filter')).toContainText('Skjult: Sverige');
+  await chips.filter({ hasText: 'Norge' }).click();
+  await expect(page.locator('#map-filter')).toContainText('Bare: Norge');
   await expect(page.locator('.mk')).toHaveCount(4);
   await page.evaluate(() => { location.hash = '#/'; });
   await expect(page.locator('#groups')).not.toContainText('Gränsfjäll');
@@ -705,4 +705,41 @@ test('Flylogg svarer ikke: siden sier at tilgangen ikke kan sjekkes, ikke at bru
   await expect(page.locator('body')).toContainText('Kan ikke sjekke tilgangen akkurat nå');
   await expect(page.locator('#login-denied')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('hn_ingen_tilgang'))).toBeNull();
+});
+
+test('land, region og fylke kan velges, kommune og stasjonsnummer kan søkes på, og nummeret står i adressen', async ({ page, api }) => {
+  const list = api.state.list.map((s) => (s.id === 'testfjell'
+    ? { ...s, number: 10001, source_station_id: '820', county: 'Testfylke', municipality: 'Testkommune', locality: 'Testbygda' } : s));
+  api.set({ list });
+  await page.goto('/#/liste');
+  const country = page.locator('#country');
+  await expect(country.getByRole('button', { name: /Sverige/ })).toBeVisible();
+  await country.getByRole('button', { name: /Sverige/ }).click();
+  await expect(page.locator('#groups')).toContainText('Gränsfjäll');
+  await expect(page.locator('#groups')).not.toContainText('Testfjellet');
+  await country.getByRole('button', { name: 'Alle land' }).click();
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await page.reload();
+  await expect(country.getByRole('button', { name: 'Alle land' })).toHaveAttribute('aria-pressed', 'true');
+  // Region og fylke i filteret
+  await page.locator('#filter-btn').click();
+  await expect(page.locator('#filters')).toContainText('Region');
+  await page.locator('#filters').getByRole('button', { name: /Testfylke/ }).click();
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await expect(page.locator('#groups')).not.toContainText('Feilfjellet');
+  await page.locator('#filters').getByRole('button', { name: 'Nullstill filteret' }).click();
+  // Søk på kommune og ID
+  await page.locator('#search').fill('testkommune');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await page.locator('#search').fill('10001');
+  await expect(page.locator('#groups')).toContainText('Testfjellet');
+  await page.locator('#groups').getByRole('link', { name: /Testfjellet/ }).first().click();
+  await expect(page).toHaveURL(/#\/stasjon\/10001$/);
+  await expect(page.locator('#detail')).toContainText('Stasjon 10001');
+  await expect(page.locator('#detail')).toContainText('Kildens id 820');
+  await expect(page.locator('#detail')).not.toContainText('testfjell');
+  await expect(page.locator('#detail')).toContainText('Testbygda, Testkommune, Testfylke');
+  // Gamle lenker med id virker fortsatt
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail h1')).toHaveText('Testfjellet');
 });
