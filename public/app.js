@@ -17,7 +17,7 @@ const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
 let tableLimit = TABLE_STEP;
 const FOLD_OVER = 25; // flere stasjoner enn dette: gruppene lukkes, så lista er kort å bla i
-const DEFAULT_FILTER = { roads: false, country: '', regions: [], counties: [], hideSrc: [], sources: [], sites: [], areas: [], minElev: 0, groupPlaces: true };
+const DEFAULT_FILTER = { roads: false, country: '', regions: [], counties: [], hideSrc: [], sources: [], sites: [], areas: [], minElev: 0, groupPlaces: true, favs: true };
 
 let stations = [];
 // Målere på samme sted (place) vises som én stasjon med de andre i also
@@ -170,7 +170,7 @@ function nearest() {
 }
 
 function filterCount() {
-  return (filter.roads ? 1 : 0) + (filter.country ? 1 : 0) + filter.regions.length + filter.counties.length + filter.hideSrc.length + filter.sources.length + filter.sites.length + filter.areas.length + (filter.minElev ? 1 : 0);
+  return (filter.roads ? 1 : 0) + (filter.country ? 1 : 0) + filter.regions.length + filter.counties.length + filter.hideSrc.length + filter.sources.length + filter.sites.length + filter.areas.length + (filter.minElev ? 1 : 0) + (filter.favs === false ? 1 : 0);
 }
 
 function setFilter(patch) {
@@ -269,6 +269,9 @@ function renderFiltersInner() {
  * Kildene som kan slås av og på, med antall: gruppene fra API-et, vei, landene, egne og andre. Inne betyr at gruppen vises.
  * Brukes både i filteret i lista og øverst på kartet, så valgene alltid er de samme.
  */
+/** Favorittene vises alltid, også når kilden deres er skjult, til valget «Favoritter» slås av. */
+const favShown = (s) => filter.favs !== false && ctx.isFav(s.id);
+
 function srcChips() {
   const out = [];
   const roads = stations.filter(isRoad).length;
@@ -467,7 +470,7 @@ function renderOverview({ tick = false } = {}) {
   const out = [];
   if (listView() === 'table') {
     // Tabell: samme utvalg som kortene (søk, ellers filteret og favorittene), sortert på kolonnen som er valgt
-    const list = query ? stations.filter((s) => matches(s, query)) : stations.filter((s) => passes(s, filter) || ctx.isFav(s.id));
+    const list = query ? stations.filter((s) => matches(s, query)) : stations.filter((s) => passes(s, filter) || favShown(s));
     const sort = store.get(LS.sort, { col: 'std', dir: 'asc' });
     const onSort = (col) => {
       if (col === 'std') { store.set(LS.sort, { col: 'std', dir: 'asc' }); renderOverview(); return; }
@@ -615,7 +618,7 @@ function filterText({ hidden = true, country = true, roads = true } = {}) {
  * det som er slått på, som små merker som skrus av med ett trykk. Linja med hvor mange som vises, kommer kort når
  * filteret endres, og blir stående bare når filteret skjuler alle stasjonene, så kartet ikke ser tomt ut ved en feil.
  */
-const mapNote = { sig: null, until: 0, t: 0 };
+const mapNote = { sig: null, until: 0, t: 0, closed: null };
 const allStations = () => ({ ...DEFAULT_FILTER, roads: filter.roads, groupPlaces: filter.groupPlaces });
 
 function onPill(label, title, off) {
@@ -634,7 +637,9 @@ function renderMapFilter() {
   const cs = countryChips();
   $('#map-country').replaceChildren(...cs);
   $('#lp-country').hidden = !cs.length;
-  row.replaceChildren(...srcChips());
+  // På kartet kan favorittene også skjules: ellers vises de alltid, selv når kilden deres er skjult
+  const nf = favorites().length;
+  row.replaceChildren(...(nf ? [chip('Favoritter', filter.favs !== false, () => setFilter({ favs: filter.favs === false }), { count: nf })] : []), ...srcChips());
   row.scrollLeft = left;
 
   const n = filterCount() - (filter.roads ? 1 : 0);
@@ -645,6 +650,7 @@ function renderMapFilter() {
     filter.country ? onPill(COUNTRIES[filter.country], 'Land', () => setFilter({ country: '', regions: [], counties: [] })) : null,
     hidden.length ? onPill(`Skjult: ${hidden.length === 1 ? hidden[0] : `${hidden.length} kilder`}`, `Skjult ${hidden.join(', ')}`, () => setFilter({ hideSrc: [] })) : null,
     rest ? onPill(`Bare: ${rest}`, `Bare ${rest}`, () => setFilter({ ...allStations(), country: filter.country, hideSrc: filter.hideSrc })) : null,
+    filter.favs === false ? onPill('Uten favoritter', 'Uten favoritter', () => setFilter({ favs: true })) : null,
     air ? onPill('Luftrom', 'Luftrom', () => { store.set(LS.airspace, false); renderMap().catch(() => {}); }) : null,
   ].filter(Boolean));
   const on = n + (air ? 1 : 0);
@@ -662,23 +668,24 @@ function renderMapFilter() {
   }
   mapNote.sig = sig;
   const shown = passesCount();
-  const show = n && (!shown || Date.now() < mapNote.until);
+  // Favorittene vises alltid, også når kilden deres er skjult: det står, så det ikke ser ut som filteret ikke virker.
+  // Står bare favorittene igjen, blir linja stående (til den lukkes), som når ingen vises.
+  const favs = stations.filter((s) => !passes(s, filter) && favShown(s)).length;
+  const show = n && (!shown || (favs === shown && mapNote.closed !== sig) || Date.now() < mapNote.until);
   box.hidden = !show;
   if (!show) return;
   const b = el('button', 'link-btn', 'Vis alle');
   b.type = 'button';
   b.addEventListener('click', () => setFilter(allStations()));
   const only = filterText({ hidden: false });
-  const text = [hidden.length ? `Skjult: ${hidden.join(', ')}` : null, only ? `Bare: ${only}` : null].filter(Boolean).join(' · ');
-  // Favorittene vises alltid, også når kilden deres er skjult: det står, så det ikke ser ut som filteret ikke virker
-  const favs = stations.filter((s) => !passes(s, filter) && ctx.isFav(s.id)).length;
+  const text = [hidden.length ? `Skjult: ${hidden.join(', ')}` : null, only ? `Bare: ${only}` : null, filter.favs === false ? 'Uten favoritter' : null].filter(Boolean).join(' · ');
   const head = !shown ? 'Ingen stasjoner vises' : favs === shown ? `Bare favorittene vises (${shown})` : favs ? `${shown} vises, ${favs} av dem favoritter` : `${shown} vises`;
   const parts = [el('span', null, `${head}. ${text}`), ' · ', b];
   if (shown) {
     const x = el('button', 'icon-btn mf-close', '×');
     x.type = 'button';
     x.setAttribute('aria-label', 'Lukk');
-    x.addEventListener('click', () => { mapNote.until = 0; box.hidden = true; });
+    x.addEventListener('click', () => { mapNote.until = 0; mapNote.closed = sig; box.hidden = true; });
     parts.push(x);
   }
   box.replaceChildren(...parts);
@@ -695,7 +702,7 @@ $('#lp-close').addEventListener('click', () => toggleLayers(false));
 $('#lp-reset').addEventListener('click', () => setFilter(allStations()));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#lp-box').hidden) toggleLayers(false); });
 
-const passesCount = () => stations.filter((s) => passes(s, filter) || ctx.isFav(s.id)).length;
+const passesCount = () => stations.filter((s) => passes(s, filter) || favShown(s)).length;
 
 /** Vind (standard), temperatur eller termikk (når kartlaget finnes) på kartet. Valget huskes. */
 const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 'temp' ? 'temp' : m === 'thermal' && overlay.info?.days?.length ? 'thermal' : 'wind'; };
@@ -833,7 +840,7 @@ async function renderMap() {
   const { showMap, setOverlay } = await import('./map.js');
   // Lista tas etter at modulen er lastet, så et kall som startet før stasjonene kom, ikke tegner en gammel liste
   // Steder med flere målere får snittene med, så kartet varsler når de spriker
-  const list = places().filter((s) => passes(s, filter) || ctx.isFav(s.id))
+  const list = places().filter((s) => passes(s, filter) || favShown(s))
     .map((s) => (s.also?.length ? withMates(byId(s.id)) : s));
   const sheet = $('#map-sheet');
   await showMap($('#map'), list, {

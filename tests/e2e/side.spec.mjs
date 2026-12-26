@@ -998,6 +998,45 @@ test('lag og filtre: valgene ligger i ett panel, linja med antall forsvinner av 
   await expect(page.locator('#lp-count')).toBeHidden();
 });
 
+test('to målere på samme sted: begge finnes i søket, og den andre kan få stjerne også når den første er favoritt', async ({ page, api }) => {
+  const base = { ...api.state.list[0], kind: 'private', source: null, credit: null, credit_url: null, place: 'sted-9', cameras: [] };
+  api.set({ list: [...api.state.list, { ...base, id: 'privat-7', name: 'Toppmast (nord)', sensor: 'ultrasonic' }, { ...base, id: 'privat-8', name: 'Toppmast (sør)', sensor: 'cup' }] });
+  await page.goto('/');
+  await page.locator('#search').fill('Toppmast');
+  const hits = page.locator('#groups .place-group .row');
+  await expect(hits).toHaveCount(2);
+  await page.getByRole('button', { name: 'Legg Toppmast (nord) til favoritter' }).first().click();
+  await page.locator('#search').fill('');
+  // Stedet står nå i et kort øverst, og vises ikke igjen lenger ned: den andre måleren har egen stjerne i kortet
+  const other = page.locator('.also-line').filter({ hasText: 'sør' }).getByRole('button', { name: 'Legg Toppmast (sør) til favoritter' });
+  await expect(other.first()).toBeVisible();
+  await other.first().click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.favorites')))).toEqual(expect.arrayContaining(['privat-7', 'privat-8']));
+});
+
+test('kartet: favorittene vises selv når kildene er skjult, det står, og de kan skjules også', async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem('wx.favorites', JSON.stringify(['testfjell'])));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#lp-btn').click();
+  const src = page.locator('#map-src .chip-btn');
+  await expect(src.first()).toContainText('Favoritter');
+  // Skjul alle kildene: favoritten står igjen, og linja sier det og blir stående
+  const n = await src.count();
+  for (let i = 1; i < n; i++) if ((await src.nth(i).getAttribute('aria-pressed')) === 'true' && !/Vei/.test(await src.nth(i).innerText())) await src.nth(i).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mk')).toHaveCount(1);
+  await page.waitForTimeout(5600);
+  await expect(page.locator('#map-filter')).toContainText('Bare favorittene vises (1)');
+  // Favorittene kan også skjules
+  await page.locator('#lp-btn').click();
+  await src.first().click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mk')).toHaveCount(0);
+  await expect(page.locator('#lp-on')).toContainText('Uten favoritter');
+  await expect(page.locator('#map-filter')).toContainText('Ingen stasjoner vises');
+});
+
 test('kartet er mørkt i mørk visning og som før i lys, og kilden sier at fargene er snudd', async ({ page, api }) => {
   await page.goto('/#/kart');
   const tiles = page.locator('.leaflet-tile-pane > .topo-tiles');
