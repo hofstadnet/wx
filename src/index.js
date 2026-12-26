@@ -24,7 +24,8 @@ import { discoverJob } from './discover.js';
 import { rollupHours, thinObs, backfillJob, archiveBackfillJob } from './history.js';
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
-import { errorCode } from './errors.js';
+import { geoJob } from './geo.js';
+import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
@@ -268,7 +269,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   } catch (e) {
     if (e instanceof RangeError || e instanceof SyntaxError) return json({ error: e.message }, 400);
     // Feltnavn fra OpenTelemetry, med sporings-ID-en fra nettleseren (src/trace.js), så feilkoden kan slås opp
-    console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'http.route': areaOf(path), ...traceFields(trace) });
+    console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e), 'http.route': areaOf(path), ...traceFields(trace) });
     return json({ error: 'Intern feil', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
   }
 }
@@ -327,6 +328,8 @@ export default {
     if (min % 10 === 8) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
     // Høyden for nye stasjoner uten høyde (veistasjoner), én gang i timen
     if (min === 17) ctx.waitUntil(runJob(env, 'elevation', () => elevationJob(env)));
+    // Stedsnivåene (land, fylke, kommune) for stasjoner som ikke er slått opp, hvert tiende minutt
+    if (min % 10 === 6) ctx.waitUntil(runJob(env, 'geo', () => geoJob(env)));
     // Historikk bakover (src/history.js): tidsseriene hvert andre minutt, arkivet hvert femte. Uten oppsett: ingenting.
     if (min % 2 === 0) ctx.waitUntil(runJob(env, 'backfill', () => backfillJob(env)));
     if (min % 5 === 1) ctx.waitUntil(runJob(env, 'backfill-archive', () => archiveBackfillJob(env)));

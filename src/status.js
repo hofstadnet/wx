@@ -316,12 +316,13 @@ export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
   const events = [
     ...tokens.map((t) => ({ at: new Date(t.created_at).toISOString(), kind: 'audit', action: 'token.create', by: owners.includes(String(t.email).toLowerCase()) ? 'owner' : 'user' })),
     ...s.jobs.filter((j) => j.error && j.at >= at - DETAIL_DAYS * DAY).map((j) => ({ at: iso(j.at), kind: 'error', action: `job.${j.id}`, by: 'system' })),
-    ...s.api.filter((a) => a.lastError && a.lastError >= (at - 7 * DAY) * 1000).map((a) => ({ at: new Date(a.lastError).toISOString(), kind: 'error', action: `api.${a.area}`.slice(0, 41), by: 'system' })),
+    // last_error i metrics_api er sekunder
+    ...s.api.filter((a) => a.lastError && a.lastError >= at - 7 * DAY).map((a) => ({ at: iso(a.lastError), kind: 'error', action: `api.${a.area}`.slice(0, 41), by: 'system' })),
   ].filter((e) => e.at && /^[a-z][a-z0-9._/-]{0,40}$/.test(e.action)).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 100);
   return {
     api_days: s.traffic.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, requests: d.n, errors: d.errors, slow: d.slow, avg_ms: ms0(d.avg) })),
     areas_7d: s.api.slice(0, 40).filter((a) => /^[a-z0-9][a-z0-9/_-]{0,40}$/.test(a.area)).map((a) => ({
-      area: a.area, requests: a.n, errors: a.errors, slow: a.slow, avg_ms: ms0(a.avg), max_ms: ms0(a.max), last_error_at: a.lastError ? new Date(a.lastError).toISOString() : null })),
+      area: a.area, requests: a.n, errors: a.errors, slow: a.slow, avg_ms: ms0(a.avg), max_ms: ms0(a.max), last_error_at: iso(a.lastError) })),
     size_days: s.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, db_bytes: int0(d.dbBytes), rows: int0(d.obs) })),
     harvest_days: s.harvest.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, runs: d.n || 0, new: d.new || 0, errors: d.errors || 0 })),
     jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), error: j.error ? cleanError(j.error) : null })),

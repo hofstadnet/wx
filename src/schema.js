@@ -109,6 +109,13 @@ const COLUMNS = [
   // Samme måler fra to kilder: id-en til stasjonen som vises. Stasjonen med duplicate_of tas ikke med i lista, men
   // målingene og historikken blir liggende og kan fortsatt hentes med id-en.
   ['stations', 'duplicate_of', 'TEXT'],
+  // Stedsnivåene fra posisjonen (src/geo.js). geo_at er når de ble slått opp, og settes til null når stasjonen flyttes.
+  ['stations', 'country', 'TEXT'],
+  ['stations', 'region', 'TEXT'],
+  ['stations', 'county', 'TEXT'],
+  ['stations', 'municipality', 'TEXT'],
+  ['stations', 'locality', 'TEXT'],
+  ['stations', 'geo_at', 'INTEGER'],
   // Lenke til der målingene kommer fra, vist sammen med krediteringen
   ['stations', 'credit_url', 'TEXT'],
   // Id-en hos kilden for formater med mange stasjoner i ett svar: «<format>:<id>», f.eks. measurements:101

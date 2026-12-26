@@ -233,7 +233,8 @@ async function registerStations(db, format, list, sourceId) {
   const st = changed.map((s) => db.prepare(
     `INSERT INTO stations (id, name, lat, lon, masl, kind, visibility, credit, credit_url, tz, source_ref, source)
      VALUES (?, ?, ?, ?, ?, ?, 'all', ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET lat = excluded.lat, lon = excluded.lon`)
+     ON CONFLICT(id) DO UPDATE SET lat = excluded.lat, lon = excluded.lon,
+       geo_at = CASE WHEN stations.lat IS excluded.lat AND stations.lon IS excluded.lon THEN stations.geo_at END`)
     .bind(s.id, s.name, s.lat, s.lon, Number.isFinite(s.masl) ? s.masl : null, r.kind, r.credit, r.credit_url, r.tz, `${format}:${s.ref}`, r.source));
   for (let i = 0; i < st.length; i += 50) await db.batch(st.slice(i, i + 50));
 }

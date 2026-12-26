@@ -15,6 +15,9 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 - **Sektorer:** `sectors` er de flybare vindretningene, `{ from, to, quality }` i grader med klokka. En sektor kan gå over
   nord (`from` 330, `to` 20). `quality` er `good` eller `marginal`. `null` betyr at de ikke er satt. `area` er et fritt
   navn på området.
+- **Sted:** `country` (ISO-kode, for eksempel `NO`), `region` (landsdel), `county` (fylke, län eller landskap),
+  `municipality` (kommune) og `locality` (nærmeste by eller sted) slås opp fra posisjonen med åpne grensedata og lagres
+  på stasjonen. Alle kan være `null`, også før oppslaget har gått. De slås opp på nytt når stasjonen flyttes.
 - **Status:** `status` er en kort tekst fra kilden når stasjonen ikke gir tall nå, for eksempel «Lavt batteri: stasjonen sender ikke».
 - **Eier:** `owner` er `{ name, url }` for den som eier og drifter stasjonen, når det er offentlig oppgitt (klubb, alpinsenter, kommune), ellers `null`. Aldri private personer. Leverandøren av data står i `source` og `credit`. Settes med `owner_name` og `owner_url` i `PUT /api/admin/stations/{id}`.
 - **Webkamera:** `cameras` er bare med når stasjonen har webkamera, ved selve stasjonen eller på samme sted (`place`). Hvert kamera er `{ id, name, mode, image, page_url, credit, credit_url, refresh_s }`, og med lagring også `shots` og `archive_h` (timer, høyst 720). `mode` `link` betyr at bildet bare vises hos kilden (`page_url`); `image` betyr at siste bilde kan hentes fra `image` (`/api/v1/cameras/{id}/image`). Kameraet ved en privat stasjon er like privat som stasjonen, med mindre eieren har sagt ja til at alle innloggede ser det. Adressen til selve bildet er aldri med.
@@ -137,6 +140,11 @@ dager finnes bare timeverdiene.
   "credit_url": "https://example.invalid/stasjon",
   "visibility": "all",
   "area": "Testdalen",
+  "country": "NO",
+  "region": "Testlandsdelen",
+  "county": "Testfylket",
+  "municipality": "Testkommunen",
+  "locality": null,
   "sectors": [{ "from": 200, "to": 280, "quality": "good" }, { "from": 180, "to": 200, "quality": "marginal" }],
   "status": null,
   "source": "private",

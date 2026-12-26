@@ -112,13 +112,41 @@ async function loadBasemap() {
   return basemap;
 }
 
-/** Krediteringen av bakgrunnskartet, som lenker: «© A · B». */
+/**
+ * Krediteringen av bakgrunnskartet på én linje: «© A · B». © settes bare foran en kreditering som ikke har det selv.
+ * På smal skjerm vises bare knappen ©, som folder ut lenkene (stilene i .map-credit).
+ */
 export function basemapCredit(layers = basemap || []) {
-  const parts = layers.filter((x) => x.credit).map((x) => credit({ credit: x.credit, credit_url: x.credit_url }));
+  const parts = layers.filter((x) => x.credit).map((x) => {
+    const c = credit({ credit: x.credit, credit_url: x.credit_url });
+    if (!x.credit.includes('©')) c.prepend('© ');
+    return c;
+  });
   if (!parts.length) return [];
-  const out = [document.createTextNode('© ')];
-  parts.forEach((p, k) => { if (k) out.push(document.createTextNode(' · ')); out.push(p); });
-  return out;
+  const list = el('span', 'mc-list');
+  parts.forEach((p, k) => { if (k) list.append(' · '); list.append(p); });
+  const btn = el('button', 'mc-btn', '©');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', 'Kreditering av kartet');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.addEventListener('click', () => {
+    const open = btn.closest('.map-credit')?.classList.toggle('open') ?? false;
+    btn.setAttribute('aria-expanded', String(open));
+  });
+  return [btn, list];
+}
+
+/** Kartet fyller høyden under toppfeltet, også når feilstripen (#offline) vises over det. */
+function fitBelowBanner() {
+  const banner = document.getElementById('offline');
+  if (!banner || typeof ResizeObserver !== 'function') return;
+  const fit = () => {
+    document.documentElement.style.setProperty('--banner-h', `${banner.hidden ? 0 : Math.ceil(banner.offsetHeight)}px`);
+    map?.invalidateSize();
+  };
+  new ResizeObserver(fit).observe(banner);
+  new MutationObserver(fit).observe(banner, { attributes: true, attributeFilter: ['hidden'] });
+  fit();
 }
 
 function loadImg(url) {
@@ -402,6 +430,7 @@ async function setup(container, onPick) {
     map = L.map(container, { zoomControl: false, attributionControl: false, worldCopyJump: true });
     topoLayer(layers).addTo(map);
     for (const c of document.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit(layers));
+    fitBelowBanner();
     // Et utsnitt fra start, så markører kan legges til før stasjonene er hentet (kartet åpnet direkte)
     map.setView([64, 12], 4);
     layer = L.layerGroup().addTo(map);
