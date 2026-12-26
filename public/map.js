@@ -112,9 +112,41 @@ async function loadBasemap() {
   return basemap;
 }
 
+// Kildene for det kartet viser akkurat nå. Lagene melder seg her (termikk, luftrom, NOTAM), og panelet «Kilder» nede til
+// høyre leser herfra når det åpnes. Navn, lenker og lisenser kommer fra API-et, aldri fra koden.
+export const mapSrc = { overlay: null, airspace: null, notam: null };
+
+const extLink = (text, href) => {
+  if (!href || !/^https?:\/\//.test(href)) return el('span', null, text);
+  const a = el('a', null, text); a.href = href; a.rel = 'noopener noreferrer'; a.target = '_blank'; return a;
+};
+
+/** Innholdet i «Kilder»: én rad per lag som vises, og lenke til siden med alle kildene for målingene. */
+export function sourcesPanel(layers = basemap || [], src = mapSrc) {
+  const ul = el('ul', 'mc-src');
+  const row = (what, ...parts) => { const li = el('li'); li.append(el('span', 'mc-what', what), ' ', ...parts.filter(Boolean)); ul.append(li); };
+  const maps = layers.filter((x) => x.credit);
+  if (maps.length) {
+    const parts = [];
+    maps.forEach((x, k) => { if (k) parts.push(' · '); parts.push(credit({ credit: x.credit, credit_url: x.credit_url })); });
+    row('Kart', ...parts);
+  }
+  if (src.overlay?.label) row('Termikk', extLink(src.overlay.label, src.overlay.href));
+  const a = src.airspace;
+  if (a?.credit?.label) {
+    row('Luftrom', extLink(a.credit.label, a.credit.href), a.credit.license ? ', ' : null,
+      a.credit.license ? extLink(a.credit.license, a.credit.license_url) : null);
+    if (a.control_credit?.label) row('Ubekreftede soner', extLink(a.control_credit.label, a.control_credit.href));
+  }
+  if (src.notam?.label) row('NOTAM', extLink(src.notam.label, src.notam.href));
+  const all = el('a', 'mc-all', 'Alle kilder og lisenser');
+  all.href = '#/kilder';
+  return [el('p', 'mc-head', 'Kilder'), ul, all];
+}
+
 /**
- * Krediteringen av bakgrunnskartet på én linje: «© A · B». © settes bare foran en kreditering som ikke har det selv.
- * På smal skjerm vises bare knappen ©, som folder ut lenkene (stilene i .map-credit).
+ * Nede til høyre: navnene på bakgrunnskartet på én kort linje (lisensen krever at de synes) og lenken «Kilder», som
+ * åpner resten. På smal skjerm vises bare «Kilder», og kartnavnene står øverst i panelet.
  */
 export function basemapCredit(layers = basemap || []) {
   const parts = layers.filter((x) => x.credit).map((x) => {
@@ -122,18 +154,24 @@ export function basemapCredit(layers = basemap || []) {
     if (!x.credit.includes('©')) c.prepend('© ');
     return c;
   });
-  if (!parts.length) return [];
   const list = el('span', 'mc-list');
   parts.forEach((p, k) => { if (k) list.append(' · '); list.append(p); });
-  const btn = el('button', 'mc-btn', '©');
+  const panel = el('div', 'mc-panel');
+  panel.id = 'mc-panel';
+  panel.hidden = true;
+  const btn = el('button', 'mc-btn', 'Kilder');
   btn.type = 'button';
-  btn.setAttribute('aria-label', 'Kreditering av kartet');
+  btn.setAttribute('aria-controls', 'mc-panel');
   btn.setAttribute('aria-expanded', 'false');
-  btn.addEventListener('click', () => {
-    const open = btn.closest('.map-credit')?.classList.toggle('open') ?? false;
+  const show = (open) => {
+    if (open) panel.replaceChildren(...sourcesPanel(layers));
+    panel.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-  });
-  return [btn, list];
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); show(panel.hidden); });
+  document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target)) show(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { show(false); btn.focus(); } });
+  return parts.length ? [list, el('span', 'mc-sep', ' · '), btn, panel] : [btn, panel];
 }
 
 /** Kartet fyller høyden under toppfeltet, også når feilstripen (#offline) vises over det. */
@@ -351,8 +389,8 @@ function notamItem(x) {
 }
 export function notamPart(n) {
   const box = el('div', 'notam-part');
-  const link = (c) => { if (!c?.href) return el('span', null, c?.label || ''); const a = el('a', null, c.label); a.href = c.href; a.rel = 'noopener noreferrer'; a.target = '_blank'; return a; };
-  const tail = () => { box.append(' ', n?.notice || 'Sjekk alltid offisielle NOTAM før flyging.'); if (n?.credit) box.append(' ', link(n.credit), '.'); };
+  // Kilden står under «Kilder» nede til høyre. Her står bare det som gjelder sikkerheten.
+  const tail = () => { box.append(' ', n?.notice || 'Sjekk alltid offisielle NOTAM før flyging.'); };
   if (!n || n.missing) { box.append(el('strong', null, 'NOTAM mangler nå: tjenesten svarer ikke.')); tail(); return box; }
   if (!n.available) { box.append(el('strong', null, 'NOTAM vises ikke her ennå.')); tail(); return box; }
   const age = n.updated_at ? `oppdatert kl. ${hhmm(n.updated_at)}` : 'aldri oppdatert';
@@ -370,18 +408,15 @@ export function notamPart(n) {
   tail();
   return box;
 }
-/** Teksten under kartet: hvor luftrommet kommer fra, når det er hentet, og at AIP og NOTAM gjelder. */
+/**
+ * Merknaden for luftrommet: når det er hentet, hva som kan mangle, og at AIP og NOTAM gjelder. Hvor det kommer fra,
+ * står under «Kilder» nede til høyre (mapSrc.airspace).
+ */
 export function asNote(r) {
   const p = el('span', 'as-note-text');
   if (!r || r.missing) { p.textContent = 'Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.'; return p; }
-  const c = r.credit || {};
-  const link = (t, href) => { if (!href) return el('span', null, t); const a = el('a', null, t); a.href = href; a.rel = 'noopener noreferrer'; a.target = '_blank'; return a; };
   const when = r.at ? new Date(r.at).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' }) : null;
-  p.append('Luftrom: ', link(c.label || 'kilden', c.href));
-  if (c.license) p.append(', ', link(c.license, c.license_url));
-  if (when) p.append(` (hentet ${when}${r.stale ? ', tjenesten svarer ikke nå' : ''})`);
-  const u = r.control_credit;
-  if (u?.label) p.append('. Ubekreftede soner: ', link(u.label, u.href));
+  p.append(when ? `Luftrom hentet ${when}${r.stale ? ', tjenesten svarer ikke nå' : ''}` : 'Luftrom');
   const gap = r.coverage === 'none' ? 'Luftrommet er ikke hentet ennå, så soner mangler.'
     : r.truncated ? 'Det er for mange soner her: bare de laveste vises. Zoom inn.'
       : r.old ? 'Luftrommet her er gammelt.'
@@ -412,6 +447,8 @@ async function asDraw() {
   // Feilet det, prøves samme område igjen neste gang kartet flyttes
   if (r.missing) asKey = '';
   r = { ...r, clipped, notam };
+  mapSrc.airspace = r.missing ? null : { credit: r.credit, control_credit: r.control_credit };
+  mapSrc.notam = notam?.credit || null;
   asLayer.clearLayers(); asHl = null;
   asZones = r.zones || [];
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
@@ -437,6 +474,7 @@ function asPick(e) {
 export async function setAirspace(on, onNote) {
   await ready;
   asOn = !!on; asNoteFn = onNote || null;
+  if (!asOn) { mapSrc.airspace = null; mapSrc.notam = null; }
   if (!asLayer) {
     asLayer = L.layerGroup();
     map.on('moveend', () => { clearTimeout(asTimer); asTimer = setTimeout(asDraw, 250); });
