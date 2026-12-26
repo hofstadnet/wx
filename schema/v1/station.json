@@ -103,9 +103,10 @@
     "visibility": {
       "enum": [
         "owner",
+        "vip",
         "all"
       ],
-      "description": "owner = bare eieren ser stasjonen, all = alle med tilgang"
+      "description": "owner = bare eieren ser stasjonen, vip = de med rettigheten private (VIP og Admin i Konto), all = alle med tilgang"
     },
     "area": {
       "type": [

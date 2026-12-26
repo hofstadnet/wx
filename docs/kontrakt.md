@@ -39,8 +39,10 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
   til å stå fast, viser mye mindre vind enn sensoren ved siden av (mulig ising), eller har lavt batteri. Ellers `null`.
 - **Målinger:** `wind_min_ms` er minste vind i perioden, `precip_mm` nedbør siden forrige måling, `snow_cm` snødybde og
   `radiation_wm2` globalstråling. `battery_v` er batterispenningen til stasjonen. Felt kilden ikke har, er `null`.
-- **Synlighet:** en stasjon med `visibility` `owner` finnes bare for eieren. For alle andre, og alltid i RPC-en, er den
-  ikke med i listen, og målingene svarer 404 som for en ukjent stasjon.
+- **Synlighet:** en stasjon med `visibility` `owner` finnes bare for eieren, og `vip` bare for eieren og dem som har
+  rettigheten `private` i den felles kontoen (VIP og Admin). Unntak per person fra Konto (`station:<nummer>`) kan gi eller
+  skjule enkeltstasjoner (`src/viewer.js`). For den som ikke ser stasjonen, og alltid i RPC-en og med token, er den
+  ikke med i listen, og målingene svarer 404 som for en ukjent stasjon. `vip` er en ny verdi i versjon 1.
 - **Kvalitet** er en liste med merker: `icing` (mulig ising: kulde og høy fuktighet), `calm_cold` (vind og kast null i
   kulde). Nye merker legges til uten ny versjon. Den som leser, skal tåle merker den ikke kjenner.
 - **Versjon:** nye felt kan legges til i versjon 1. Endres navn, enhet eller betydning, blir det `/api/v2/` og nye

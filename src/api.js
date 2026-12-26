@@ -9,16 +9,18 @@ import { toStation, toObservation, toHour, STATION_KINDS, VISIBILITY } from './c
 import { HOUR_FIELDS } from './history.js';
 import { SITES } from './classify.js';
 import { camerasFor } from './cameras.js';
+import { VISIBLE, viewerOf, visArgs } from './viewer.js';
 
 const MAX_RANGE = 31 * 86400;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 // Synligheten håndheves her, så API-et, RPC-en og alt som bygger på dem gir det samme. Bare eieren ser stasjoner med
-// visibility «owner». Den som ikke ser en stasjon, får samme svar som om den ikke fantes.
-const VISIBLE = `(?1 = 1 OR s.visibility = 'all')`;
+// visibility «owner», og VIP ser «vip» (src/viewer.js). Den som ikke ser en stasjon, får samme svar som om den ikke fantes.
+// VISIBLE og parametrene ?1–?4 står i src/viewer.js.
 
 /** Stasjonene med siste måling, som brukeren kan se. Kildeadressene er ikke med. */
 export async function stations(db, { owner = false } = {}) {
+  const v = viewerOf(owner);
   await ensureSchema(db);
   const { results } = await db.prepare(
     `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.country, s.region, s.county, s.municipality, s.locality, s.number, s.sectors, s.source_status,
@@ -27,7 +29,7 @@ export async function stations(db, { owner = false } = {}) {
        FROM stations s
        LEFT JOIN obs o ON o.station = s.id AND o.time = (SELECT MAX(time) FROM obs WHERE station = s.id)
       WHERE ${VISIBLE} AND s.duplicate_of IS NULL
-      ORDER BY s.name`).bind(owner ? 1 : 0).all();
+      ORDER BY s.name`).bind(...visArgs(v)).all();
   // Kildene (få rader) hentes én gang og settes sammen her, i stedet for to underspørringer per stasjon
   const { results: fl } = await db.prepare('SELECT id, station, format, period_s, enabled, source FROM feeds ORDER BY id').all();
   // Kilden til stasjonen: sin egen (stations.source), ellers fra kilden for stasjonen, ellers fra en kilde med mange
@@ -47,7 +49,7 @@ export async function stations(db, { owner = false } = {}) {
   const cams = await camerasFor(db, results);
   for (const r of results) r.cameras = cams.get(r.id) ?? null;
   // Valget om varsel på e-post er bare for eieren
-  return results.map((r) => (owner ? { ...toStation(r), notify: r.notify === 1 } : toStation(r)));
+  return results.map((r) => (v.owner ? { ...toStation(r), notify: r.notify === 1 } : toStation(r)));
 }
 
 /** Målingene for én stasjon fra og med from til og med to (UTC-sekunder), høyst 31 dager. null når brukeren ikke ser stasjonen. */
@@ -57,7 +59,7 @@ export async function observations(db, station, from, to, { owner = false } = {}
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) throw new RangeError('ugyldig tidsrom');
   if (to - from > MAX_RANGE) throw new RangeError('høyst 31 dager');
   await ensureSchema(db);
-  if (!(await db.prepare(`SELECT 1 AS ok FROM stations s WHERE s.id = ?2 AND ${VISIBLE}`).bind(owner ? 1 : 0, station).first())) return null;
+  if (!(await db.prepare(`SELECT 1 AS ok FROM stations s WHERE s.id = ?5 AND ${VISIBLE}`).bind(...visArgs(viewerOf(owner)), station).first())) return null;
   const { results } = await db.prepare(
     `SELECT time, ${OBS_FIELDS.join(', ')}, flags FROM obs WHERE station = ? AND time BETWEEN ? AND ? ORDER BY time`)
     .bind(station, from, to).all();
@@ -74,7 +76,7 @@ export const MAX_STATION_HOURS = 50000;
 export async function stationVisible(db, id, owner = false) {
   if (!ID.test(String(id))) return false;
   await ensureSchema(db);
-  return !!(await db.prepare(`SELECT 1 AS ok FROM stations s WHERE s.id = ?2 AND ${VISIBLE}`).bind(owner ? 1 : 0, String(id)).first());
+  return !!(await db.prepare(`SELECT 1 AS ok FROM stations s WHERE s.id = ?5 AND ${VISIBLE}`).bind(...visArgs(viewerOf(owner)), String(id)).first());
 }
 
 /**
@@ -90,7 +92,7 @@ export async function hours(db, stationIds, from, to, { owner = false } = {}) {
   if (ids.length * Math.ceil((to - from + 1) / 3600) > MAX_STATION_HOURS) throw new RangeError(`høyst ${MAX_STATION_HOURS} stasjoner × timer per kall`);
   await ensureSchema(db);
   const { results: ok } = await db.prepare(
-    `SELECT s.id FROM stations s WHERE s.id IN (SELECT value FROM json_each(?2)) AND ${VISIBLE}`).bind(owner ? 1 : 0, JSON.stringify(ids)).all();
+    `SELECT s.id FROM stations s WHERE s.id IN (SELECT value FROM json_each(?5)) AND ${VISIBLE}`).bind(...visArgs(viewerOf(owner)), JSON.stringify(ids)).all();
   const out = {};
   for (const { id } of ok) {
     const { results } = await db.prepare(

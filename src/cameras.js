@@ -20,6 +20,7 @@
 //   avgjør bare hvor kameraet vises, aldri hvem som ser det: et kamera med audience 'station' vises aldri via nærhet.
 // - Samme regel gjelder lista, siste bilde og tidslinja (isOpen, visibleCamera).
 
+import { VISIBLE, viewerOf, visArgs } from './viewer.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -125,10 +126,10 @@ async function visibleCamera(db, id, owner) {
   if (!ID.test(String(id))) return null;
   return db.prepare(
     `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h FROM cameras c
-      WHERE c.id = ?2 AND c.enabled = 1
+      WHERE c.id = ?5 AND c.enabled = 1
         AND ((c.audience = 'all' OR (c.station IS NULL AND c.place IS NULL))
           OR EXISTS (SELECT 1 FROM stations s WHERE (s.id = c.station OR (c.place IS NOT NULL AND s.place = c.place))
-                    AND s.duplicate_of IS NULL AND (?1 = 1 OR s.visibility = 'all')))`).bind(owner ? 1 : 0, String(id)).first();
+                    AND s.duplicate_of IS NULL AND ${VISIBLE}))`).bind(...visArgs(viewerOf(owner)), String(id)).first();
 }
 
 /** Henter bildet fra kilden: { body, type, lm } eller null når kilden ikke svarer med et bilde. */
