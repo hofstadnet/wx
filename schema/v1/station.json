@@ -16,6 +16,11 @@
     "credit_url",
     "visibility",
     "area",
+    "country",
+    "region",
+    "county",
+    "municipality",
+    "locality",
     "sectors",
     "status",
     "source",
@@ -99,6 +104,46 @@
       ],
       "maxLength": 60,
       "description": "Området stasjonen hører til, for gruppering"
+    },
+    "country": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z]{2}$",
+      "description": "Land som ISO 3166-1-kode, fra posisjonen"
+    },
+    "region": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Landsdel, for eksempel Nord-Norge"
+    },
+    "county": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Fylke, län eller landskap"
+    },
+    "municipality": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Kommune"
+    },
+    "locality": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80,
+      "description": "Nærmeste by eller sted"
     },
     "sectors": {
       "description": "Flybare vindretninger, grader med klokka (kan gå over nord). null når de ikke er satt.",
