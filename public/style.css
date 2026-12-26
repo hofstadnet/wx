@@ -753,6 +753,7 @@ body.split #map { height: 100%; }
 .as-zone.as-c { stroke: #3c78d8; fill: #3c78d8; }
 .as-zone.as-i { stroke: #2a9d8f; fill: #2a9d8f; }
 .as-zone.as-notam { stroke-dasharray: 6 4; }
+.as-zone.as-unconfirmed { stroke-dasharray: 2 4; fill-opacity: 0.05; }
 .as-tooltip { max-width: 260px; white-space: normal; }
 .as-tip { display: grid; gap: 2px; font-size: 13px; }
 .as-check { color: #b35c00; }

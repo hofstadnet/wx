@@ -42,6 +42,18 @@ test('svaret følger kontrakten og har kreditering og merknad', async () => {
   assert.equal(r.body.at, '2026-12-26T06:00:00Z');
   assert.equal(r.body.zones[0].check.other, 'C');
   assert.equal('bb' in r.body.zones[0], false);
+  assert.equal(r.body.control_credit, null);
+});
+
+test('soner som bare finnes i kontrollkilden, kommer med merket og med krediteringen for den', async () => {
+  const extra = { ...zone, id: 'x-1', unconfirmed: true, check: { about: 'only' } };
+  const lower = { ...zone, id: 'z2', check: { about: 'lo', other: 900, was: 1372 }, lo: 900 };
+  const env = { AIRSPACE: { zones: async () => ({ ...ok, controlCredit: { label: 'Kontrollen', href: 'https://kontroll.example.invalid' }, zones: [zone, lower, extra] }) } };
+  const r = await airspace(env, '16,68,17,69', { caches: memCache() });
+  valid(r.body);
+  assert.equal(r.body.control_credit.label, 'Kontrollen');
+  assert.deepEqual(r.body.zones.map((z) => z.unconfirmed), [false, false, true]);
+  assert.deepEqual(r.body.zones[1].check, { about: 'lo', other: 900, was: 1372 });
 });
 
 test('svarer ikke tjenesten, gis kopien med stale, ellers missing', async () => {

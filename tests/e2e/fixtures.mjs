@@ -110,12 +110,15 @@ function thermal(id, model, now = Date.now()) {
 export const AIRSPACE = {
   at: '2026-12-26T06:00:00Z', stale: false, missing: false,
   credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/', license: 'CC BY-NC 4.0', license_url: 'https://lisens.example.invalid/' },
+  control_credit: { label: 'Kontrollkilden', href: 'https://kontroll.example.invalid/', license: null, license_url: null },
   notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',
   zones: [
     { id: 'z1', name: 'Prøveby TMA', type: 'TMA', typeLabel: 'Terminalområde', cls: 'D', lower: { value: 4500, unit: 'FT', ref: 'MSL' }, upper: { value: 105, unit: 'FL', ref: 'STD' },
-      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, check: { about: 'cls', other: 'C' }, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
+      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: { about: 'cls', other: 'C', was: null }, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
     { id: 'z2', name: 'Prøvefelt D', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
-      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
+    { id: 'x-z3', name: 'Prøvefelt U', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'MSL' }, upper: { value: 2000, unit: 'FT', ref: 'MSL' },
+      lo: 0, hi: 610, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: true, check: { about: 'only', other: null, was: null }, poly: [[9.8, 61.0], [10.0, 61.0], [10.0, 61.1], [9.8, 61.1]] },
   ],
 };
 

@@ -261,6 +261,7 @@ function asLimit(l, gnd) {
   if (!l) return '?';
   if (l.unit === 'FL') return `FL${l.value}`;
   if (l.value === 0 && l.ref === 'GND') return 'bakken';
+  if (l.value === 0 && l.ref === 'MSL') return 'havet';
   return `${Math.round(l.value)} ${l.unit === 'FT' ? 'ft' : 'm'}${gnd || l.ref === 'GND' ? ' over bakken' : ''}`;
 }
 /** Boksen ved en sone: navn, type og klasse, høydene og det som gjør den spesiell (bygd som elementer). */
@@ -270,7 +271,9 @@ export function asTip(z) {
   box.append(el('div', null, `${asLimit(z.lower, z.loGnd)} til ${asLimit(z.upper, z.hiGnd)}`));
   const extra = [z.byNotam ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
   if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
-  if (z.check) box.append(el('div', 'as-check', z.check.about === 'cls' ? `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.` : 'Den andre kilden har en annen nedre grense. Sjekk AIP.'));
+  if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
+  else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
+  else if (z.check?.about === 'lo') box.append(el('div', 'as-check', 'Kildene er uenige om nedre grense. Den laveste vises. Sjekk AIP.'));
   return box;
 }
 /** Teksten under kartet: hvor luftrommet kommer fra, når det er hentet, og at AIP og NOTAM gjelder. */
@@ -283,6 +286,8 @@ export function asNote(r) {
   p.append('Luftrom: ', link(c.label || 'kilden', c.href));
   if (c.license) p.append(', ', link(c.license, c.license_url));
   if (when) p.append(` (hentet ${when}${r.stale ? ', tjenesten svarer ikke nå' : ''})`);
+  const u = r.control_credit;
+  if (u?.label) p.append('. Ubekreftede soner: ', link(u.label, u.href));
   p.append('. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
   return p;
 }
@@ -301,7 +306,7 @@ async function asDraw() {
   if (!asOn || key !== asKey) return;
   asLayer.clearLayers();
   for (const z of r.zones || []) {
-    const poly = L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}`, weight: 1.5, fillOpacity: 0.12 });
+    const poly = L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: 0.12 });
     poly.bindTooltip(asTip(z), { sticky: true, className: 'as-tooltip' });
     poly.addTo(asLayer);
   }

@@ -5,7 +5,7 @@
   "description": "Luftrommet i et område (GET /api/v1/airspace?bbox=vest,sør,øst,nord), fra den felles luftromstjenesten. Bare soner som starter under 6000 m. Hvor luftrommet kommer fra, står i credit, fra tjenestens database. notice og credit skal vises ved kartet. missing: tjenesten svarte ikke, og det finnes ingen kopi; stale: kopien er fra før, se at.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["at", "stale", "missing", "credit", "notice", "zones"],
+  "required": ["at", "stale", "missing", "credit", "control_credit", "notice", "zones"],
   "properties": {
     "at": { "type": ["string", "null"], "format": "date-time", "description": "Når luftrommet sist ble hentet av tjenesten (eldste land)" },
     "stale": { "type": "boolean" },
@@ -21,13 +21,25 @@
         "license_url": { "type": ["string", "null"], "format": "uri" }
       }
     },
+    "control_credit": {
+      "type": ["object", "null"],
+      "description": "Krediteringen for kontrollkilden, når svaret har ubekreftede soner derfra. Skal da vises i tillegg.",
+      "additionalProperties": false,
+      "required": ["label", "href", "license", "license_url"],
+      "properties": {
+        "label": { "type": ["string", "null"], "maxLength": 60 },
+        "href": { "type": ["string", "null"], "format": "uri" },
+        "license": { "type": ["string", "null"], "maxLength": 40 },
+        "license_url": { "type": ["string", "null"], "format": "uri" }
+      }
+    },
     "notice": { "type": ["string", "null"], "description": "At luftrommet kan være ufullstendig, og at AIP og NOTAM gjelder" },
     "zones": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "type", "typeLabel", "cls", "lower", "upper", "lo", "hi", "loGnd", "hiGnd", "byNotam", "onRequest", "activity", "check", "poly"],
+        "required": ["id", "name", "type", "typeLabel", "cls", "lower", "upper", "lo", "hi", "loGnd", "hiGnd", "byNotam", "onRequest", "activity", "unconfirmed", "check", "poly"],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string", "maxLength": 80 },
@@ -43,12 +55,13 @@
           "byNotam": { "type": "boolean", "description": "Aktiveres ved NOTAM" },
           "onRequest": { "type": "boolean" },
           "activity": { "type": ["string", "null"] },
+          "unconfirmed": { "type": "boolean", "description": "Sonen finnes bare i kontrollkilden. Vises merket «Ubekreftet, sjekk AIP»." },
           "check": {
             "type": ["object", "null"],
-            "description": "Bare når kontrollen fant at kildene er uenige: om klassen (cls) eller nedre grense (lo)",
+            "description": "Bare når kontrollen fant at kildene er uenige: om klassen (cls), nedre grense (lo: da gjelder den laveste, og was er den opprinnelige når den er senket), eller at sonen bare finnes i kontrollkilden (only)",
             "additionalProperties": false,
-            "required": ["about", "other"],
-            "properties": { "about": { "enum": ["cls", "lo"] }, "other": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }] } }
+            "required": ["about", "other", "was"],
+            "properties": { "about": { "enum": ["cls", "lo", "only"] }, "other": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }] }, "was": { "type": ["number", "null"] } }
           },
           "poly": { "type": "array", "minItems": 3, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }, "description": "[[lon, lat], …], ikke lukket" }
         }
