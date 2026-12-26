@@ -130,6 +130,14 @@ function openBig(s, c) {
 // Tidslinja i det store bildet (kameraer med lagring, c.shots): en glidebryter fra det eldste bildet til nå, knapper for
 // forrige og neste, og avspilling. Bildene hentes når de vises, holdes bare mens arket er åpent, og frigjøres når det
 // lukkes. Returnerer en funksjon som rydder opp.
+/** Når et bilde i tidslinja er tatt: «kl. 14:30», «i går kl. 14:30» eller «24.12. kl. 14:30». */
+export function shotTime(at, now = Date.now()) {
+  const d = new Date(at), day = (x) => new Date(x).toDateString();
+  if (day(at) === day(now)) return `kl. ${clock(at)}`;
+  if (day(at) === day(now - 86400e3)) return `i går kl. ${clock(at)}`;
+  return `${d.getDate()}.${d.getMonth() + 1}. kl. ${clock(at)}`;
+}
+
 function timeline(c, fig, when, host) {
   const img = fig.querySelector('img');
   const range = el('input', 'cam-range');
@@ -143,6 +151,12 @@ function timeline(c, fig, when, host) {
   let shots = [], cur = -1, timer = 0, alive = true, live = img.src, liveWhen = null;
   const got = new Map();
   const load = (i) => {
+    // Høyst 40 bilder i minnet; de som ble hentet først, frigjøres (ikke det som vises)
+    while (!got.has(i) && got.size >= 40) {
+      const [k, p] = got.entries().next().value;
+      got.delete(k);
+      p.then((u) => { if (u && img.src !== u) URL.revokeObjectURL(u); });
+    }
     if (!got.has(i)) {
       got.set(i, fetch(shots[i].image, { credentials: 'same-origin' })
         .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
@@ -151,6 +165,7 @@ function timeline(c, fig, when, host) {
     return got.get(i);
   };
   const last = () => shots.length; // siste plass er bildet nå
+  const frameBox = img.closest('.cam-frame');
   const show = async (i) => {
     i = Math.max(0, Math.min(last(), i));
     cur = i; range.value = String(i);
@@ -160,19 +175,28 @@ function timeline(c, fig, when, host) {
       if (live) img.src = live;
       if (liveWhen != null) when.textContent = liveWhen;
       img.alt = `Siste bilde fra webkameraet ${c.name}`;
+      frameBox?.classList.remove('stale');
       label.textContent = 'Nå';
       range.setAttribute('aria-valuetext', 'Nå');
       return true;
     }
-    const at = Date.parse(shots[i].at);
-    const t = `kl. ${clock(at)}${new Date(at).toDateString() === new Date().toDateString() ? '' : ' i går'}`;
-    label.textContent = t;
+    const t = shotTime(Date.parse(shots[i].at));
+    // Glidebryteren viser hvor man er på vei; bildet, tiden og teksten byttes samlet når bildet er klart
     range.setAttribute('aria-valuetext', t);
+    label.textContent = `${t} …`;
     if (i + 1 < last()) load(i + 1);
     const u = await load(i);
     if (!alive || cur !== i) return false;
-    if (u) { if (!live) live = img.src; if (liveWhen == null) liveWhen = when.textContent; img.src = u; img.alt = `Bilde fra webkameraet ${c.name} ${t}`; when.textContent = t; }
-    return !!u;
+    if (!u) {
+      label.textContent = `${t}: fikk ikke hentet bildet`;
+      frameBox?.classList.add('stale');
+      return false;
+    }
+    if (!live) live = img.src;
+    if (liveWhen == null) liveWhen = when.textContent;
+    img.src = u; img.alt = `Bilde fra webkameraet ${c.name} ${t}`; when.textContent = t; label.textContent = t;
+    frameBox?.classList.remove('stale');
+    return true;
   };
   const halt = () => { clearTimeout(timer); timer = 0; play.textContent = '▶'; play.setAttribute('aria-label', 'Spill av'); };
   const step = async () => {

@@ -853,3 +853,4 @@ a.cam-row:hover { background: var(--surface-3); }
   .cam-range { order: -1; flex-basis: 100%; }
   .cam-tl-when { margin-left: auto; }
 }
+.cam-frame.stale .cam-img { opacity: .35; }
