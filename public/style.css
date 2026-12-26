@@ -760,14 +760,33 @@ body.split #map { height: 100%; }
 .as-zone.as-d { stroke: #e08e0b; fill: #e08e0b; }
 .as-zone.as-c { stroke: #3c78d8; fill: #3c78d8; }
 .as-zone.as-i { stroke: #2a9d8f; fill: #2a9d8f; }
+.as-zone.as-m { stroke: #8e7cc3; fill: #8e7cc3; stroke-dasharray: 3 5; }
 .as-zone.as-notam { stroke-dasharray: 6 4; }
+.as-zone.as-active { stroke-width: 3; stroke-dasharray: none; fill-opacity: 0.25; }
+.as-ntm { stroke: #f2c14e; fill: #f2c14e; stroke-dasharray: 4 3; }
+.as-ntm-tag span { display: inline-block; transform: translate(-50%, -50%); padding: 1px 5px; border-radius: 6px; background: #f2c14e; color: #1b1b1b; font: 700 10px/1.3 system-ui, sans-serif; letter-spacing: 0.04em; white-space: nowrap; }
 .as-zone.as-unconfirmed { stroke-dasharray: 2 4; fill-opacity: 0.05; }
 .as-hl { stroke: var(--text, #fff); stroke-width: 3; }
 .as-list ol { list-style: none; margin: 4px 0; padding: 0; max-height: 50vh; overflow-y: auto; }
 .as-list li { padding: 6px 4px; border-top: 1px solid rgba(127, 127, 127, 0.3); cursor: pointer; }
 .as-list li:hover, .as-list li:focus { outline: none; background: rgba(127, 127, 127, 0.15); }
-.as-tip { display: grid; gap: 2px; font-size: 13px; }
-.as-check { color: #b35c00; }
+.as-tip { display: grid; gap: 3px; font-size: 13px; --as-c: #6b7c8a; }
+.as-tip.as-r { --as-c: #d1495b; } .as-tip.as-d { --as-c: #e08e0b; } .as-tip.as-c { --as-c: #3c78d8; } .as-tip.as-i { --as-c: #2a9d8f; } .as-tip.as-m { --as-c: #8e7cc3; }
+.as-list li.as-tip { border-left: 3px solid var(--as-c); padding-left: 8px; }
+.as-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.as-name { font-size: 14px; }
+.as-tag { padding: 1px 6px; border-radius: 6px; background: var(--as-c); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+.as-tag-notam, .as-tip.as-n { --as-c: #f2c14e; }
+.as-tag-notam { background: #f2c14e; color: #1b1b1b; }
+.as-limits { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.as-active { color: var(--warn); font-weight: 600; }
+.as-src, .leaflet-container .as-pop a.as-src { justify-self: start; font-size: 11px; color: var(--soft); }
+#map-view:has(.as-pop) .as-note { display: none; }
+.as-off { display: block; margin-bottom: 4px; color: var(--warn); }
+.notam-rest summary { cursor: pointer; margin-top: 4px; }
+.as-pop .leaflet-popup-content-wrapper, .as-pop .leaflet-popup-tip { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); }
+.as-pop .leaflet-popup-content { margin: 10px 12px; }
+.as-check { color: var(--warn); }
 #map-view:has(#map-sheet:not([hidden])) .as-note { display: none; }
 .notam-part { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(127, 127, 127, 0.3); }
 .notam-list summary { cursor: pointer; font-weight: 600; }

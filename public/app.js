@@ -11,7 +11,7 @@ import { loadMeasurements, loadForecast } from './detail.js';
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
 const NEAREST = 3;
-const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace' };
+const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', datasets: 'wx.datasets', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace', asLayers: 'wx.airspaceLayers' };
 // Tabellen viser så mange rader først, og «Vis flere» legger til like mange
 const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
@@ -333,7 +333,23 @@ function renderSources() {
       el('p', 'src-meta', null, x.license ? licenseEl(x) : null,
         el('span', null, `${x.n} ${x.n === 1 ? 'stasjon' : 'stasjoner'}${x.group_label && x.group_label !== x.label ? ` · ${x.group_label}` : ''}`))));
   }
-  $('#src-body').replaceChildren(list.length ? ul : el('p', 'quiet', 'Ingen stasjoner er hentet ennå.'));
+  const parts = [list.length ? ul : el('p', 'quiet', 'Ingen stasjoner er hentet ennå.')];
+  // Andre data siden bruker (stedsnavn, grenser), med kreditering fra databasen. Vises selv uten stasjoner.
+  if (datasets.length) {
+    const dl = el('ul', 'src-list');
+    for (const d of datasets) dl.append(el('li', null, null, el('p', 'src-name', null, credit(d)), d.description ? el('p', 'src-desc', d.description) : null));
+    parts.push(el('h2', 'src-h2', 'Andre data'), dl);
+  }
+  $('#src-body').replaceChildren(...parts);
+}
+
+/** Datasettene fra GET /api/v1/sources (datasets): bare tekst og https-lenker. */
+let datasets = [];
+function setDatasets(list) {
+  datasets = (Array.isArray(list) ? list : []).filter((d) => d && typeof d.credit === 'string' && d.credit.trim()).map((d) => ({
+    credit: d.credit.trim(), credit_url: typeof d.credit_url === 'string' && /^https:\/\//.test(d.credit_url) ? d.credit_url : null,
+    description: typeof d.description === 'string' && d.description.trim() ? d.description.trim() : null,
+  }));
 }
 
 
@@ -727,14 +743,41 @@ for (const b of document.querySelectorAll('#map-mode button')) {
 
 // Luftrommet på kartet (av som standard, valget huskes). Merknaden under kartet sier hvor det kommer fra, når det er
 // hentet og at AIP og NOTAM gjelder, eller at det mangler.
+// Soner, militære treningsområder og NOTAM kan slås av og på hver for seg (#as-layers). Er noe av luftrommet av,
+// står det tydelig under kartet, så ingen tror at det ikke er luftrom der.
+const asLayers = () => ({ zones: true, mil: true, notam: true, ...(store.get(LS.asLayers, null) || {}) });
 $('#as-btn').addEventListener('click', () => { store.set(LS.airspace, !store.get(LS.airspace, false)); renderMap().catch(() => {}); });
+for (const b of document.querySelectorAll('#as-layers button')) {
+  b.addEventListener('click', async () => {
+    const v = asLayers(); v[b.dataset.layer] = !v[b.dataset.layer];
+    store.set(LS.asLayers, v);
+    renderAirspaceLayers();
+    const { setAirspaceLayers } = await import('./map.js');
+    setAirspaceLayers(v);
+  });
+}
+function renderAirspaceLayers() {
+  const v = asLayers();
+  for (const b of document.querySelectorAll('#as-layers button')) b.setAttribute('aria-pressed', String(!!v[b.dataset.layer]));
+}
+function asOffNote(show) {
+  const off = [show.zones ? null : 'sonene', show.mil ? null : 'øvingsområdene', show.notam ? null : 'NOTAM'].filter(Boolean);
+  if (!off.length) return null;
+  const last = off.length > 1 ? `${off.slice(0, -1).join(', ')} og ${off.at(-1)}` : off[0];
+  return el('strong', 'as-off', `Du har skjult ${last}. Det kan være luftrom her som ikke vises.`);
+}
 async function renderAirspace() {
   const on = !!store.get(LS.airspace, false), note = $('#as-note');
   $('#as-btn').setAttribute('aria-pressed', String(on));
+  $('#as-layers').hidden = !on;
+  renderAirspaceLayers();
   note.hidden = !on;
-  const { setAirspace, asNote, notamPart } = await import('./map.js');
+  const { setAirspace, setAirspaceLayers, asNote, notamPart } = await import('./map.js');
+  setAirspaceLayers(asLayers());
   await setAirspace(on, (r, why) => {
-    note.replaceChildren(...(why === 'zoom' ? ['Zoom inn for å se luftrommet og NOTAM.'] : [asNote(r), notamPart(r?.notam)]));
+    if (why === 'zoom') { note.replaceChildren('Zoom inn for å se luftrommet og NOTAM.'); return; }
+    const show = r?.show || asLayers();
+    note.replaceChildren(...[asOffNote(show), asNote(r), show.notam ? notamPart(r?.notam) : null].filter(Boolean));
   });
 }
 
@@ -967,10 +1010,10 @@ async function main() {
   }
   let out = false;
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.
-  const useSources = (list) => { setSources(list); renderSourceNote(); };
-  useSources(store.get(LS.sources, []));
+  const useSources = (list, sets) => { setSources(list); setDatasets(sets); renderSourceNote(); if (route().view === 'sources') renderSources(); };
+  useSources(store.get(LS.sources, []), store.get(LS.datasets, []));
   const srcP = get('/api/v1/sources').then((r) => {
-    if (Array.isArray(r?.sources)) { useSources(r.sources); store.set(LS.sources, r.sources); }
+    if (Array.isArray(r?.sources)) { useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []); }
   }).catch(() => {});
   const meP = get('/api/me').then((m) => {
     me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner;

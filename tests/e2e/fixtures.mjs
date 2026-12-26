@@ -115,7 +115,11 @@ function thermal(id, model, now = Date.now()) {
 export const NOTAMS = {
   available: true, missing: false, reason: null, updated_at: '2026-12-26T18:00:00Z', stale: false,
   credit: { label: 'Offisielle NOTAM: Prøvekilden', href: 'https://notam.example.invalid/' }, notice: 'Prøvemerknad: sjekk offisielle NOTAM.', truncated: false,
-  notams: [{ id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b> FELT' }],
+  notams: [
+    { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b> FELT', qcode: 'QWULW', circle: { lat: 60.8, lon: 8.8, nm: 3 } },
+    { id: 'n2', number: 'A0002/26', loc: 'XXAA', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '030', text: 'XX-D901 PRØVEFELT A ACT', qcode: 'QRDCA', circle: { lat: 61.5, lon: 10.25, nm: 8 } },
+    { id: 'n3', number: 'A0003/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: null, upper: null, text: 'OPPDIKTET DRIVSTOFF IKKE TILGJENGELIG', qcode: 'QFUAU', circle: { lat: 61.2, lon: 9.5, nm: 5 } },
+  ],
 };
 /** Oppdiktet luftrom rundt teststasjonene (GET /api/v1/airspace). */
 export const AIRSPACE = {
@@ -130,6 +134,10 @@ export const AIRSPACE = {
       lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
     { id: 'x-z3', name: 'Prøvefelt U', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'MSL' }, upper: { value: 2000, unit: 'FT', ref: 'MSL' },
       lo: 0, hi: 610, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: true, check: { about: 'only', other: null, was: null }, poly: [[9.8, 61.0], [10.0, 61.0], [10.0, 61.1], [9.8, 61.1]] },
+    { id: 'z4', name: 'XX-D901 PRØVEFELT A', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[10.1, 61.4], [10.4, 61.4], [10.4, 61.6], [10.1, 61.6]] },
+    { id: 'z5', name: 'XXT901 Ø1', type: 'MTA', typeLabel: 'Militært treningsområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 660, unit: 'FL', ref: 'STD' },
+      lo: 0, hi: 20117, loGnd: true, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[10.6, 60.6], [11.2, 60.6], [11.2, 61.8], [10.6, 61.8]] },
   ],
 };
 
@@ -149,7 +157,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -166,7 +174,7 @@ export const test = base.extend({
       }
       if (u.pathname === '/api/v1/outlook') return r.fulfill({ json: outlook() });
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
-      if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
+      if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources, datasets: state.datasets } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
       if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
       // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)

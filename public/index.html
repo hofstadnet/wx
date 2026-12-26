@@ -111,7 +111,12 @@
         <div class="lg-head"><h2 id="lp-title">Lag og filtre</h2><button id="lp-close" type="button" class="icon-btn" aria-label="Lukk lag og filtre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div class="lp-group" id="lp-country"><h3 class="lg-title">Land</h3><div id="map-country" class="lp-chips" role="group" aria-label="Land på kartet"></div></div>
         <div class="lp-group"><h3 class="lg-title">Stasjoner</h3><div id="map-src" class="lp-chips" role="group" aria-label="Vis kilder på kartet"></div></div>
-        <div class="lp-group" id="lp-airspace"><h3 class="lg-title">Luftrom</h3><div class="lp-chips"><button id="as-btn" type="button" class="chip-btn as-btn" aria-pressed="false">Luftrom</button></div></div>
+        <div class="lp-group" id="lp-airspace"><h3 class="lg-title">Luftrom</h3><div class="lp-chips"><button id="as-btn" type="button" class="chip-btn as-btn" aria-pressed="false">Luftrom</button>
+          <div id="as-layers" class="as-layers" role="group" aria-label="Vis i luftrommet" hidden>
+            <button type="button" class="chip-btn" data-layer="zones" aria-pressed="true">Soner</button>
+            <button type="button" class="chip-btn" data-layer="mil" aria-pressed="true">Øvingsområder</button>
+            <button type="button" class="chip-btn" data-layer="notam" aria-pressed="true">NOTAM</button>
+          </div></div></div>
         <p class="lp-foot"><button id="lp-reset" type="button" class="link-btn" hidden>Vis alle stasjoner</button></p>
       </section>
       <p id="map-filter" class="map-filter" role="status" hidden></p>

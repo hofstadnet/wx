@@ -13,7 +13,7 @@ const schema = ajv.compile(JSON.parse(readFileSync(new URL('../../schema/v1/nota
 const valid = (v) => assert.ok(schema(v), JSON.stringify(schema.errors));
 
 const N = { id: 'n1', series: 'A', number: '0001/26', type: 'N', fir: 'XXAA', loc: 'XXBB', starts: Date.UTC(2026, 11, 26, 6), ends: null, estimated: false,
-  schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>', icao: 'A) XXBB', bb: [16, 68, 16, 68], issued: 1, updated: 2, cancelled: null, qcode: 'QWELW' };
+  schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>', icao: 'A) XXBB', bb: [16, 68, 16, 68], issued: 1, updated: 2, cancelled: null, qcode: 'QWELW', circle: { lat: 68.5, lon: 16.5, nm: 5 } };
 const ok = { ok: true, available: true, updatedAt: Date.UTC(2026, 11, 26, 18), stale: false, lastError: null, credit: { label: 'Prøvekilden', href: 'https://kilde.example.invalid/' }, notice: 'Prøvemerknad.', notams: [N] };
 
 test('svaret følger kontrakten, med bare feltene der og teksten som tekst', async () => {
@@ -22,7 +22,7 @@ test('svaret følger kontrakten, med bare feltene der og teksten som tekst', asy
   assert.deepEqual(asked, { bbox: [16, 68, 17, 69] });
   valid(r.body);
   assert.equal(r.body.available, true);
-  assert.deepEqual(r.body.notams[0], { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>' });
+  assert.deepEqual(r.body.notams[0], { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>', qcode: 'QWELW', circle: { lat: 68.5, lon: 16.5, nm: 5 } });
   assert.equal(r.body.updated_at, '2026-12-26T18:00:00Z');
 });
 
@@ -37,4 +37,11 @@ test('ikke tilgjengelig, nede eller uten binding: NOTAM mangler, og det sies ald
   assert.equal(none.body.missing, true);
   assert.equal((await notams({}, 'x')).status, 400);
   assert.equal((await notams({}, '0,0,20,20')).status, 400);
+});
+
+test('Q-kode og sirkel bare når de er gyldige: hele regionen og rare verdier blir null', async () => {
+  const bad = [{ ...N, id: 'a', qcode: 'X', circle: { lat: 68, lon: 16, nm: 999 } }, { ...N, id: 'b', qcode: null, circle: { lat: 'x', lon: 16, nm: 1 } }, { ...N, id: 'c', circle: undefined }];
+  const r = await notams({ AIRSPACE: { notams: async () => ({ ...ok, notams: bad }) } }, '16,68,17,69');
+  valid(r.body);
+  assert.deepEqual(r.body.notams.map((x) => [x.qcode, x.circle]), [[null, null], [null, null], ['QWELW', null]]);
 });
