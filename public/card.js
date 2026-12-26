@@ -1,6 +1,7 @@
 // Stasjonskortet, den kompakte raden og retningsringen. Brukes av lista, kartet og stasjonssiden.
 
 import { el, svgEl, num, ageText, credit, QUALITY_TEXT, batteryInfo } from './lib.js';
+import { camMark, camButton, cameraStrip } from './camera.js';
 import { LEVELS, windLevel, gustiness, compass, sectorMatch, parseSectors, SECTOR_TEXT, SECTOR_SYMBOL, windTrend, SITES, SOURCES, sourceOf, freshness, doubtful, sourceKind, SOURCE_TAG, cadenceText, sensorText, compareSensors, sensorName, siteKind, siteLabel } from './wind.js';
 
 export const kmText = (km) => (km == null ? null : km < 10 ? `${num(km)} km` : `${Math.round(km)} km`);
@@ -145,7 +146,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   const head = el('div', 'card-head');
   const title = el(link ? 'a' : 'div', 'card-title', null, el(big ? 'h1' : 'h3', 'name', s.name), meta(s, ctx.km(s)));
   if (link) title.href = `#/stasjon/${encodeURIComponent(s.id)}`;
-  head.append(title, starButton(s, ctx));
+  head.append(title, camButton(s) || '', starButton(s, ctx));
   art.append(head);
 
   const ageEl = el('p', `age${fr === 'old' && o ? ' old' : stale ? ' old' : ''}`);
@@ -161,7 +162,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   art.append(ageEl);
   if (s.status) art.append(el('p', 'status-line', `⚠ ${s.status}`));
   if (s.alert && s.alert !== s.status) art.append(el('p', 'status-line', `⚠ ${s.alert}`));
-  if (!o) return art;
+  if (!o) { if (big) art.append(cameraStrip(s) || ''); return art; }
 
   const body = el('div', 'card-body');
   const wind = el('div', 'wind-box');
@@ -209,6 +210,8 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   for (const q of o.quality || []) facts.push(el('span', 'chip flag', `⚠ ${QUALITY_TEXT[q] || q}`));
   if (facts.length) art.append(el('p', 'facts', null, ...facts));
 
+  if (big) art.append(cameraStrip(s) || '');
+
   const rows = ctx.spark?.(s.id);
   if (rows && rows.length > 1 && !big) {
     const t = trendText(rows);
@@ -234,7 +237,7 @@ export function row(s, ctx, { area = false, placeName = null } = {}) {
     el('span', 'row-dir-t', o?.dir_deg == null || calm ? '–' : compass(o.dir_deg)));
   a.append(
     el('span', 'row-lvl', level ? LEVELS[level].symbol : '–'),
-    el('span', 'row-name', null, el('span', 'name', placeName ? sensorName(s, placeName) : s.name), meta(s, ctx.km(s), { area })),
+    el('span', 'row-name', null, el('span', 'name', placeName ? sensorName(s, placeName) : s.name, camMark(s)), meta(s, ctx.km(s), { area })),
     el('span', 'row-wind', null, el('strong', null, num(o?.wind_ms)), el('span', 'meta', `kast ${num(o?.gust_ms)}`)),
     dir,
   );
