@@ -1,0 +1,40 @@
+{
+  "$comment": "RPC-en til den felles luftromstjenesten (service binding, entrypoint AirspaceApi i src/index.js, logikken i src/api.js). Eies av hofstadnet/airspace. Flylogg og Været bruker den. Nye metoder og felt legges inn her og i src/api.js i samme pull request. Endringer som bryter, får en ny versjon.",
+  "contract": "rpc/AirspaceApi/1",
+  "owner": "hofstadnet/airspace",
+  "service": "hofstadnet-airspace",
+  "entrypoint": "AirspaceApi",
+  "common": {
+    "ok": "true, eller false med error (tekst på norsk). Metodene kaster aldri.",
+    "at": "ms siden 1970 for den eldste lagrede hentingen, eller null før første henting",
+    "credit": "{ label, href, license, licenseHref } fra oppsettet i D1. Skal vises ved sonene (lisensen krever kreditering).",
+    "notice": "Tekst som skal vises ved sonene: dataene kan være ufullstendige, AIP og NOTAM gjelder.",
+    "maxBox": "største bbox, i grader hver vei"
+  },
+  "zone": {
+    "id": "id hos kilden",
+    "country": "ISO-landkode",
+    "name": "navn, uten < og >",
+    "type": "CTR, TMA, CTA, R, D, P, TIZ, TIA, MTA, TSA, TRA, RMZ, TMZ, ASRA, GLIDING, ATZ, MATZ, MCTR, OTHER m.fl.",
+    "typeLabel": "typen på norsk",
+    "cls": "ICAO-klasse A–G, eller null",
+    "lower": "{ value, unit: FT | M | FL, ref: GND | MSL | STD }",
+    "upper": "som lower",
+    "lo": "nedre grense i meter (over bakken når loGnd)",
+    "hi": "øvre grense i meter (over bakken når hiGnd)",
+    "loGnd": "true når nedre grense er over bakken",
+    "hiGnd": "true når øvre grense er over bakken",
+    "byNotam": "aktiveres ved NOTAM",
+    "onRequest": "aktiveres på forespørsel",
+    "onDemand": "aktiveres ved behov",
+    "activity": "luftsporten området er for (f.eks. «hang- og paraglider»), eller null",
+    "check": "bare når kontrollkilden er uenig: { about: cls | lo, other }",
+    "poly": "[[lon, lat], …], ikke lukket (siste punkt er ikke likt det første)",
+    "bb": "[vest, sør, øst, nord]"
+  },
+  "methods": {
+    "zones": { "args": ["{ bbox: [vest, sør, øst, nord], maxLo?: meter }"], "returns": "{ ok, at, credit, notice, maxBox, zones: [zone] }, laveste nedre grense først" },
+    "at": { "args": ["{ lat, lon }"], "returns": "{ ok, at, credit, notice, maxBox, zones: [zone uten poly og bb], ceiling: { m, gnd, name, type, cls, id } | null }" },
+    "info": { "args": [], "returns": "{ ok, at, credit, notice, maxBox, countries: { NO: { gen, at, n } }, check: { NO: { at, compared, agree, differs, unmatched, onlyControl } }, last }" }
+  }
+}

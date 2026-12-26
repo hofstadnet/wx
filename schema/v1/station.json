@@ -296,6 +296,84 @@
       "type": "number",
       "minimum": 0,
       "description": "Avstand fra punktet i km, bare i svaret fra /near og stationsNear"
+    },
+    "cameras": {
+      "description": "Webkameraene ved stasjonen eller på samme sted. Feltet er bare med når det finnes kameraer. Hvilke kameraer det er, står bare i databasen.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "mode",
+          "image",
+          "page_url",
+          "credit",
+          "credit_url",
+          "refresh_s"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Hva kameraet viser, for eksempel retningen"
+          },
+          "mode": {
+            "enum": [
+              "link",
+              "image"
+            ],
+            "description": "link = bare lenke til kilden, image = siste bilde kan vises fra image"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^/api/v1/cameras/[a-z0-9-]+/image$",
+            "description": "Siste bilde gjennom tjenesten, null for link"
+          },
+          "page_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https?://",
+            "description": "Kildens side for kameraet"
+          },
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120,
+            "description": "Kreditering som skal vises sammen med bildet"
+          },
+          "credit_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https?://"
+          },
+          "refresh_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Omtrent hvor ofte bildet oppdateres, sekunder"
+          }
+        }
+      }
     }
   }
 }

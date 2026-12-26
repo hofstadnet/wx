@@ -9,8 +9,10 @@ import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
+import { airspace } from './airspace.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
+import { cameraImage, cameraMap, cameraJob } from './cameras.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -142,6 +144,19 @@ async function handleApi(req, env) {
       } catch {
         return new Response(null, { status: 502 });
       }
+    }
+    // Luftrommet i et område fra den felles luftromstjenesten (src/airspace.js, schema/v1/airspace.json)
+    if (req.method === 'GET' && path === '/api/v1/airspace') {
+      const r = await airspace(env, url.searchParams.get('bbox'));
+      return json(r.body, r.status);
+    }
+    // Siste bilde fra et webkamera, gjennom Workeren og uten lagring (src/cameras.js). Bare kameraer som viser bilder hos
+    // oss, og bare for den som ser stasjonen.
+    // Lenken til kamerakartet rundt en stasjon, fra databasen (src/cameras.js)
+    if (req.method === 'GET' && path === '/api/v1/camera-map') return json(await cameraMap(env.WX_DB));
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/))) {
+      const r = await cameraImage(env, decodeURIComponent(m[1]), { owner: user.owner });
+      return r || json({ error: 'Ikke funnet' }, 404);
     }
     // Kildene: navn, merke, gruppe og kreditering (schema/v1/sources.json). Hvilke det er, står bare i databasen.
     if (req.method === 'GET' && path === '/api/v1/sources') return json(await publicSources(env.WX_DB));
@@ -301,6 +316,8 @@ export default {
     if (min % 5 === 1) ctx.waitUntil(runJob(env, 'backfill-archive', () => archiveBackfillJob(env)));
     // Nye åpne stasjoner i områdene, ett område hvert femte minutt (gjør ingenting når alle er sjekket den siste uka)
     if (min % 5 === 3) ctx.waitUntil(runJob(env, 'discover', () => discoverJob(env)));
+    // Kameralistene (src/cameras.js): sjekkes 23 over hver time, hver liste hentes når den er gammel nok (standard daglig)
+    if (min === 23) ctx.waitUntil(runJob(env, 'cameras', () => cameraJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
     // Tokenene til API-et: utløpte og de til adresser uten tilgang (src/tokenapi.js)

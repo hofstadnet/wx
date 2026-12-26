@@ -1,0 +1,220 @@
+// Webkameraene ved stasjonene (station.cameras fra API-et, src/cameras.js). Diskret, men rett i siden:
+// - En kameraknapp ved stjerna på raden og i kortet. Med mus vises en forhåndsvisning ved peking; et klikk eller trykk
+//   åpner bildene rett under raden, der man kan sveipe mellom kameraene. Et nytt trykk lukker.
+// - Stasjonssiden har bildene åpne under kortet. Trykk på et bilde åpner det stort.
+// - Bildene lastes først når de vises, bare fra egen opprinnelse, og holdes bare i minnet på siden en kort stund.
+// - Kameraer som ikke viser bilder hos oss, er en lenke til kilden.
+
+import { el, svgEl, ageText, clock } from './lib.js';
+
+/** Kameraikonet (strektegning, følger tekstfargen). */
+export function camIcon(cls = 'cam-ico') {
+  const svg = svgEl('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true' });
+  svg.append(svgEl('path', { d: 'M4 8.5h3l1.6-2.2h6.8L17 8.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z' }),
+    svgEl('circle', { cx: 12, cy: 13.4, r: 3.4 }));
+  return svg;
+}
+
+const every = (s) => (s == null ? null : s < 90 ? `hvert ${Math.round(s)}. sekund` : s < 5400 ? `om lag hvert ${Math.round(s / 60)}. minutt` : `om lag hver ${Math.round(s / 3600)}. time`);
+const hasImage = (c) => c.mode === 'image' && !!c.image;
+
+// Lenken til kamerakartet rundt stasjonen (GET /api/v1/camera-map), hentet én gang når den trengs
+let mapInfo = null;
+const cameraMapInfo = () => (mapInfo ??= fetch('/api/v1/camera-map', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : { enabled: false })).catch(() => { mapInfo = null; return { enabled: false }; }));
+
+/** Fyller box med lenken «Webkameraer i nærheten» når kamerakartet er satt opp og stasjonen har posisjon. */
+function nearbyLink(s, box, { onEmpty = null } = {}) {
+  if (s.lat == null || s.lon == null) { onEmpty?.(); return; }
+  cameraMapInfo().then((m) => {
+    if (!m?.enabled) { onEmpty?.(); return; }
+    const a = el('a', 'cam-near', null, camIcon(), el('span', null, m.label), el('span', 'cam-ext', '↗'));
+    a.href = m.url.replace('{lat}', String(Math.round(s.lat * 1e4) / 1e4)).replace('{lon}', String(Math.round(s.lon * 1e4) / 1e4));
+    a.rel = 'noopener noreferrer'; a.target = '_blank';
+    if (m.credit) a.title = `Åpnes hos ${m.credit}`;
+    box.append(a);
+  });
+}
+
+// Bildene i minnet: id → { p (løfte om { url (blob), lm }), at }. Brukes igjen i to minutter, så oppdateringen av lista
+// hvert minutt ikke henter dem på nytt. Høyst 24; de eldste frigjøres.
+const IMG_MS = 2 * 60e3, MAX_IMG = 24;
+const imgs = new Map();
+const free = (e) => e?.p.then((o) => URL.revokeObjectURL(o.url)).catch(() => {});
+function imageFor(c) {
+  const hit = imgs.get(c.id);
+  if (hit && Date.now() - hit.at < IMG_MS) return hit.p;
+  const p = fetch(c.image, { credentials: 'same-origin' }).then(async (r) => {
+    if (!r.ok) throw new Error(String(r.status));
+    const lm = Date.parse(r.headers.get('Last-Modified') || '');
+    return { url: URL.createObjectURL(await r.blob()), lm: Number.isFinite(lm) ? lm : null };
+  });
+  // Det gamle bildet frigjøres først når det nye er klart, så et bilde som vises, ikke blir borte
+  if (hit) p.then(() => free(hit), () => {});
+  imgs.delete(c.id);
+  imgs.set(c.id, { p, at: Date.now() });
+  p.catch(() => { if (imgs.get(c.id)?.p === p) imgs.delete(c.id); });
+  while (imgs.size > MAX_IMG) { const [k, v] = imgs.entries().next().value; imgs.delete(k); free(v); }
+  return p;
+}
+
+const whenText = (lm) => {
+  if (lm == null) return null;
+  const a = ageText(new Date(lm).toISOString());
+  return `kl. ${clock(lm)} (${a === 'nå' ? 'nå nettopp' : a + ' siden'})`;
+};
+
+/** Rammen med bildet. Tiden fra kilden skrives i when når bildet er hentet. */
+function frame(c, when) {
+  const img = el('img', 'cam-img');
+  img.alt = `Siste bilde fra webkameraet ${c.name}`;
+  img.decoding = 'async';
+  const box = el('div', 'cam-frame loading', null, img);
+  imageFor(c).then((o) => {
+    img.addEventListener('load', () => box.classList.remove('loading'), { once: true });
+    img.src = o.url;
+    if (when && o.lm != null) when.textContent = whenText(o.lm);
+  }).catch(() => {
+    box.classList.remove('loading'); box.classList.add('failed');
+    box.replaceChildren(el('p', 'cam-fail', 'Fikk ikke hentet bildet nå.'));
+  });
+  return box;
+}
+
+function linkRow(c) {
+  const when = el('span', 'cam-when', every(c.refresh_s) ? `Oppdateres ${every(c.refresh_s)}` : null);
+  const row = el(c.page_url ? 'a' : 'div', 'cam-row', null, camIcon('cam-ico big'),
+    el('span', 'cam-row-t', null, el('strong', 'cam-name', c.name), when), el('span', 'cam-ext', '↗'));
+  if (c.page_url) { row.href = c.page_url; row.rel = 'noopener noreferrer'; row.target = '_blank'; }
+  return row;
+}
+
+/** «Foto: …» med lenke til hver kilde, og en merknad når bildene bare vises hos kilden. */
+function creditLine(cams) {
+  const credits = new Map();
+  for (const c of cams) if (c.credit && !credits.has(c.credit)) credits.set(c.credit, c.credit_url || c.page_url || null);
+  const p = el('p', 'cam-note');
+  let first = true;
+  for (const [name, url] of credits) {
+    p.append(first ? 'Foto: ' : ', ');
+    first = false;
+    if (url) { const a = el('a', null, name); a.href = url; a.rel = 'noopener noreferrer'; a.target = '_blank'; p.append(a); } else p.append(name);
+  }
+  if (cams.every((c) => !hasImage(c))) p.append(first ? '' : ' · ', 'Bildene vises hos kilden og åpnes i en ny fane.');
+  return p.childNodes.length ? p : null;
+}
+
+/** Bildet stort i et ark (fra et trykk på bildet). Lukkes med krysset, Escape eller trykk utenfor. */
+function openBig(s, c) {
+  const dlg = el('dialog', 'cam-dialog');
+  dlg.setAttribute('aria-label', `Webkamera ${c.name}`);
+  const close = el('button', 'cam-close', '×');
+  close.type = 'button'; close.setAttribute('aria-label', 'Lukk');
+  close.addEventListener('click', () => dlg.close());
+  const when = el('span', 'cam-when');
+  const fig = el('figure', 'cam', null, frame(c, when), el('figcaption', null, null, el('strong', 'cam-name', c.name), when));
+  const src = c.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
+  if (src) { src.href = c.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
+  dlg.append(el('div', 'cam-head', null, el('h2', null, null, camIcon(), el('span', null, s.placeName || s.name)), close),
+    el('div', 'cam-list', null, fig), el('div', 'cam-foot pad', null, creditLine([c]), src));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  close.focus();
+}
+
+/** Bildene i en rad som kan sveipes (scroll-snap). Brukes under raden, i kortet og på stasjonssiden. */
+export function camStrip(s, { big = false } = {}) {
+  if (!s.cameras?.length) return null;
+  const box = el('div', `cam-inline${big ? ' big' : ''}`);
+  box.addEventListener('click', (e) => e.stopPropagation());
+  const track = el('div', 'cam-track');
+  for (const c of s.cameras) {
+    if (hasImage(c)) {
+      const when = el('span', 'cam-when');
+      const b = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
+      b.type = 'button';
+      b.setAttribute('aria-label', `Vis større bilde fra ${c.name}`);
+      b.addEventListener('click', () => openBig(s, c));
+      track.append(b);
+    } else track.append(linkRow(c));
+  }
+  box.append(track);
+  const foot = el('div', 'cam-foot', null, creditLine(s.cameras));
+  box.append(foot);
+  nearbyLink(s, foot);
+  return box;
+}
+
+// Stasjonene der bildene er åpnet under raden eller i kortet. Huskes mens siden er åpen, så oppdateringen hvert
+// minutt ikke lukker dem.
+const open = new Set();
+export const camOpen = (s) => open.has(s.id);
+
+// Forhåndsvisningen ved peking (bare mus): første bilde og navnene på de andre, ved knappen. Ingen lenker inni.
+let pop = null, popTimer = 0;
+function hidePop() { clearTimeout(popTimer); pop?.remove(); pop = null; }
+function showPop(btn, s) {
+  hidePop();
+  if (!btn.isConnected) return;
+  pop = el('div', 'cam-pop');
+  pop.setAttribute('role', 'tooltip');
+  const img = s.cameras.find(hasImage);
+  if (img) {
+    const when = el('span', 'cam-when');
+    pop.append(frame(img, when), el('p', 'cam-cap', null, el('strong', 'cam-name', img.name), when));
+  }
+  const rest = s.cameras.filter((c) => c !== img);
+  if (rest.length) pop.append(el('p', 'cam-pop-more', `${img ? 'Også: ' : ''}${rest.map((c) => c.name).join(', ')}${img ? '' : ' (hos kilden)'}`));
+  pop.append(el('p', 'cam-pop-hint', camOpen(s) ? 'Klikk for å lukke' : 'Klikk for å vise alle her'));
+  document.body.append(pop);
+  const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w));
+  const top = r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8);
+  pop.style.setProperty('--cam-x', `${Math.round(left)}px`);
+  pop.style.setProperty('--cam-y', `${Math.round(top)}px`);
+}
+
+/** Kameraknappen ved stjerna. host er raden eller kortet: bildene legges inn sist i den når de åpnes. */
+export function camButton(s, host) {
+  if (!s.cameras?.length) return null;
+  const b = el('button', 'cam-btn', null, camIcon(), s.cameras.length > 1 ? el('span', 'cam-n', String(s.cameras.length)) : null);
+  b.type = 'button';
+  b.setAttribute('aria-label', s.cameras.length > 1 ? `Webkameraer ved ${s.name} (${s.cameras.length})` : `Webkamera ved ${s.name}`);
+  b.setAttribute('aria-expanded', String(camOpen(s)));
+  b.addEventListener('click', (e) => {
+    e.stopPropagation(); e.preventDefault(); hidePop();
+    const on = !camOpen(s);
+    if (on) open.add(s.id); else open.delete(s.id);
+    b.setAttribute('aria-expanded', String(on));
+    host.querySelector(':scope > .cam-inline')?.remove();
+    if (on) host.append(camStrip(s));
+  });
+  b.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(popTimer);
+    popTimer = setTimeout(() => showPop(b, s), 200);
+  });
+  b.addEventListener('pointerleave', () => { clearTimeout(popTimer); popTimer = setTimeout(hidePop, 100); });
+  b.addEventListener('blur', hidePop);
+  return b;
+}
+
+/** Legger inn bildene igjen når raden eller kortet tegnes på nytt og de var åpne. */
+export function camRestore(s, host) {
+  if (camOpen(s) && s.cameras?.length) host.append(camStrip(s));
+}
+
+/** Stasjonssiden: overskrift og bildene åpne. Uten egne kameraer bare lenken til kamerakartet, når den finnes. */
+export function cameraStrip(s) {
+  if (!s.cameras?.length) {
+    const box = el('p', 'cam-strip cam-only-near');
+    nearbyLink(s, box, { onEmpty: () => box.remove() });
+    return box;
+  }
+  const box = el('section', 'cam-strip');
+  box.setAttribute('aria-label', 'Webkamera');
+  box.append(el('h2', 'cam-strip-h', null, camIcon(), el('span', null, s.cameras.length > 1 ? 'Webkameraer' : 'Webkamera')), camStrip(s, { big: true }));
+  return box;
+}

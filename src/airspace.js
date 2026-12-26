@@ -1,0 +1,50 @@
+// Luftrommet til kartet, fra den felles luftromstjenesten (hofstadnet/airspace) over service binding AIRSPACE (RPC
+// AirspaceApi, kopien av kontrakten i schema/rpc/AirspaceApi.json). Været henter ikke luftrom selv.
+//   GET /api/v1/airspace?bbox=vest,sør,øst,nord  (schema/v1/airspace.json)
+// Svarer ikke tjenesten, gis det siste svaret for samme område (Cache API, høyst 14 dager) med stale: true, så siden kan
+// si hvor gammelt det er. Finnes ikke noe, er missing: true, og siden sier at luftrommet mangler.
+// Bare området sendes videre, aldri hvem som spør.
+
+const KEEP = 14 * 864e5;
+const CACHE_HOST = 'https://airspace-cache.example.invalid'; // bare nøkkel i Cache API, aldri hentet
+const MAX_LO = 6000; // soner som starter over dette, angår ikke oss
+const FIELDS = ['id', 'name', 'type', 'typeLabel', 'cls', 'lower', 'upper', 'lo', 'hi', 'loGnd', 'hiGnd', 'byNotam', 'onRequest', 'activity', 'poly'];
+
+export function bboxOf(v) {
+  const b = String(v || '').split(',').map(Number);
+  if (b.length !== 4 || b.some((x) => !Number.isFinite(x)) || b[2] < b[0] || b[3] < b[1]) return null;
+  return b.map((x) => Math.round(x * 100) / 100);
+}
+
+/** En sone fra tjenesten til kontrakten: bare feltene i schema/v1/airspace.json. */
+export function toZone(z) {
+  const o = {};
+  for (const k of FIELDS) o[k] = z[k] ?? null;
+  o.check = z.check ? { about: z.check.about, other: z.check.other ?? null } : null;
+  return o;
+}
+const credit = (c) => (c ? { label: c.label ?? null, href: c.href ?? null, license: c.license ?? null, license_url: c.licenseHref ?? null } : null);
+
+/** Svaret til GET /api/v1/airspace: { body, status } */
+export async function airspace(env, bboxParam, { caches: cs = globalThis.caches, now = Date.now() } = {}) {
+  const b = bboxOf(bboxParam);
+  if (!b) return { status: 400, body: { error: 'Mangler område (bbox=vest,sør,øst,nord)' } };
+  const cache = cs?.default, req = new Request(`${CACHE_HOST}/wx/${b.join(',')}`);
+  let r = null;
+  try { r = env.AIRSPACE ? await env.AIRSPACE.zones({ bbox: b, maxLo: MAX_LO }) : null; } catch { r = null; }
+  let stale = false;
+  if (r?.ok) {
+    try { await cache?.put(req, new Response(JSON.stringify({ saved: now, r }), { headers: { 'Cache-Control': `max-age=${KEEP / 1000}` } })); } catch { /* ingen kopi */ }
+  } else if (r && r.ok === false && r.error && !/tjenesten/.test(r.error)) {
+    return { status: 400, body: { error: String(r.error).slice(0, 120) } };
+  } else {
+    r = null;
+    try {
+      const hit = await cache?.match(req);
+      if (hit) { const j = await hit.json(); if (j?.r?.ok && now - j.saved < KEEP) { r = j.r; stale = true; } }
+    } catch { /* ingen kopi */ }
+  }
+  if (!r) return { status: 200, body: { at: null, stale: false, missing: true, credit: null, notice: null, zones: [] } };
+  const at = r.at ? new Date(r.at).toISOString().replace('.000Z', 'Z') : null;
+  return { status: 200, body: { at, stale, missing: false, credit: credit(r.credit), notice: r.notice ?? null, zones: (r.zones || []).map(toZone) } };
+}

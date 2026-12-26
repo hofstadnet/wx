@@ -482,3 +482,97 @@ test('kildene: én kort linje under lista med bare kilder som har stasjoner, og 
   await expect(body.getByRole('link', { name: 'Kilde B (testlisens)' })).toHaveAttribute('href', 'https://b.example.invalid/');
   await expect(body).not.toContainText('Kilde D');
 });
+
+test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva den andre kilden sier', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'false');
+  expect(api.state.airspaceAsked).toHaveLength(0);
+  await page.locator('#as-btn').click();
+  await expect(page.locator('#as-note')).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('path.as-zone')).toHaveCount(2);
+  await expect(page.locator('path.as-zone.as-notam')).toHaveCount(1);
+  await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
+  await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
+  await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
+  const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
+  expect(box[2] - box[0]).toBeLessThanOrEqual(8);
+  await page.locator('path.as-zone.as-c').dispatchEvent('click');
+  await expect(page.locator('.as-tooltip')).toContainText('Prøveby TMA');
+  await expect(page.locator('.as-tooltip')).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  // Valget huskes
+  await page.reload();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#as-btn').click();
+  await expect(page.locator('path.as-zone')).toHaveCount(0);
+  await expect(page.locator('#as-note')).toBeHidden();
+});
+
+test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
+  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, notice: null, zones: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler'); i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
+
+test('webkamera: knappen ved stjerna viser bildene rett under raden, sveipbare, og stasjonssiden har dem åpne', async ({ page, api }) => {
+  await page.goto('/');
+  const btn = page.locator('li.row[data-id="testfjell"] .cam-btn, article[data-id="testfjell"] .cam-btn').first();
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-id="off-1"] .cam-btn')).toHaveCount(0);
+  expect(api.state.camImages).toEqual([]);
+  // Ett trykk: bildene under, med tid fra kilden og kreditering. Et nytt trykk lukker.
+  await btn.click();
+  const strip = page.locator('[data-id="testfjell"] > .cam-inline').first();
+  await expect(strip.locator('.cam-shot')).toHaveCount(2);
+  await expect(strip.locator('img.cam-img').first()).toHaveJSProperty('complete', true);
+  expect(await strip.locator('img.cam-img').first().getAttribute('src')).toMatch(/^blob:/);
+  await expect(strip.locator('.cam-when').first()).toContainText(/kl\. \d\d:\d\d \(7 min siden\)/);
+  await expect(strip).toContainText('Foto: Testkameraeieren');
+  expect([...new Set(api.state.camImages)].sort()).toEqual(['kam-a', 'kam-b']);
+  await expect(btn).toHaveAttribute('aria-expanded', 'true');
+  await btn.click();
+  await expect(page.locator('[data-id="testfjell"] > .cam-inline')).toHaveCount(0);
+  // Stasjonssiden: åpne, bildene brukes igjen fra minnet, og et trykk åpner bildet stort
+  const n = api.state.camImages.length;
+  await page.goto('/#/stasjon/testfjell');
+  const big = page.locator('.cam-strip .cam-inline.big');
+  await expect(big.locator('.cam-shot')).toHaveCount(2);
+  await expect(big.locator('a.cam-near')).toHaveAttribute('href', 'https://kamerakart.example.invalid/?61.2,9.5,11');
+  await big.locator('.cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('img.cam-img')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  expect(api.state.camImages.length).toBe(n, 'bildene brukes igjen fra minnet, også når det åpnes stort');
+  // Kameraer som bare lenker: rader til kilden i ny fane, ingen bilder hentes
+  const before = api.state.camImages.length;
+  await page.goto('/#/stasjon/privat-1');
+  const rows = page.locator('.cam-strip a.cam-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('href', 'http://privatkamera.example.invalid/side');
+  await expect(rows.first()).toHaveAttribute('target', '_blank');
+  await expect(page.locator('.cam-strip')).toContainText('Bildene vises hos kilden');
+  expect(api.state.camImages.length).toBe(before);
+});
+
+test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting når det ikke er satt opp', async ({ page, api }) => {
+  await page.goto('/#/stasjon/off-1');
+  await expect(page.locator('.detail-card .cam-btn')).toHaveCount(0);
+  await expect(page.locator('.cam-only-near a.cam-near')).toBeVisible();
+  api.set({ cameraMap: { enabled: false } });
+  await page.reload();
+  await expect(page.locator('.detail-card .card')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.cam-only-near')).toHaveCount(0);
+});
