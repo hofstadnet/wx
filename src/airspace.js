@@ -9,6 +9,7 @@ const KEEP = 14 * 864e5;
 const CACHE_HOST = 'https://airspace-cache.example.invalid'; // bare nøkkel i Cache API, aldri hentet
 const MAX_LO = 6000; // soner som starter over dette, angår ikke oss
 const FIELDS = ['id', 'name', 'type', 'typeLabel', 'cls', 'lower', 'upper', 'lo', 'hi', 'loGnd', 'hiGnd', 'byNotam', 'onRequest', 'activity', 'poly'];
+// Soner som bare finnes i kontrollkilden (unconfirmed), og krediteringen for den (control_credit), vises merket «Sjekk AIP».
 
 export function bboxOf(v) {
   const b = String(v || '').split(',').map(Number);
@@ -20,7 +21,8 @@ export function bboxOf(v) {
 export function toZone(z) {
   const o = {};
   for (const k of FIELDS) o[k] = z[k] ?? null;
-  o.check = z.check ? { about: z.check.about, other: z.check.other ?? null } : null;
+  o.unconfirmed = z.unconfirmed === true;
+  o.check = z.check ? { about: z.check.about, other: z.check.other ?? null, was: Number.isFinite(z.check.was) ? z.check.was : null } : null;
   return o;
 }
 const credit = (c) => (c ? { label: c.label ?? null, href: c.href ?? null, license: c.license ?? null, license_url: c.licenseHref ?? null } : null);
@@ -44,7 +46,7 @@ export async function airspace(env, bboxParam, { caches: cs = globalThis.caches,
       if (hit) { const j = await hit.json(); if (j?.r?.ok && now - j.saved < KEEP) { r = j.r; stale = true; } }
     } catch { /* ingen kopi */ }
   }
-  if (!r) return { status: 200, body: { at: null, stale: false, missing: true, credit: null, notice: null, zones: [] } };
+  if (!r) return { status: 200, body: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } };
   const at = r.at ? new Date(r.at).toISOString().replace('.000Z', 'Z') : null;
-  return { status: 200, body: { at, stale, missing: false, credit: credit(r.credit), notice: r.notice ?? null, zones: (r.zones || []).map(toZone) } };
+  return { status: 200, body: { at, stale, missing: false, credit: credit(r.credit), control_credit: credit(r.controlCredit), notice: r.notice ?? null, zones: (r.zones || []).map(toZone) } };
 }

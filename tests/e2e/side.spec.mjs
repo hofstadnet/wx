@@ -494,8 +494,9 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
     await page.getByRole('button', { name: 'Zoom inn' }).click();
     await page.waitForTimeout(400);
   }
-  await expect(page.locator('path.as-zone')).toHaveCount(2);
+  await expect(page.locator('path.as-zone')).toHaveCount(3);
   await expect(page.locator('path.as-zone.as-notam')).toHaveCount(1);
+  await expect(page.locator('path.as-zone.as-unconfirmed')).toHaveCount(1);
   await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
   await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
   await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
@@ -504,6 +505,10 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await page.locator('path.as-zone.as-c').dispatchEvent('click');
   await expect(page.locator('.as-tooltip')).toContainText('Prøveby TMA');
   await expect(page.locator('.as-tooltip')).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  await expect(page.locator('#as-note')).toContainText('Ubekreftede soner: Kontrollkilden.');
+  await page.locator('path.as-zone.as-unconfirmed').dispatchEvent('click');
+  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.');
+  await expect(page.locator('.as-tooltip', { hasText: 'Prøvefelt U' })).toContainText('havet til 2000 ft');
   // Valget huskes
   await page.reload();
   await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
@@ -513,7 +518,7 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
 });
 
 test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
-  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, notice: null, zones: [] } });
+  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, control_credit: null, notice: null, zones: [] } });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
