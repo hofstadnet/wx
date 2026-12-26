@@ -811,3 +811,15 @@ a.cam-row:hover { background: var(--surface-3); }
   .row .cam-btn { min-width: 34px; font-size: 19px; }
   .row .cam-n { right: 0; top: 6px; }
 }
+/* Tidslinja i det store kamerabildet */
+.cam-tl { display: flex; align-items: center; gap: 8px; }
+.cam-range { flex: 1; min-width: 0; accent-color: var(--primary); }
+.cam-tl-btn { min-width: 36px; height: 36px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
+.cam-tl-btn:disabled { opacity: .4; cursor: default; }
+.cam-tl-when { min-width: 9ch; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.cam-tl-tag { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(4, 12, 18, .7); color: #fff; font-size: 11px; }
+@media (max-width: 600px) {
+  .cam-tl { flex-wrap: wrap; }
+  .cam-range { order: -1; flex-basis: 100%; }
+  .cam-tl-when { margin-left: auto; }
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:camera-shots",
+  "title": "Tidslinja til et webkamera",
+  "description": "GET /api/v1/cameras/{id}/shots: bildene som er tatt vare på de siste timene, eldste først. Bare for kameraer der lagring er slått på, og med samme synlighet som kameraet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["camera", "archive_h", "shots"],
+  "properties": {
+    "camera": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+    "archive_h": { "type": "integer", "minimum": 1, "maximum": 72, "description": "Hvor mange timer bildene tas vare på" },
+    "shots": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "image"],
+        "properties": {
+          "at": { "type": "string", "format": "date-time", "description": "Når bildet ble tatt, slik kilden oppgir det, ellers når det ble hentet" },
+          "image": { "type": "string", "pattern": "^/api/v1/cameras/[a-z0-9-]+/shots/\\d{1,13}$" }
+        }
+      }
+    }
+  }
+}

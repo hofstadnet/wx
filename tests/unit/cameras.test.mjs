@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { putStation, stations } from '../../src/api.js';
-import { cameraImage, toCamera } from '../../src/cameras.js';
+import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot } from '../../src/cameras.js';
 import { memoryD1 } from './helpers.mjs';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
@@ -181,4 +181,92 @@ test('kameralista: feltene fra oppsettet, bare https og gyldige punkter, og de s
   list.features = list.features.slice(1);
   await cameraJob({ WX_DB: db }, { fetcher, now: now + 25 * 3600e3 });
   assert.equal((await db.prepare("SELECT enabled FROM cameras WHERE id = 'liste-a-1'").first()).enabled, 0);
+});
+
+// ---- Tidslinja (archive_h): bildene i R2 de siste timene ----
+
+/** R2 i minnet, bare det tidslinja bruker. */
+function memoryR2() {
+  const m = new Map();
+  return {
+    m,
+    async put(key, body, o = {}) { m.set(key, { body: new Uint8Array(body), httpMetadata: o.httpMetadata || {}, customMetadata: o.customMetadata || {} }); },
+    async get(key) { const v = m.get(key); return v ? { body: v.body, httpMetadata: v.httpMetadata } : null; },
+    async delete(keys) { for (const k of [].concat(keys)) m.delete(k); },
+    async list({ prefix = '', limit = 1000, cursor } = {}) {
+      const all = [...m.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const from = cursor ? Number(cursor) : 0;
+      const objects = all.slice(from, from + limit).map((key) => ({ key, customMetadata: m.get(key).customMetadata }));
+      const truncated = from + limit < all.length;
+      return { objects, truncated, cursor: truncated ? String(from + limit) : undefined };
+    },
+  };
+}
+
+test('tidslinja: av som standard, ingen lagring og ingen shots i kontrakten', async () => {
+  const db = await setup();
+  const RAW = memoryR2();
+  let calls = 0;
+  const r = await cameraArchiveJob({ WX_DB: db, RAW }, { fetcher: async () => { calls++; return new Response(JPEG); } });
+  assert.deepEqual(r, { saved: 0, removed: 0 });
+  assert.equal(calls, 0);
+  assert.equal(toCamera({ id: 'k', name: 'K', mode: 'image', image_url: 'https://x.example.invalid/a.jpg' }).shots, undefined);
+  assert.equal(await cameraShots({ WX_DB: db, RAW }, 'kam-3', { owner: true }), null);
+});
+
+test('tidslinja: lagrer nye bilder, hopper over like, sletter gamle og følger synligheten', async () => {
+  const db = await setup();
+  await db.prepare("UPDATE cameras SET archive_h = 24 WHERE id = 'kam-3'").run();
+  await db.prepare("UPDATE cameras SET mode = 'image', archive_h = 2 WHERE id = 'kam-1'").run();
+  const RAW = memoryR2();
+  const t0 = Date.parse('2026-01-10T12:00:00Z');
+  let n = 0;
+  const fetcher = async (url) => {
+    n++;
+    const lm = new Date(t0 - 60e3).toUTCString();
+    return new Response(new Uint8Array([...JPEG, url.length % 7]), { headers: { 'Content-Type': 'image/jpeg', 'Last-Modified': lm } });
+  };
+  const env = { WX_DB: db, RAW };
+  assert.deepEqual(await cameraArchiveJob(env, { fetcher, now: t0 }), { saved: 2, removed: 0 });
+  // Fem minutter senere: kam-3 (takt 10 min) og kam-1 (30 min) er ikke gamle nok
+  assert.deepEqual(await cameraArchiveJob(env, { fetcher, now: t0 + 5 * 60e3 }), { saved: 0, removed: 0 });
+  assert.equal(n, 2);
+  // Etter en takt: hentes igjen, men samme bilde lagres ikke to ganger
+  assert.deepEqual(await cameraArchiveJob(env, { fetcher, now: t0 + 11 * 60e3 }), { saved: 0, removed: 0 });
+  assert.equal(n, 3);
+  const shots = await cameraShots(env, 'kam-3', { now: t0 + 60e3 });
+  assert.equal(shots.archive_h, 24);
+  assert.equal(shots.shots.length, 1);
+  assert.equal(shots.shots[0].at, new Date(t0 - 60e3).toISOString());
+  assert.match(shots.shots[0].image, /^\/api\/v1\/cameras\/kam-3\/shots\/\d+$/);
+  const ajv = new Ajv({ strict: false }); addFormats(ajv);
+  assert.ok(ajv.validate(JSON.parse(readFileSync(new URL('../../schema/v1/camera-shots.json', import.meta.url))), shots), JSON.stringify(ajv.errors));
+  const one = await cameraShot(env, 'kam-3', shots.shots[0].image.split('/').pop(), { now: t0 + 60e3 });
+  assert.equal(one.headers.get('Content-Type'), 'image/jpeg');
+  assert.match(one.headers.get('Cache-Control'), /private/);
+  // Privat sted: bare eieren ser tidslinja
+  assert.equal(await cameraShots(env, 'kam-1', { now: t0 }), null);
+  assert.equal((await cameraShots(env, 'kam-1', { owner: true, now: t0 })).shots.length, 1);
+  // Ukjent tidspunkt og tull gir null
+  assert.equal(await cameraShot(env, 'kam-3', '123', { now: t0 }), null);
+  assert.equal(await cameraShot(env, 'kam-3', '../x', { now: t0 }), null);
+  // Tre timer senere er bildet fra kam-1 (2 t) slettet, kam-3 (24 t) står
+  const later = await cameraArchiveJob(env, { fetcher: async () => new Response(null, { status: 500 }), now: t0 + 3 * 3600e3 });
+  assert.equal(later.removed, 1);
+  assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/kam-1/')).length, 0);
+  // Slås tidslinja av, slettes resten
+  await db.prepare('UPDATE cameras SET archive_h = 0').run();
+  assert.equal((await cameraArchiveJob(env, { fetcher, now: t0 + 3 * 3600e3 })).removed, 1);
+  assert.equal(RAW.m.size, 0);
+  assert.equal(await cameraShots(env, 'kam-3', { owner: true }), null);
+});
+
+test('tidslinja: shots og archive_h er med i stasjonen og følger skjemaet', async () => {
+  const db = await setup();
+  await db.prepare("UPDATE cameras SET archive_h = 500 WHERE id = 'kam-3'").run();
+  const c = toCamera({ id: 'kam-3', name: 'Utsikt', mode: 'image', image_url: 'https://bilde.example.invalid/siste.jpg', archive_h: 500 });
+  assert.equal(c.archive_h, 72);
+  assert.equal(c.shots, '/api/v1/cameras/kam-3/shots');
+  const link = toCamera({ id: 'kam-2', name: 'L', mode: 'link', page_url: 'https://x.example.invalid/', archive_h: 24 });
+  assert.equal(link.shots, undefined);
 });

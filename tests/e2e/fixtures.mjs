@@ -12,7 +12,7 @@ export function stations(now = Date.now()) {
   });
   return [
     st('testfjell', 'Testfjellet', { cameras: [
-      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', shots: '/api/v1/cameras/kam-a/shots', archive_h: 24, page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
       { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: 'https://kamera.example.invalid/b', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
     ] }),
     st('feilstasjon', 'Feilfjellet', { lat: 61.3, lon: 9.6 }),
@@ -134,7 +134,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [],
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [],
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -153,6 +153,14 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources } });
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
       if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
+      // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)
+      if (u.pathname === '/api/v1/cameras/kam-a/shots') {
+        const t = Math.floor(Date.now() / 60e3) * 60e3;
+        const shots = [90, 60, 30].map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/kam-a/shots/${t - m * 60e3}` }));
+        return r.fulfill({ json: { camera: 'kam-a', archive_h: 24, shots } });
+      }
+      const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-a\/shots\/(\d+)$/);
+      if (shot) { state.camShots.push(shot[1]); return r.fulfill({ contentType: 'image/jpeg', body: CAM[state.camShots.length % 2 ? 'kam-b' : 'kam-a'] }); }
       const cam = u.pathname.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/);
       if (cam) {
         state.camImages.push(cam[1]);

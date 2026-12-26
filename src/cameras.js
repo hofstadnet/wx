@@ -9,6 +9,9 @@
 //   siden bare laster fra egen opprinnelse og brukerens IP aldri sendes til kilden. Bildet lagres ikke: det ligger bare
 //   i Cloudflare-hurtiglageret noen minutter, og med no_cache = 1 ikke der heller. Krediteringen (credit) vises når den
 //   er satt; kilder som krever det, skal ha den.
+// - Tidslinja (archive_h > 0, av som standard): cameraArchiveJob tar vare på bildene i R2 (RAW, cam/<id>/<ms>) i så
+//   mange timer, høyst 72, og sletter dem etterpå. Slås bare på der vilkårene eller eieren tillater lagring. Bildene
+//   hentes bak innloggingen med samme synlighet som kameraet (cameraShots, cameraShot).
 // - Adressen til bildet (image_url) går aldri ut av Workeren.
 // - Kameraer med posisjon (lat, lon) vises ved stasjonene som står innenfor near_m meter (standard 1500). Det gjelder
 //   kameraene fra en kameraliste (app_kv 'camera_sources', cameraJob), og kameraer med stasjon eller sted når near_m er
@@ -26,7 +29,10 @@ const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n)
 export function toCamera(c) {
   const image = c.mode === 'image' && WEB(c.image_url) ? `/api/v1/cameras/${c.id}/image` : null;
   const refresh = Number.isInteger(c.refresh_s) && c.refresh_s > 0 ? c.refresh_s : null;
+  const keep = archiveHours(c);
   return {
+    // Bare når tidslinja er på: bildene de siste timene (GET /api/v1/cameras/<id>/shots)
+    ...(image && keep ? { shots: `/api/v1/cameras/${c.id}/shots`, archive_h: keep } : {}),
     id: c.id,
     name: text(c.name, 60) || 'Webkamera',
     mode: image ? 'image' : 'link',
@@ -46,7 +52,7 @@ export async function camerasFor(db, rows) {
   let list;
   try {
     ({ results: list } = await db.prepare(
-      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
+      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m, archive_h FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
   } catch { return new Map(); }
   const out = new Map();
   if (!list.length) return out;
@@ -96,14 +102,32 @@ function meters(a, b) {
  * med et bilde.
  */
 export async function cameraImage(env, id, { owner = false, fetcher = fetch } = {}) {
+  const c = await visibleCamera(env.WX_DB, id, owner);
+  if (!c || toCamera(c).mode !== 'image') return null;
+  const got = await fetchImage(env, c, fetcher);
+  if (!got) return new Response(null, { status: 502 });
+  const out = imageHeaders(got.type, c.no_cache ? 'no-store' : 'private, max-age=60');
+  // Når bildet er tatt, slik kilden oppgir det, så siden kan vise alderen
+  if (got.lm != null) out['Last-Modified'] = new Date(got.lm).toUTCString();
+  return new Response(got.body, { headers: out });
+}
+
+const imageHeaders = (type, cache) => ({ 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; sandbox" });
+
+/** Kameraet når brukeren ser det (samme regler som i camerasFor), ellers null. Samme svar for ukjent og skjult. */
+async function visibleCamera(db, id, owner) {
   if (!ID.test(String(id))) return null;
-  const c = await env.WX_DB.prepare(
-    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache FROM cameras c
-      WHERE c.id = ?2 AND c.enabled = 1 AND c.mode = 'image'
+  return db.prepare(
+    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h FROM cameras c
+      WHERE c.id = ?2 AND c.enabled = 1
         AND ((c.lat IS NOT NULL AND c.lon IS NOT NULL AND ((c.station IS NULL AND c.place IS NULL) OR c.near_m IS NOT NULL))
           OR EXISTS (SELECT 1 FROM stations s WHERE (s.id = c.station OR (c.place IS NOT NULL AND s.place = c.place))
                     AND s.duplicate_of IS NULL AND (?1 = 1 OR s.visibility = 'all')))`).bind(owner ? 1 : 0, String(id)).first();
-  if (!c || toCamera(c).mode !== 'image') return null;
+}
+
+/** Henter bildet fra kilden: { body, type, lm } eller null når kilden ikke svarer med et bilde. */
+async function fetchImage(env, c, fetcher) {
   // Kilden spørres høyst én gang per halve oppdateringstakt (mellom 1 og 10 minutter), uansett hvor mange som ser
   const ttl = Math.min(600, Math.max(60, Math.round((c.refresh_s || 600) / 2)));
   const headers = { Accept: 'image/jpeg,image/png,image/webp' };
@@ -113,18 +137,95 @@ export async function cameraImage(env, id, { owner = false, fetcher = fetch } = 
     // no_cache: rett gjennom, uten hurtiglager hos Cloudflare eller i nettleseren
     const how = c.no_cache ? { cache: 'no-store' } : { cf: { cacheTtl: ttl, cacheEverything: true } };
     r = await fetcher(c.image_url, { headers, redirect: 'manual', ...how, signal: AbortSignal.timeout(10e3) });
-  } catch { return new Response(null, { status: 502 }); }
+  } catch { return null; }
   const type = r.headers.get('Content-Type') || '';
   const len = Number(r.headers.get('Content-Length'));
-  if (!r.ok || !TYPES.test(type) || len > MAX_BYTES) { await r.body?.cancel(); return new Response(null, { status: 502 }); }
+  if (!r.ok || !TYPES.test(type) || len > MAX_BYTES) { await r.body?.cancel(); return null; }
   const body = await r.arrayBuffer();
-  if (body.byteLength > MAX_BYTES || !body.byteLength) return new Response(null, { status: 502 });
-  const out = { 'Content-Type': type.split(';')[0], 'Cache-Control': c.no_cache ? 'no-store' : 'private, max-age=60', 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; sandbox" };
-  // Når bildet er tatt, slik kilden oppgir det, så siden kan vise alderen
+  if (body.byteLength > MAX_BYTES || !body.byteLength) return null;
   const lm = Date.parse(r.headers.get('Last-Modified') || '');
-  if (Number.isFinite(lm)) out['Last-Modified'] = new Date(lm).toUTCString();
-  return new Response(body, { headers: out });
+  return { body, type: type.split(';')[0], lm: Number.isFinite(lm) ? lm : null };
+}
+
+// Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller
+// når det ble hentet. Ingen kopi i D1: lista over bildene er lista i R2.
+const MAX_KEEP_H = 72;
+const SHOTS = 'cam/';
+const archiveHours = (c) => (Number.isInteger(c.archive_h) && c.archive_h > 0 ? Math.min(MAX_KEEP_H, c.archive_h) : 0);
+const shotKey = (id, at) => `${SHOTS}${id}/${String(at).padStart(13, '0')}`;
+
+async function listShots(bucket, prefix) {
+  const out = [];
+  let cursor;
+  do {
+    const l = await bucket.list({ prefix, cursor, limit: 1000, include: ['customMetadata'] });
+    out.push(...l.objects);
+    cursor = l.truncated ? l.cursor : null;
+  } while (cursor && out.length < 20000);
+  return out;
+}
+
+/**
+ * Tar vare på bildene fra kameraene med tidslinje (archive_h > 0), og sletter bilder som er eldre enn archive_h timer
+ * eller fra kameraer der tidslinja er slått av. Kjøres hvert femte minutt; et nytt bilde hentes når forrige er minst
+ * én oppdateringstakt gammelt, og lagres bare når det er nytt.
+ */
+export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() } = {}) {
+  if (!env.RAW) return { saved: 0, removed: 0 };
+  const { results } = await env.WX_DB.prepare(
+    "SELECT id, mode, image_url, refresh_s, no_cache, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0").all();
+  const cams = new Map(results.filter((c) => ID.test(String(c.id)) && toCamera(c).mode === 'image').map((c) => [c.id, c]));
+  const all = await listShots(env.RAW, SHOTS);
+  const last = new Map();
+  const old = [];
+  for (const o of all) {
+    const [, id, ms] = o.key.split('/');
+    const at = Number(ms);
+    const c = cams.get(id);
+    if (!c || !Number.isFinite(at) || at < now - archiveHours(c) * 3600e3) { old.push(o.key); continue; }
+    if (!last.has(id) || at > last.get(id).at) last.set(id, { at, sha: o.customMetadata?.sha || null, got: Number(o.customMetadata?.got) || at });
+  }
+  for (let i = 0; i < old.length; i += 1000) await env.RAW.delete(old.slice(i, i + 1000));
+  let saved = 0;
+  for (const c of [...cams.values()].slice(0, 30)) {
+    const prev = last.get(c.id);
+    const step = Math.max(300, c.refresh_s || 600) * 1000;
+    // Hentes igjen når forrige bilde er en takt gammelt, men ikke oftere enn hvert femte minutt
+    if (prev && (now - prev.at < step - 60e3 || now - prev.got < 290e3)) continue;
+    const got = await fetchImage(env, c, fetcher);
+    if (!got) continue;
+    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', got.body))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+    const at = got.lm != null && got.lm <= now + 60e3 ? got.lm : now;
+    if (prev && (sha === prev.sha || at <= prev.at)) continue;
+    await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata: { sha, got: String(now) } });
+    saved++;
+  }
+  return { saved, removed: old.length };
+}
+
+/** Bildene i tidslinja til et kamera: { camera, archive_h, shots: [{ at, image }] }, eldste først. null som cameraImage. */
+export async function cameraShots(env, id, { owner = false, now = Date.now() } = {}) {
+  const c = await visibleCamera(env.WX_DB, id, owner);
+  const keep = c && toCamera(c).mode === 'image' ? archiveHours(c) : 0;
+  if (!keep || !env.RAW) return null;
+  const from = now - keep * 3600e3;
+  const shots = (await listShots(env.RAW, `${SHOTS}${c.id}/`))
+    .map((o) => Number(o.key.split('/')[2])).filter((at) => Number.isFinite(at) && at >= from).sort((a, b) => a - b)
+    .map((at) => ({ at: new Date(at).toISOString(), image: `/api/v1/cameras/${c.id}/shots/${at}` }));
+  return { camera: c.id, archive_h: keep, shots };
+}
+
+/** Ett bilde fra tidslinja. Uforanderlig, så nettleseren kan ta vare på det mens siden er åpen. */
+export async function cameraShot(env, id, at, { owner = false, now = Date.now() } = {}) {
+  const c = await visibleCamera(env.WX_DB, id, owner);
+  const keep = c && toCamera(c).mode === 'image' ? archiveHours(c) : 0;
+  const ms = Number(at);
+  if (!keep || !env.RAW || !/^\d{1,13}$/.test(String(at)) || ms < now - keep * 3600e3) return null;
+  const o = await env.RAW.get(shotKey(c.id, ms));
+  if (!o) return null;
+  const out = imageHeaders(o.httpMetadata?.contentType || 'image/jpeg', 'private, max-age=3600, immutable');
+  out['Last-Modified'] = new Date(ms).toUTCString();
+  return new Response(o.body, { headers: out });
 }
 
 // Kamerakartet: en lenke til en side med webkameraer rundt et punkt, for alle stasjoner (app_kv 'camera_map', JSON
