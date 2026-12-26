@@ -116,7 +116,10 @@ test('regionOf og distanceBand deler lange lister', async () => {
   assert.equal(regionOf({ lat: 58.1, lon: 8 }), 'Sørlandet');
   assert.equal(regionOf({ lat: 59.9, lon: 10.7 }), 'Østlandet');
   assert.equal(regionOf({}), 'Uten posisjon');
-  assert.equal(regionOf({ tz: 'Europe/Stockholm', lat: 68.4, lon: 18.3 }), 'Sverige');
+  assert.equal(regionOf({ tz: 'Europe/Stockholm', lat: 68.4, lon: 18.3 }), 'Nord-Norrland');
+  assert.equal(regionOf({ tz: 'Europe/Stockholm', lat: 57.7, lon: 12 }), 'Götaland');
+  assert.equal(regionOf({ tz: 'Europe/Helsinki', lat: 68.4, lon: 23.6 }), 'Lappland');
+  assert.equal(regionOf({ region: 'Testregion', tz: 'Europe/Oslo', lat: 69, lon: 18 }), 'Testregion', 'regionen fra API-et går foran');
   assert.equal(regionOf({ source: 'kilde-c', lat: 68.4, lon: 18.3 }), 'Nord-Norge', 'landet kommer bare av tidssonen');
   assert.equal(distanceBand(10), 'Innen 25 km');
   assert.equal(distanceBand(300), 'Lenger unna');
@@ -225,30 +228,50 @@ test('tempBand deler temperaturen i bånd', async () => {
   assert.equal(tempBand(25), 't7');
 });
 
-test('srcGroups og hideSrc: en svensk veistasjon skjules av både vei og Sverige', async () => {
-  const { srcGroups, passes } = await import('../../public/wind.js');
+test('srcGroups og hideSrc: veistasjoner har egen bryter, og landet velges for seg', async () => {
+  const { srcGroups, passes, countryOf } = await import('../../public/wind.js');
   const h = { id: 'a', source: 'kilde-a', kind: 'official', lat: 61, lon: 9 };
   const m = { id: 'b', source: 'kilde-b', kind: 'official', lat: 61, lon: 9 };
   const sv = { id: 'c', source: 'kilde-b', kind: 'road', lat: 63, lon: 13, tz: 'Europe/Stockholm' };
   assert.deepEqual(srcGroups(h), ['gruppe-a']);
   assert.deepEqual(srcGroups(m), ['gruppe-b']);
-  assert.deepEqual(srcGroups(sv), ['sverige']);
+  assert.deepEqual(srcGroups(sv), []);
+  assert.equal(countryOf(sv), 'SE');
+  assert.equal(countryOf({ country: 'fi', tz: 'Europe/Oslo' }), 'FI', 'landet fra API-et går foran tidssonen');
   assert.equal(passes(h, { hideSrc: ['gruppe-a'] }), false);
   assert.equal(passes(m, { hideSrc: ['gruppe-a'] }), true);
-  assert.equal(passes(sv, { roads: true, hideSrc: ['sverige'] }), false);
-  assert.equal(passes(sv, { roads: true, hideSrc: [] }), true);
+  assert.equal(passes(sv, { roads: true, country: 'NO' }), false);
+  assert.equal(passes(sv, { roads: true, country: 'SE' }), true);
+  assert.equal(passes(sv, { roads: false, country: 'SE' }), false);
 });
 
-test('landene kommer av tidssonen, og gruppene, merkene og formen av kildene fra API-et', async () => {
+test('region, fylke, kommune og by/sted: valg i filteret og søk', async () => {
+  const { passes, matches, placeText, regionOf, countyOf } = await import('../../public/wind.js');
+  const s = { id: 'x', name: 'Testmast', source: 'kilde-a', kind: 'official', tz: 'Europe/Oslo', lat: 68.8, lon: 16.5,
+    county: 'Testfylke', municipality: 'Testkommune', locality: 'Testbygda' };
+  assert.equal(regionOf(s), 'Nord-Norge');
+  assert.equal(countyOf(s), 'Testfylke');
+  assert.equal(placeText(s), 'Testbygda, Testkommune');
+  assert.equal(placeText({ municipality: 'Testby', locality: 'Testby' }), 'Testby');
+  assert.equal(placeText({}), null);
+  assert.equal(passes(s, { regions: ['Nord-Norge'] }), true);
+  assert.equal(passes(s, { regions: ['Vestlandet'] }), false);
+  assert.equal(passes(s, { counties: ['Testfylke'] }), true);
+  assert.equal(passes(s, { counties: ['Annet fylke'] }), false);
+  assert.equal(passes({ ...s, county: null }, { counties: [''] }), true, '«Uten fylke» kan velges');
+  for (const q of ['testkommune', 'testbygda', 'testfylke', 'nord-norge', 'norge']) assert.ok(matches(s, q), q);
+});
+
+test('landet kommer av tidssonen, og gruppene, merkene og formen av kildene fra API-et', async () => {
   const { srcGroups, passes, regionOf, sourceOf, sourceKind, SOURCE_TAG, SRC_GROUPS, REGION_ORDER, isLocal, mapTag, officialGroup, sourceCredits } = await import('../../public/wind.js');
   const fi = { id: 'f', source: 'kilde-c', kind: 'official', lat: 68.4, lon: 23.6, tz: 'Europe/Helsinki' };
   const lokal = { id: 'e', source: 'kilde-a', kind: 'private', lat: 61, lon: 9 };
-  assert.equal(regionOf(fi), 'Finland');
-  assert.ok(REGION_ORDER.includes('Finland'));
-  assert.deepEqual(srcGroups(fi), ['finland']);
+  assert.equal(regionOf(fi), 'Lappland');
+  assert.ok(REGION_ORDER.includes('Lappland'));
+  assert.deepEqual(srcGroups(fi), ['other']);
   assert.equal(SOURCE_TAG[sourceKind(fi)], 'Kilde C');
-  assert.equal(passes(fi, { hideSrc: ['finland'] }), false);
-  assert.equal(passes(fi, { hideSrc: ['sverige', 'gruppe-b'] }), true);
+  assert.equal(passes(fi, { country: 'FI' }), true);
+  assert.equal(passes(fi, { country: 'SE', hideSrc: ['gruppe-b'] }), false);
   // En kilde med eget merke vinner over typen privat
   assert.equal(sourceOf(lokal), 'kilde-a');
   assert.deepEqual(srcGroups(lokal), ['gruppe-a']);
@@ -259,16 +282,26 @@ test('landene kommer av tidssonen, og gruppene, merkene og formen av kildene fra
   assert.equal(mapTag({ source: 'kilde-b', kind: 'road' }), 'VEI');
   assert.equal(mapTag(lokal), '');
   assert.equal(officialGroup(), 'gruppe-b');
-  assert.deepEqual(Object.keys(SRC_GROUPS), ['gruppe-a', 'gruppe-b', 'sverige', 'finland', 'own', 'other']);
+  assert.deepEqual(Object.keys(SRC_GROUPS), ['gruppe-a', 'gruppe-b', 'own', 'other']);
   assert.deepEqual(sourceCredits().map((x) => x.credit_url), ['https://b.example.invalid/']);
-  assert.deepEqual(srcGroups({ source: 'kilde-c', kind: 'official', lat: 61, lon: 9 }), ['other'], 'uten gruppe og land: andre');
+  assert.deepEqual(srcGroups({ source: 'kilde-c', kind: 'official', lat: 61, lon: 9 }), ['other'], 'uten gruppe: andre');
 });
 
 test('uten kilder fra API-et finnes bare egne og andre', async () => {
   const { setSources: set, SRC_GROUPS, sourceOf, SOURCES } = await import('../../public/wind.js');
   set([{ id: 'private', label: 'Overstyrt' }, { id: '' }, null]);
   assert.equal(SOURCES.private, 'Egen stasjon', 'de innebygde kan ikke overstyres');
-  assert.deepEqual(Object.keys(SRC_GROUPS), ['sverige', 'finland', 'own', 'other']);
+  assert.deepEqual(Object.keys(SRC_GROUPS), ['own', 'other']);
   assert.equal(sourceOf({ source: 'kilde-a', kind: 'official' }), 'other');
   set(KILDER);
+});
+
+test('stasjonsnummeret vises og står i adressen; kildens id bare for åpne kilder, og den interne id-en aldri', async () => {
+  const { stationNo, shownId, sourceStationId, stationHref } = await import('../../public/wind.js');
+  assert.equal(stationNo({ id: 'x-1', number: 10001 }), '10001');
+  assert.equal(stationHref({ id: 'x-1', number: 10001 }), '#/stasjon/10001');
+  assert.equal(stationNo({ id: 'x-1' }), null);
+  assert.equal(shownId({ id: 'x-1' }), 'x-1', 'uten nummer: id i adressen');
+  assert.equal(sourceStationId({ kind: 'official', source_station_id: 820 }), '820');
+  assert.equal(sourceStationId({ kind: 'private', source_station_id: '42' }), null);
 });

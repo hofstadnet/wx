@@ -3,7 +3,7 @@
 // Styringen av stasjoner og kilder ligger på /stasjoner.html.
 
 import { $, el, clock, get, HttpError, LOGIN_TEXT, mergeRows, sinceLast, credit } from './lib.js';
-import { distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
+import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
 import { loadMeasurements, loadForecast } from './detail.js';
@@ -17,7 +17,7 @@ const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
 let tableLimit = TABLE_STEP;
 const FOLD_OVER = 25; // flere stasjoner enn dette: gruppene lukkes, så lista er kort å bla i
-const DEFAULT_FILTER = { roads: false, hideSrc: [], sources: [], sites: [], areas: [], minElev: 0, groupPlaces: true };
+const DEFAULT_FILTER = { roads: false, country: '', regions: [], counties: [], hideSrc: [], sources: [], sites: [], areas: [], minElev: 0, groupPlaces: true };
 
 let stations = [];
 // Målere på samme sted (place) vises som én stasjon med de andre i also
@@ -64,6 +64,8 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full eller av: gjelder til siden lukkes */ } },
 };
 let filter = { ...DEFAULT_FILTER, ...store.get(LS.filter, {}) };
+// Landene var kildegrupper før (Sverige, Finland); nå velges landet for seg
+filter.hideSrc = (filter.hideSrc || []).filter((k) => !['norge', 'sverige', 'finland'].includes(k));
 const favorites = () => store.get(LS.fav, []);
 
 const ctx = {
@@ -168,7 +170,7 @@ function nearest() {
 }
 
 function filterCount() {
-  return (filter.roads ? 1 : 0) + filter.hideSrc.length + filter.sources.length + filter.sites.length + filter.areas.length + (filter.minElev ? 1 : 0);
+  return (filter.roads ? 1 : 0) + (filter.country ? 1 : 0) + filter.regions.length + filter.counties.length + filter.hideSrc.length + filter.sources.length + filter.sites.length + filter.areas.length + (filter.minElev ? 1 : 0);
 }
 
 function setFilter(patch) {
@@ -187,6 +189,22 @@ function chip(label, pressed, onClick, { count } = {}) {
   return b;
 }
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const countBy = (list, key) => { const m = new Map(); for (const s of list) { const k = key(s); m.set(k, (m.get(k) || 0) + 1); } return m; };
+const COUNTRY_ORDER = Object.keys(COUNTRIES);
+/** Steder i rekkefølge: land, så de kjente landsdelene nord til sør, så navn. */
+function placeOrder(keys) {
+  const rank = (k) => { const i = REGION_ORDER.indexOf(k); return i < 0 ? 50 : i; };
+  return keys.sort((x, y) => rank(x) - rank(y) || x.localeCompare(y, 'nb'));
+}
+
+/** Landvalget: «Alle land» og hvert land som har stasjoner. Ett land om gangen; region og fylke nullstilles. */
+function countryChips() {
+  const n = countBy(stations, (s) => countryOf(s) || '');
+  const have = COUNTRY_ORDER.filter((c) => n.get(c));
+  if (have.length < 2 && !filter.country) return [];
+  const pick = (c) => setFilter({ country: c, regions: [], counties: [] });
+  return [chip('Alle land', !filter.country, () => pick('')), ...have.map((c) => chip(COUNTRIES[c], filter.country === c, () => pick(c), { count: n.get(c) }))];
+}
 
 function renderFilters() {
   // Fokus på en knapp i hurtigvalg eller filter beholdes når de tegnes på nytt (samme tekst i samme område)
@@ -217,6 +235,9 @@ function renderFiltersInner() {
   $('#quick').replaceChildren(...quick);
   $('#quick').hidden = !quick.length;
   quickEnd();
+  const cs = countryChips();
+  $('#country').replaceChildren(...cs);
+  $('#country').hidden = !cs.length;
 
   const panel = $('#filters');
   if (panel.hidden) return;
@@ -224,6 +245,12 @@ function renderFiltersInner() {
   const parts = [];
   // Samme valg som på kartet: trykk for å skjule eller vise en gruppe
   parts.push(group('Vis kilder', ...srcChips()));
+  // Region og fylke i landet som er valgt; fylkene følger regionene som er valgt
+  const inCountry = stations.filter((s) => !filter.country || countryOf(s) === filter.country);
+  const regions = countBy(inCountry, regionOf);
+  if (regions.size > 1 || filter.regions.length) parts.push(group('Region', ...placeOrder([...regions.keys()]).map((k) => chip(k, filter.regions.includes(k), () => setFilter({ regions: toggleIn(filter.regions, k), counties: [] }), { count: regions.get(k) }))));
+  const counties = countBy(inCountry.filter((s) => !filter.regions.length || filter.regions.includes(regionOf(s))), (s) => countyOf(s) || '');
+  if ([...counties.keys()].some(Boolean) && (counties.size > 1 || filter.counties.length)) parts.push(group('Fylke', ...[...counties.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'nb')).map((k) => chip(k || 'Uten fylke', filter.counties.includes(k), () => setFilter({ counties: toggleIn(filter.counties, k) }), { count: counties.get(k) }))));
   const sites = [...new Set(stations.map((s) => s.site || (isRoad(s) ? 'road' : 'none')))].sort((a, b) => (SITES[a]?.rank ?? 5) - (SITES[b]?.rank ?? 5));
   if (sites.length > 1) parts.push(group('Beliggenhet', ...sites.map((k) => chip(SITES[k]?.label || 'Ikke satt', filter.sites.includes(k), () => setFilter({ sites: toggleIn(filter.sites, k) })))));
   const areas = [...new Set(stations.map((s) => s.area || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'nb'));
@@ -461,8 +488,10 @@ function renderOverview({ tick = false } = {}) {
     if (asCards) out.push(section(favs.length || near.length ? 'Andre stasjoner' : 'Stasjonene', cards(live.sort(byRank))));
     else if (live.length) {
       // Med posisjon: etter avstand. Uten: etter område eller landsdel, startsteder og fjell først i hver
-      const key = here ? (s) => distanceBand(ctx.km(s)) : regionOf;
-      const order = here ? BAND_ORDER : REGION_ORDER;
+      // Uten posisjon: etter region, eller etter fylke når én region er valgt og fylkene er kjent
+      const byCounty = filter.regions.length === 1 && live.some(countyOf);
+      const key = here ? (s) => distanceBand(ctx.km(s)) : byCounty ? (s) => countyOf(s) || 'Uten fylke' : regionOf;
+      const order = here ? BAND_ORDER : byCounty ? [] : REGION_ORDER;
       const stale = (s) => (freshness(s) === 'fresh' ? 0 : 1);
       const sort = here ? (x, y) => stale(x) - stale(y) || ctx.km(x) - ctx.km(y) : (x, y) => stale(x) - stale(y) || byRank(x, y);
       const groups = new Map();
@@ -535,7 +564,8 @@ function askPosition(auto = false) {
 // --- Stasjonssiden ---
 
 function renderDetail(id, { load = true } = {}) {
-  const s = stations.find((x) => x.id === id);
+  // Adressen kan ha id eller ID-en som vises (display_id)
+  const s = stations.find((x) => x.id === id) || stations.find((x) => shownId(x) === id);
   // På stasjonssiden står de andre målerne på samme sted under tallene, med lenke til sine egne grafer
   const view = withMates(s);
   const sec = $('#detail');
@@ -559,7 +589,7 @@ let pickedPlace = null;
 const membersOf = (s) => (s ? [s, ...(s.also || [])].map(({ also, placeName: _p, ...o }) => withMates(o)) : []);
 /** Filteret i ord, for kartet: «uten Andre, over 500 moh». */
 function filterText({ hidden = true } = {}) {
-  const parts = [...(hidden ? filter.hideSrc.map((k) => `uten ${SRC_GROUPS[k] || k}`) : []),...filter.sites.map((k) => SITES[k]?.label || 'Ikke satt'), ...filter.sources.map((k) => SOURCES[k] || k),
+  const parts = [filter.country ? COUNTRIES[filter.country] : null, ...filter.regions, ...filter.counties.map((k) => k || 'Uten fylke'), ...(hidden ? filter.hideSrc.map((k) => `uten ${SRC_GROUPS[k] || k}`) : []),...filter.sites.map((k) => SITES[k]?.label || 'Ikke satt'), ...filter.sources.map((k) => SOURCES[k] || k),
     ...filter.areas.map((a) => a || 'Uten område'), filter.minElev ? `over ${filter.minElev} moh` : null, filter.roads ? 'med veistasjoner' : null].filter(Boolean);
   return parts.join(', ');
 }
@@ -569,7 +599,8 @@ function renderMapFilter() {
   const box = $('#map-filter');
   // Rullingen sideveis beholdes når valgene tegnes på nytt
   const row = $('#map-src'), left = row.scrollLeft;
-  row.replaceChildren(...srcChips());
+  const cs = countryChips();
+  row.replaceChildren(...cs, ...(cs.length ? [el('span', 'chip-sep')] : []), ...srcChips());
   row.scrollLeft = left;
   const n = filterCount() - (filter.roads ? 1 : 0);
   box.hidden = !n;

@@ -15,6 +15,9 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 - **Sektorer:** `sectors` er de flybare vindretningene, `{ from, to, quality }` i grader med klokka. En sektor kan gå over
   nord (`from` 330, `to` 20). `quality` er `good` eller `marginal`. `null` betyr at de ikke er satt. `area` er et fritt
   navn på området.
+- **Nummer:** `number` er stasjonens faste nummer hos oss, fra 10001. Det deles ut én gang og endres eller gjenbrukes
+  aldri, og kan være `null` de første minuttene etter at stasjonen er lagt inn. `id` er fortsatt nøkkelen.
+  `source_station_id` er kildens egen id for stasjonen, og alltid `null` for private stasjoner.
 - **Sted:** `country` (ISO-kode, for eksempel `NO`), `region` (landsdel), `county` (fylke, län eller landskap),
   `municipality` (kommune) og `locality` (nærmeste by eller sted) slås opp fra posisjonen med åpne grensedata og lagres
   på stasjonen. Alle kan være `null`, også før oppslaget har gått. De slås opp på nytt når stasjonen flyttes.
@@ -132,6 +135,7 @@ dager finnes bare timeverdiene.
 ```json
 {
   "id": "pws-1",
+  "number": 10001,
   "name": "Testfjellet",
   "kind": "private",
   "lat": 61.2,
@@ -149,6 +153,7 @@ dager finnes bare timeverdiene.
   "sectors": [{ "from": 200, "to": 280, "quality": "good" }, { "from": 180, "to": 200, "quality": "marginal" }],
   "status": null,
   "source": "private",
+  "source_station_id": null,
   "site": "mountain",
   "site_auto": true,
   "place": "testfjellet",
