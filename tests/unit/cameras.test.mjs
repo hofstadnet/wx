@@ -204,8 +204,8 @@ function memoryR2() {
     async put(key, body, o = {}) { m.set(key, { body: new Uint8Array(body), httpMetadata: o.httpMetadata || {}, customMetadata: o.customMetadata || {} }); },
     async get(key) { const v = m.get(key); return v ? { body: v.body, httpMetadata: v.httpMetadata } : null; },
     async delete(keys) { for (const k of [].concat(keys)) m.delete(k); },
-    async list({ prefix = '', limit = 1000, cursor } = {}) {
-      const all = [...m.keys()].filter((k) => k.startsWith(prefix)).sort();
+    async list({ prefix = '', limit = 1000, cursor, startAfter } = {}) {
+      const all = [...m.keys()].filter((k) => k.startsWith(prefix) && (!startAfter || k > startAfter)).sort();
       const from = cursor ? Number(cursor) : 0;
       const objects = all.slice(from, from + limit).map((key) => ({ key, customMetadata: m.get(key).customMetadata }));
       const truncated = from + limit < all.length;
@@ -276,13 +276,14 @@ test('tidslinja: shots og archive_h er med i stasjonen og følger skjemaet', asy
   const db = await setup();
   await db.prepare("UPDATE cameras SET archive_h = 500 WHERE id = 'kam-3'").run();
   const c = toCamera({ id: 'kam-3', name: 'Utsikt', mode: 'image', image_url: 'https://bilde.example.invalid/siste.jpg', archive_h: 500 });
-  assert.equal(c.archive_h, 24, 'høyst ett døgn, som personvernsiden lover');
+  assert.equal(c.archive_h, 500);
+  assert.equal(toCamera({ id: 'k', name: 'K', mode: 'image', image_url: 'https://x.example.invalid/a.jpg', archive_h: 5000 }).archive_h, 720, 'høyst 30 dager, som personvernsiden lover');
   assert.equal(c.shots, '/api/v1/cameras/kam-3/shots');
   const link = toCamera({ id: 'kam-2', name: 'L', mode: 'link', page_url: 'https://x.example.invalid/', archive_h: 24 });
   assert.equal(link.shots, undefined);
 });
 
-test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing fra lagret markør, aldri eldre enn ett døgn', async () => {
+test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing fra lagret markør, aldri eldre enn archive_h', async () => {
   const db = await setup();
   const t0 = Date.parse('2026-01-10T12:00:00Z');
   for (let i = 0; i < 31; i++) {
@@ -304,7 +305,7 @@ test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing f
   // Neste kjøring tar kameraet som ventet
   const r2 = await cameraArchiveJob(env, { fetcher, now: t0 + 5 * 60e3 });
   assert.equal(r2.saved, 1);
-  assert.equal([...RAW.m.keys()].filter((k) => /^cam\/syn-\d+\//.test(k)).length, 31);
+  assert.equal([...RAW.m.keys()].filter((k) => /^cam\/syn-\d+\//.test(k) && Number(k.split('/')[2]) >= t0 - 86400e3).length, 31);
   // Feiingen fortsetter fra markøren til alt det gamle er borte
   for (let i = 0; i < 25 && [...RAW.m.keys()].some((k) => k.startsWith('cam/borte/')); i++) await cameraArchiveJob(env, { fetcher, now: t0 + (2 + i) * 5 * 60e3 });
   assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/borte/')).length, 0);
@@ -314,4 +315,24 @@ test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing f
   for (let i = 0; i < 3; i++) await cameraArchiveJob(env, { fetcher, now: t0 + 3 * 3600e3 + i * 300e3 });
   assert.equal([...RAW.m.keys()].filter((k) => k.startsWith('cam/syn-')).length, 0);
   assert.equal(await cameraShots(env, 'syn-1', { now: t0 }), null);
+});
+
+test('tidslinja med 30 dager: 20 dager gamle bilder vises, eldre enn 30 dager feies bort, forrige bilde finnes fra siste døgn', async () => {
+  const db = await setup();
+  await db.prepare("UPDATE cameras SET archive_h = 720 WHERE id = 'kam-3'").run();
+  const t0 = Date.parse('2026-02-10T12:00:00Z');
+  const RAW = memoryR2();
+  const put = (at) => RAW.m.set(`cam/kam-3/${String(at).padStart(13, '0')}`, { body: JPEG, httpMetadata: {}, customMetadata: { got: String(at) } });
+  for (let d = 0; d < 35; d++) put(t0 - d * 86400e3 - 3600e3);
+  const env = { WX_DB: db, RAW };
+  let n = 0;
+  const fetcher = async () => { n++; return new Response(JPEG); };
+  // Forrige bilde er en time gammelt og takten 10 min, så et nytt hentes
+  const r = await cameraArchiveJob(env, { fetcher, now: t0 });
+  assert.equal(n, 1);
+  assert.equal(r.removed, 5, '31–35 dager gamle');
+  const shots = await cameraShots(env, 'kam-3', { owner: true, now: t0 });
+  assert.equal(shots.archive_h, 720);
+  assert.equal(shots.shots.length, 30);
+  assert.ok(await cameraShot(env, 'kam-3', String(t0 - 20 * 86400e3 - 3600e3), { owner: true, now: t0 }));
 });

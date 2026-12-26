@@ -654,6 +654,26 @@ test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det for
   await expect(dlg.locator('.cam-frame')).not.toHaveClass(/stale/);
 });
 
+test('webkamera: med 30 dagers lagring kan perioden byttes mellom 24 t, 7 d og 30 d', async ({ page, api }) => {
+  api.state.longShots = true;
+  await page.goto('/#/stasjon/testfjell');
+  await page.locator('.cam-strip .cam-inline.big .cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  const range = dlg.locator('input.cam-range');
+  await expect(range).toHaveAttribute('max', '3');
+  const chips = dlg.locator('.cam-tl-chip');
+  await expect(chips).toHaveText(['24 t', '7 d', '30 d']);
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+  await chips.nth(1).click();
+  await expect(range).toHaveAttribute('max', '4');
+  await chips.nth(2).click();
+  await expect(range).toHaveAttribute('max', '5');
+  await expect(chips.nth(2)).toHaveAttribute('aria-pressed', 'true');
+  await range.focus();
+  await page.keyboard.press('Home');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/^\d+\.\d+\. kl\. \d\d:\d\d$/);
+});
+
 test('webkamera: tiden i tidslinja sier i dag, i går eller dato', async ({ page, api }) => {
   await page.goto('/');
   const r = await page.evaluate(async () => {

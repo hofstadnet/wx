@@ -142,7 +142,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [], shotFail: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, tiles: [], airspace: AIRSPACE, airspaceAsked: [], camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -164,8 +164,9 @@ export const test = base.extend({
       // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)
       if (u.pathname === '/api/v1/cameras/kam-a/shots') {
         const t = Math.floor(Date.now() / 60e3) * 60e3;
-        const shots = [90, 60, 30].map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/kam-a/shots/${t - m * 60e3}` }));
-        return r.fulfill({ json: { camera: 'kam-a', archive_h: 24, shots } });
+        const mins = state.longShots ? [20 * 1440, 3 * 1440, 90, 60, 30] : [90, 60, 30];
+        const shots = mins.map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/kam-a/shots/${t - m * 60e3}` }));
+        return r.fulfill({ json: { camera: 'kam-a', archive_h: state.longShots ? 720 : 24, shots } });
       }
       const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-a\/shots\/(\d+)$/);
       if (shot && state.shotFail) { state.camShots.push(shot[1]); return r.fulfill({ status: 404, json: { error: 'Ikke funnet' } }); }
