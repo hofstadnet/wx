@@ -278,18 +278,19 @@ export function regionOf(s) {
   const { lat, lon } = s || {};
   const c = countryOf(s);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'Uten posisjon';
-  if (c === 'SE') return lat >= 63.6 ? 'Nord-Norrland' : lat >= 60.7 ? 'Sør-Norrland' : lat >= 58.6 ? 'Svealand' : 'Götaland';
-  if (c === 'FI') return lat >= 66 ? 'Lappland' : lat >= 64 ? 'Nord-Finland' : 'Sør-Finland';
+  // Samme navn som API-et gir (region), så lista ikke får to navn på samme del mens feltet fylles ut
+  if (c === 'SE') return lat >= 60.7 ? 'Norrland' : lat >= 58.6 ? 'Svealand' : 'Götaland';
+  if (c === 'FI') return lat >= 64 ? 'Nord-Finland' : lon < 21.5 ? 'Åland' : lon >= 27 ? 'Øst-Finland' : lat >= 61.5 ? 'Vest-Finland' : 'Sør-Finland';
   if (lat >= 65) return 'Nord-Norge';
-  if (lat >= 62.3) return 'Midt-Norge';
+  if (lat >= 62.3) return lon < 8.5 ? 'Vestlandet' : 'Trøndelag';
   if (lon < (lat >= 60.5 ? 8.0 : 7.3)) return 'Vestlandet'; // indre Sogn hører til Vestlandet
   if (lat < 59.4 && lon < 9.6) return 'Sørlandet';
   return 'Østlandet';
 }
 
 /** Rekkefølgen på de grove landsdelene: nord til sør i hvert land. Andre navn fra API-et sorteres etter navn. */
-export const REGION_ORDER = ['Nord-Norge', 'Midt-Norge', 'Vestlandet', 'Østlandet', 'Sørlandet',
-  'Nord-Norrland', 'Sør-Norrland', 'Svealand', 'Götaland', 'Lappland', 'Nord-Finland', 'Sør-Finland', 'Uten posisjon'];
+export const REGION_ORDER = ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet',
+  'Norrland', 'Svealand', 'Götaland', 'Nord-Finland', 'Øst-Finland', 'Vest-Finland', 'Sør-Finland', 'Åland', 'Uten posisjon'];
 
 /** Avstandsbånd for lista når posisjonen er kjent. */
 export function distanceBand(km) {
