@@ -179,7 +179,9 @@ uten land og prøves ikke igjen før den flyttes. Sett `geo_at` til null for å 
 ## Nærmeste sted
 
 Jobben `places` (hvert tiende minutt, inntil 400 stasjoner) setter `locality` til nærmeste by, tettsted eller grend fra
-tabellen `places`, innen `max_km` i `app_kv` `places` (standard 15 km). Den gjør ingen kall ut. Stedene lastes inn
+tabellen `places`. Et kjent sted går foran den nærmeste gården: først et sted innen `at_km` (1,5 km), så nærmeste
+tettsted med minst `min_pop` innbyggere innen `max_km` (200 og 15 km), og til sist nærmeste sted innen `near_km` (8 km).
+Avstandene står i `app_kv` `places`. Den gjør ingen kall ut. Stedene lastes inn
 utenfra én gang (id, land, navn, posisjon, folketall) og står aldri i repoet. Er tabellen tom, gjør jobben ingenting.
 Flyttes en stasjon, slås den opp på nytt. Sett `locality_at` til null for å slå opp alle på nytt etter at stedene er
 byttet. Krediteringen for stedsnavn og grenser står i `app_kv` `datasets` og vises fra `GET /api/v1/sources`.
