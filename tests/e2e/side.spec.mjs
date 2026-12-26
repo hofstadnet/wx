@@ -532,8 +532,6 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await expect(page.locator('#mc-panel').getByRole('link', { name: 'Prøvekilden', exact: true })).toHaveAttribute('href', 'https://kilde.example.invalid/');
   await page.keyboard.press('Escape');
   await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
-  const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
-  expect(box[2] - box[0]).toBeLessThanOrEqual(8);
   // Klikk inne i fareområdet, som ligger under TMA-en: begge sonene vises, lavest gulv øverst, med meter
   // Et punkt i sonen der ingen stasjon ligger over kartet
   const spot = async (sel) => {
@@ -652,6 +650,36 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await expect(li.locator('a.as-src')).toHaveText('kilde.example.invalid');
 });
 
+// Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
+test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunnen', async ({ page, api }) => {
+  await page.setViewportSize({ width: 2400, height: 1300 });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('path.as-zone')).toHaveCount(5);
+  const view = await page.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return r.width; });
+  expect(view).toBeGreaterThan(1500);
+  await expect.poll(() => api.state.airspaceAsked.length).toBeGreaterThanOrEqual(2);
+  const asked = api.state.airspaceAsked.map((k) => k.split(',').map(Number));
+  // Det første kallet dekker hele bredden, ikke bare 8 grader rundt midten, og det neste er større
+  const [first, wide] = asked.slice(-2);
+  expect(first[2] - first[0]).toBeGreaterThan(8);
+  expect(wide[2] - wide[0]).toBeGreaterThan(first[2] - first[0]);
+  expect(wide[0]).toBeLessThan(first[0]);
+  await expect(page.locator('#as-note')).not.toContainText('svært stort');
+  // Flyttes kartet litt, hentes ingenting på nytt
+  const n = api.state.airspaceAsked.length;
+  await page.locator('#map').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(700);
+  expect(api.state.airspaceAsked.length).toBe(n);
+  await expect(page.locator('path.as-zone')).toHaveCount(5);
+});
+
 test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
   api.set({ airspace: { at: null, stale: false, missing: true, coverage: 'unknown', truncated: false, old: false, credit: null, control_credit: null, notice: null, zones: [] } });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
@@ -677,12 +705,12 @@ test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noe
   await expect(page.locator('.notam-part')).toContainText('Sjekk alltid offisielle NOTAM før flyging.');
   await expect(page.locator('.notam-part')).not.toContainText('ingen NOTAM');
   api.set({ notams: { ...api.state.notams, available: true, stale: true, updated_at: '2026-12-26T10:00:00Z', notams: [] } });
-  // Et nytt utsnitt hentes på nytt. Ut og inn igjen kan ende i samme utsnitt, som ikke hentes på nytt.
-  await page.waitForTimeout(600);
-  for (let i = 0; i < 3; i++) {
-    const asked = page.waitForRequest((r) => r.url().includes('/api/v1/notams'), { timeout: 2000 }).then(() => true, () => false);
+  // Det som er hentet, huskes i 10 minutter, så siden lastes på nytt
+  await page.reload();
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('.notam-part').count()) === 0; i++) {
     await page.getByRole('button', { name: 'Zoom inn' }).click();
-    if (await asked) break;
+    await page.waitForTimeout(400);
   }
   await expect(page.locator('.notam-part')).toContainText(/NOTAM kan være utdatert \(oppdatert kl\. \d\d:\d\d\)\./);
   await expect(page.locator('.notam-part')).toContainText('Fant ingen NOTAM i utsnittet i våre data, men de kan mangle.');

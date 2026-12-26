@@ -16,7 +16,7 @@
       "properties": { "label": { "type": "string" }, "href": { "type": ["string", "null"], "pattern": "^https://" } } },
     "notice": { "type": ["string", "null"] },
     "truncated": { "type": "boolean", "description": "Flere enn 500 i området" },
-    "notams": { "type": "array", "maxItems": 500, "items": {
+    "notams": { "type": "array", "maxItems": 1500, "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "number", "loc", "fir", "starts", "ends", "estimated", "schedule", "lower", "upper", "text", "qcode", "circle"],
       "properties": {
