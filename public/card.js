@@ -2,7 +2,7 @@
 
 import { el, svgEl, num, ageText, credit, QUALITY_TEXT, batteryInfo } from './lib.js';
 import { camButton, camRestore, cameraStrip } from './camera.js';
-import { LEVELS, windLevel, gustiness, compass, sectorMatch, parseSectors, SECTOR_TEXT, SECTOR_SYMBOL, windTrend, SITES, SOURCES, sourceOf, freshness, doubtful, sourceKind, SOURCE_TAG, cadenceText, sensorText, compareSensors, sensorName, siteKind, siteLabel } from './wind.js';
+import { LEVELS, windLevel, gustiness, compass, sectorMatch, parseSectors, SECTOR_TEXT, SECTOR_SYMBOL, windTrend, SITES, SOURCES, sourceOf, freshness, doubtful, sourceKind, SOURCE_TAG, cadenceText, sensorText, compareSensors, sensorName, siteKind, siteLabel, placeText, stationHref, stationNo, sourceStationId, countyOf } from './wind.js';
 
 export const kmText = (km) => (km == null ? null : km < 10 ? `${num(km)} km` : `${Math.round(km)} km`);
 
@@ -61,7 +61,7 @@ function trendText(rows) {
 function metaLine(s, km, { area = true } = {}) {
   // Hver del i eget element, så beliggenheten kan skjules på smal skjerm og høyden alltid står
   const parts = [[s.elevation_m != null ? `${Math.round(s.elevation_m)} moh` : null, 'm-elev'],
-    [kmText(km), 'm-km'], [area ? s.area : null, 'm-area']].filter(([t]) => t);
+    [kmText(km), 'm-km'], [area ? s.area || placeText(s) : null, 'm-area']].filter(([t]) => t);
   return parts.map(([t, c], i) => el('span', c, i ? ` · ${t}` : t));
 }
 
@@ -107,7 +107,7 @@ function alsoBlock(s, cls = 'also') {
       el('span', 'k', l ? ` · kast ${num(l.gust_ms)}${l.dir_deg != null ? ` · ${compass(l.dir_deg)}` : ''} · ${fresh ? '' : '⚠ '}${ageText(l.time)}` : ' · ingen målinger'));
     if (o !== s) {
       const go = el('a', 'also-go', 'Grafer');
-      go.href = `#/stasjon/${encodeURIComponent(o.id)}`;
+      go.href = stationHref(o);
       line.append(' · ', go);
     }
     box.append(line);
@@ -145,7 +145,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
 
   const head = el('div', 'card-head');
   const title = el(link ? 'a' : 'div', 'card-title', null, el(big ? 'h1' : 'h3', 'name', s.name), meta(s, ctx.km(s)));
-  if (link) title.href = `#/stasjon/${encodeURIComponent(s.id)}`;
+  if (link) title.href = stationHref(s);
   head.append(title, (big ? null : camButton(s, art)) || '', starButton(s, ctx));
   art.append(head);
 
@@ -198,6 +198,14 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   }
   if (big && s.visibility === 'owner') facts.push(el('span', 'chip', 'Bare deg: privat stasjon, andre ser den ikke'));
   // Eieren (bare når den er offentlig oppgitt), med lenke når den finnes og er https
+  // På stasjonssiden: ID-en, og hvor stasjonen står (by/sted, kommune, fylke)
+  if (big) {
+    const where = [placeText(s), countyOf(s)].filter(Boolean).join(', ');
+    if (where) facts.push(el('span', 'chip', where));
+    const no = stationNo(s), src = sourceStationId(s);
+    if (no) facts.push(el('span', 'chip chip-id', `Stasjon ${no}`));
+    if (src) facts.push(el('span', 'chip chip-id', `Kildens id ${src}`));
+  }
   if (big && s.owner?.name) {
     const c = el('span', 'chip', 'Eies av ');
     if (/^https:\/\//.test(s.owner.url || '')) { const a = el('a', null, s.owner.name); a.href = s.owner.url; a.rel = 'noopener noreferrer'; a.target = '_blank'; c.append(a); }
@@ -231,7 +239,7 @@ export function row(s, ctx, { area = false, placeName = null } = {}) {
   const li = el('li', `row${level ? ' lvl-' + level : ''}${stale || doubt ? ' stale' : ''}`);
   li.dataset.id = s.id;
   const a = el('a', 'row-main');
-  a.href = `#/stasjon/${encodeURIComponent(s.id)}`;
+  a.href = stationHref(s);
   const calm = o && o.wind_ms === 0 && o.gust_ms === 0;
   const dir = el('span', 'row-dir', null, dirDial(calm ? null : o?.dir_deg, s.sectors, dirState(match, level), { ticks: false }),
     el('span', 'row-dir-t', o?.dir_deg == null || calm ? '–' : compass(o.dir_deg)));
