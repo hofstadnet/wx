@@ -45,7 +45,7 @@ test('bildeadressen går aldri ut, og et kamera som skal lenke, viser ikke bilde
   const o = (await stations(db)).find((s) => s.id === 'apen-1').cameras;
   assert.equal(o[0].mode, 'image');
   assert.equal(o[0].image, '/api/v1/cameras/kam-3/image');
-  assert.equal(o[1].mode, 'link', 'uten kreditering vises bare lenken');
+  assert.equal(o[1].mode, 'image', 'krediteringen er valgfri');
 });
 
 test('kameraet ved en privat stasjon er like privat som stasjonen', async () => {
@@ -88,7 +88,7 @@ test('bildet hentes gjennom Workeren med hurtiglager og uten noe fra brukeren, o
   assert.equal(asked[0].init.redirect, 'manual');
   assert.equal(asked[0].init.cf.cacheTtl, 300, 'halve takten');
   // Lenke-kameraer, private kameraer for andre, avslåtte, uten kreditering og ukjente: ingen henting
-  for (const [id, owner] of [['kam-1', true], ['kam-1', false], ['kam-4', true], ['kam-6', true], ['finnes-ikke', true], ['../x', true]]) {
+  for (const [id, owner] of [['kam-1', true], ['kam-1', false], ['kam-4', true], ['finnes-ikke', true], ['../x', true]]) {
     assert.equal(await cameraImage(env, id, { owner, fetcher }), null, id);
   }
   assert.equal(asked.length, 1);
@@ -125,4 +125,60 @@ test('kamerakartet: bare https med {lat} og {lon}, ellers av', async () => {
     assert.equal(m.enabled, on, JSON.stringify(conf));
     if (on) assert.deepEqual(m, { enabled: true, url: 'https://kart.example.invalid/k?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kartkilden', credit_url: null });
   }
+});
+
+test('no_cache: bildet går rett gjennom uten hurtiglager', async () => {
+  const db = await setup();
+  await db.prepare("UPDATE cameras SET mode = 'image', no_cache = 1 WHERE id = 'kam-1'").run();
+  const asked = [];
+  const r = await cameraImage({ WX_DB: db }, 'kam-1', { owner: true, fetcher: async (url, init) => { asked.push(init); return new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } }); } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('Cache-Control'), 'no-store');
+  assert.equal(asked[0].cache, 'no-store');
+  assert.equal(asked[0].cf, undefined);
+  assert.equal(await cameraImage({ WX_DB: db }, 'kam-1', { owner: false, fetcher: async () => { throw new Error('nei'); } }), null, 'privat stasjon: bare eieren');
+});
+
+test('kameraer med posisjon vises ved stasjonene innenfor near_m, også fra et privat sted, og bildet er åpent for innloggede', async () => {
+  const db = await setup();
+  await putStation(db, 'nabo-1', { name: 'Nabo', kind: 'official', visibility: 'all' });
+  await putStation(db, 'langt-1', { name: 'Langt unna', kind: 'official', visibility: 'all' });
+  await db.prepare('UPDATE stations SET lat = ?, lon = ? WHERE id = ?').bind(61.03, 9.5, 'nabo-1').run();
+  await db.prepare('UPDATE stations SET lat = ?, lon = ? WHERE id = ?').bind(61.2, 9.5, 'langt-1').run();
+  // Kamera på det private stedet med near_m: vises også ved naboen (ca. 3,3 km)
+  await db.prepare("UPDATE cameras SET mode = 'image', lat = 61.0, lon = 9.5, near_m = 4000 WHERE id = 'kam-1'").run();
+  // Kamera fra en liste uten stasjon, 300 m fra naboen
+  await db.prepare(`INSERT INTO cameras (id, name, mode, image_url, lat, lon, source) VALUES ('liste-1', 'Veikryss mot nord', 'image', 'https://bilde.example.invalid/v.jpg', 61.0327, 9.5, 'liste')`).run();
+  const other = await stations(db, { owner: false });
+  const by = Object.fromEntries(other.map((s) => [s.id, s.cameras?.map((c) => c.id) ?? null]));
+  assert.deepEqual(by['nabo-1'], ['liste-1', 'kam-1'], 'nærmeste først');
+  assert.equal(by['langt-1'], null);
+  const own = await stations(db, { owner: true });
+  assert.deepEqual(own.find((s) => s.id === 'mast-a').cameras.map((c) => c.id), ['kam-1', 'kam-2']);
+  const fetcher = async () => new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } });
+  assert.equal((await cameraImage({ WX_DB: db }, 'kam-1', { owner: false, fetcher })).status, 200);
+  assert.equal((await cameraImage({ WX_DB: db }, 'liste-1', { owner: false, fetcher })).status, 200);
+});
+
+test('kameralista: feltene fra oppsettet, bare https og gyldige punkter, og de som forsvinner, slås av', async () => {
+  const { cameraJob, parseCameraList } = await import('../../src/cameras.js');
+  const db = await setup();
+  const conf = { id: 'liste', url: 'https://liste.example.invalid/kameraer.json', fields: { id: 'K', name: 'N', direction: 'R', image: 'B', ok: 'S', ok_value: 'ja' },
+    credit: 'Listekilden', credit_url: 'https://liste.example.invalid/', mode: 'image', refresh_s: 600, near_m: 1000 };
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('camera_sources', ?)").bind(JSON.stringify([conf])).run();
+  const pt = (k, lon, lat, o = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { K: k, N: 'Bru', R: 'Nord', B: `https://bilde.example.invalid/${k}`, S: 'ja', ...o } });
+  const list = { type: 'FeatureCollection', features: [pt('A_1', 9.5, 61.0), pt('B_2', 9.6, 61.1, { S: 'nei' }), pt('C', 9.6, 61.1, { B: 'http://usikker.example.invalid/c' }), pt('D', 200, 61)] };
+  assert.equal(parseCameraList(conf, list).length, 2);
+  let calls = 0;
+  const fetcher = async () => { calls++; return new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }); };
+  const now = Date.parse('2026-12-26T12:00:00Z');
+  assert.deepEqual(await cameraJob({ WX_DB: db }, { fetcher, now }), { liste: { n: 2, on: 1 } });
+  const { results } = await db.prepare("SELECT id, name, enabled, credit, near_m FROM cameras WHERE source = 'liste' ORDER BY id").all();
+  assert.deepEqual(results, [{ id: 'liste-a-1', name: 'Bru mot Nord', enabled: 1, credit: 'Listekilden', near_m: 1000 }, { id: 'liste-b-2', name: 'Bru mot Nord', enabled: 0, credit: 'Listekilden', near_m: 1000 }]);
+  // Samme døgn: ingen ny henting. Neste døgn uten A_1: den slås av
+  await cameraJob({ WX_DB: db }, { fetcher, now: now + 3600e3 });
+  assert.equal(calls, 1);
+  list.features = list.features.slice(1);
+  await cameraJob({ WX_DB: db }, { fetcher, now: now + 25 * 3600e3 });
+  assert.equal((await db.prepare("SELECT enabled FROM cameras WHERE id = 'liste-a-1'").first()).enabled, 0);
 });

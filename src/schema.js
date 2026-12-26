@@ -149,6 +149,16 @@ const COLUMNS = [
   ['stations', 'masl_src', 'TEXT'],
   // Område for hele landet (landkode, for eksempel NO): punktet og radiusen brukes ikke (src/discover.js)
   ['areas', 'country', 'TEXT'],
+  // Webkameraer fra en kameraliste (src/cameras.js, cameraJob): posisjon, kilden i app_kv 'camera_sources', id-en hos
+  // kilden, hvor nær en stasjon de må stå for å vises der (meter), og når de sist var med i lista
+  ['cameras', 'lat', 'REAL'],
+  ['cameras', 'lon', 'REAL'],
+  ['cameras', 'source', 'TEXT'],
+  ['cameras', 'ext_ref', 'TEXT'],
+  ['cameras', 'near_m', 'INTEGER'],
+  ['cameras', 'seen_at', 'INTEGER'],
+  // 1: bildet går rett gjennom uten hurtiglager hos oss (eieren har sagt ja til visning, men ikke til mellomlagring)
+  ['cameras', 'no_cache', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Indekser som bruker kolonner fra COLUMNS, så de lages etter dem. Uten dem leser jobbene hele tabeller i hvert kall:
