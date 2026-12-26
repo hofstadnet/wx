@@ -11,7 +11,7 @@ import { loadMeasurements, loadForecast } from './detail.js';
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
 const NEAREST = 3;
-const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode' };
+const LS = { fav: 'wx.favorites', last: 'wx.stations', sources: 'wx.sources', near: 'wx.near', filter: 'wx.filter', open: 'wx.open', view: 'wx.listView', sort: 'wx.tableSort', mapMode: 'wx.mapMode', airspace: 'wx.airspace' };
 // Tabellen viser så mange rader først, og «Vis flere» legger til like mange
 const TABLE_STEP = 200;
 const SEARCH_MAX = 60;
@@ -629,6 +629,19 @@ for (const b of document.querySelectorAll('#map-mode button')) {
   b.addEventListener('click', () => { store.set(LS.mapMode, b.dataset.mode); renderMap().catch(() => {}); });
 }
 
+// Luftrommet på kartet (av som standard, valget huskes). Merknaden under kartet sier hvor det kommer fra, når det er
+// hentet og at AIP og NOTAM gjelder, eller at det mangler.
+$('#as-btn').addEventListener('click', () => { store.set(LS.airspace, !store.get(LS.airspace, false)); renderMap().catch(() => {}); });
+async function renderAirspace() {
+  const on = !!store.get(LS.airspace, false), note = $('#as-note');
+  $('#as-btn').setAttribute('aria-pressed', String(on));
+  note.hidden = !on;
+  const { setAirspace, asNote } = await import('./map.js');
+  await setAirspace(on, (r, why) => {
+    note.replaceChildren(why === 'zoom' ? 'Zoom inn for å se luftrommet.' : asNote(r));
+  });
+}
+
 /** Tegnforklaringen på kartet: åpnes og lukkes med knappen, følger valget vind eller temperatur. */
 async function renderLegend() {
   const box = $('#lg-box');
@@ -678,6 +691,7 @@ async function renderMap() {
     },
   });
   await setOverlay(ov);
+  await renderAirspace();
   // Et åpent ark følger med når nye målinger kommer
   if (pickedPlace && !sheet.hidden) {
     const s = list.find((x) => x.id === pickedPlace || x.also?.some((o) => o.id === pickedPlace));

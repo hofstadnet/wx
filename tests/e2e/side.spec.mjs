@@ -449,3 +449,44 @@ test('kildene: én kort linje under lista med bare kilder som har stasjoner, og 
   await expect(body.getByRole('link', { name: 'Kilde B (testlisens)' })).toHaveAttribute('href', 'https://b.example.invalid/');
   await expect(body).not.toContainText('Kilde D');
 });
+
+test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva den andre kilden sier', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'false');
+  expect(api.state.airspaceAsked).toHaveLength(0);
+  await page.locator('#as-btn').click();
+  await expect(page.locator('#as-note')).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('path.as-zone')).toHaveCount(2);
+  await expect(page.locator('path.as-zone.as-notam')).toHaveCount(1);
+  await expect(page.locator('#as-note')).toContainText('Luftrom: Prøvekilden, CC BY-NC 4.0 (hentet 26. des.).');
+  await expect(page.locator('#as-note')).toContainText('AIP og NOTAM gjelder alltid.');
+  await expect(page.locator('#as-note a').first()).toHaveAttribute('href', 'https://kilde.example.invalid/');
+  const box = api.state.airspaceAsked.at(-1).split(',').map(Number);
+  expect(box[2] - box[0]).toBeLessThanOrEqual(8);
+  await page.locator('path.as-zone.as-c').dispatchEvent('click');
+  await expect(page.locator('.as-tooltip')).toContainText('Prøveby TMA');
+  await expect(page.locator('.as-tooltip')).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  // Valget huskes
+  await page.reload();
+  await expect(page.locator('#as-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#as-btn').click();
+  await expect(page.locator('path.as-zone')).toHaveCount(0);
+  await expect(page.locator('#as-note')).toBeHidden();
+});
+
+test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes noe', async ({ page, api }) => {
+  api.set({ airspace: { at: null, stale: false, missing: true, credit: null, notice: null, zones: [] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler'); i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await expect(page.locator('#as-note')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
+});
