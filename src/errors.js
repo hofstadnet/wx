@@ -3,6 +3,11 @@
 
 // Kjente feiltekster fra plattformen, som faste koder. Teksten selv logges ikke.
 const KINDS = [
+  [/on behalf of a different request|different request/i, 'io_context'],
+  [/never generate a response|hung/i, 'hung'],
+  [/internal error/i, 'internal'],
+  [/reset/i, 'reset'],
+  [/storage/i, 'storage'],
   [/overloaded|too many requests queued/i, 'overloaded'],
   [/timed? ?out|timeout|exceeded.*time/i, 'timeout'],
   [/network connection lost|connection (reset|refused|closed)/i, 'network'],
@@ -28,13 +33,13 @@ export function errorKind(e) {
   return 'other';
 }
 
-/** Funksjonen og fila der feilen oppsto (første linje i stakken med et navn), f.eks. «stations@api.js». Bare kode. */
+/** Funksjonene og fila der feilen oppsto (inntil tre rammer med navn), f.eks. «stations@api.js < handleApi». Bare kode. */
 export function errorAt(e) {
-  for (const line of String(e?.stack || '').split('\n').slice(1, 8)) {
+  const out = [];
+  for (const line of String(e?.stack || '').split('\n').slice(1, 12)) {
     const m = /at (?:async )?([A-Za-z_$][\w$.]{0,60}) \(.*?([\w-]{1,40}\.m?js)(?::\d+)?/.exec(line);
-    if (m) return `${m[1]}@${m[2]}`;
-    const f = /([\w-]{1,40}\.m?js):\d+/.exec(line);
-    if (f) return f[1];
+    if (m) out.push(out.length ? m[1] : `${m[1]}@${m[2]}`);
+    if (out.length === 3) break;
   }
-  return null;
+  return out.length ? out.join(' < ') : null;
 }
