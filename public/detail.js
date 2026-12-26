@@ -263,7 +263,7 @@ export async function loadMeasurements(root, s, from, to, isCurrent, { live = fa
   }
   try {
     const since = more ? sinceLast(have.rows, from) : from;
-    const got = await get(`/api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${since}&to=${to}`);
+    const got = await get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${since}&to=${to}`);
     if (!isCurrent()) return;
     const rows = more ? mergeRows(have.rows, got, from) : got;
     have = { key, rows };
@@ -354,7 +354,7 @@ export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) 
   const models = [...new Set(fc.map((h) => h.model))];
   if (models.length) {
     const t = el('a', 'fc-thermal', 'Termikk og sounding ›');
-    t.href = `/termikk.html#${encodeURIComponent(s.id)}`;
+    t.href = `termikk.html#${encodeURIComponent(s.id)}`;
     parts.push(el('p', null, null, t));
   }
   if (!models.length) {
@@ -405,8 +405,8 @@ export async function loadForecast(root, s, isCurrent) {
   const from = Math.floor(now / 1000) - 13 * 3600;
   try {
     const id = encodeURIComponent(s.id);
-    const [fc, verify, hours] = await Promise.all([get(`/api/v1/stations/${id}/forecast`), get(`/api/v1/stations/${id}/verify`),
-      get(`/api/v1/stations/${id}/hours?from=${from}`).catch(() => []), loadModels()]);
+    const [fc, verify, hours] = await Promise.all([get(`api/v1/stations/${id}/forecast`), get(`api/v1/stations/${id}/verify`),
+      get(`api/v1/stations/${id}/hours?from=${from}`).catch(() => []), loadModels()]);
     if (!isCurrent()) return;
     fcHave = { id: s.id, at: now, fc, verify, hours };
     box.hidden = false;

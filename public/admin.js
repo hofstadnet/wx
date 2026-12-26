@@ -40,7 +40,7 @@ function fillStation(s) {
 
 async function showStations() {
   const body = $('#station-list tbody');
-  const list = await get('/api/v1/stations');
+  const list = await get('api/v1/stations');
   body.replaceChildren(...list.map((s) => {
     const tr = el('tr');
     const name = cell(tr, '');
@@ -58,7 +58,7 @@ async function showStations() {
       button('Endre', async () => fillStation(s)),
       button('Slett', async () => {
         if (!confirm(`Slette stasjonen ${s.name} og alle målingene? Det kan ikke angres.`)) return;
-        await send('DELETE', `/api/admin/stations/${encodeURIComponent(s.id)}`);
+        await send('DELETE', `api/admin/stations/${encodeURIComponent(s.id)}`);
         await showStations();
       }),
     );
@@ -68,7 +68,7 @@ async function showStations() {
 
 async function showFeeds() {
   const body = $('#feeds tbody');
-  const list = await get('/api/admin/feeds');
+  const list = await get('api/admin/feeds');
   body.replaceChildren(...list.map((f) => {
     const tr = el('tr');
     const id = cell(tr, f.id);
@@ -85,7 +85,7 @@ async function showFeeds() {
     act.append(
       button('Test', async () => {
         status(`Tester ${f.id} …`);
-        const r = await send('POST', `/api/admin/feeds/${encodeURIComponent(f.id)}/test`);
+        const r = await send('POST', `api/admin/feeds/${encodeURIComponent(f.id)}/test`);
         const o = r.latest;
         status(r.ok
           ? `${f.id}: ${r.rows} målinger, siste ${o ? `${fmtTime(typeof o.time === 'number' ? o.time : Date.parse(o.time) / 1000)}, vind ${num(o.wind_ms)} m/s, temp ${num(o.temp_c)} °C` : 'ingen'}. Ingenting er lagret.`
@@ -93,12 +93,12 @@ async function showFeeds() {
       }),
       button(f.enabled ? 'Slå av' : 'Slå på', async () => {
         if (!f.enabled && !confirm(`Slå på ${f.id}? For private stasjoner bare med ja fra eieren.`)) return;
-        await send('POST', `/api/admin/feeds/${encodeURIComponent(f.id)}/enabled`, { enabled: !f.enabled });
+        await send('POST', `api/admin/feeds/${encodeURIComponent(f.id)}/enabled`, { enabled: !f.enabled });
         await showFeeds();
       }),
       button('Slett', async () => {
         if (!confirm(`Slette kilden ${f.id}? Målingene blir liggende.`)) return;
-        await send('DELETE', `/api/admin/feeds/${encodeURIComponent(f.id)}`);
+        await send('DELETE', `api/admin/feeds/${encodeURIComponent(f.id)}`);
         await showFeeds();
       }),
     );
@@ -119,14 +119,14 @@ function formData(form) {
 
 async function setup() {
   const sel = $('#feed-form select[name=format]');
-  for (const f of await get('/api/admin/formats')) { const o = el('option', null, f); o.value = f; sel.append(o); }
+  for (const f of await get('api/admin/formats')) { const o = el('option', null, f); o.value = f; sel.append(o); }
   // Nøklene som finnes for kildene (tabellen auth_keys i databasen), bare navnene. Verdiene ligger i hemmelighetene.
   const keys = $('#feed-form select[name=auth]');
   try {
-    const { keys: names } = await get('/api/admin/auth-keys');
+    const { keys: names } = await get('api/admin/auth-keys');
     for (const k of Array.isArray(names) ? names : []) { const o = el('option', null, k); o.value = k; keys.append(o); }
   } catch { /* bare «Ingen» */ }
-  for (const [form, base] of [['#station-form', '/api/admin/stations/'], ['#feed-form', '/api/admin/feeds/']]) {
+  for (const [form, base] of [['#station-form', 'api/admin/stations/'], ['#feed-form', 'api/admin/feeds/']]) {
     $(form).addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const { id, ...body } = formData(ev.target);
@@ -141,13 +141,13 @@ async function setup() {
 
 async function main() {
   try {
-    const me = await get('/api/me');
+    const me = await get('api/me');
     if (!me.owner) { $('#denied').hidden = false; return; }
     $('#admin').hidden = false;
     await Promise.all([showStations(), showFeeds(), setup()]);
   } catch (e) {
     // Ikke logget inn: til forsiden, der innloggingen starter
-    if (e instanceof HttpError && e.status === 401) { location.replace('/'); return; }
+    if (e instanceof HttpError && e.status === 401) { location.replace('./'); return; }
     $('#denied').hidden = false;
     $('#denied').textContent = e.message;
   }

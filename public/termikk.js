@@ -430,7 +430,7 @@ async function loadPoint() {
   const q = new URLSearchParams({ lat: String(state.point.lat), lon: String(state.point.lon) });
   if (state.model) q.set('model', state.model);
   try {
-    const [data] = await Promise.all([get(`/api/v1/sounding?${q}`), loadModels()]);
+    const [data] = await Promise.all([get(`api/v1/sounding?${q}`), loadModels()]);
     state.data = data; state.verify = null;
     render();
   } catch (e) {
@@ -449,8 +449,8 @@ async function load() {
   if (state.model) q.set('model', state.model);
   if (state.date) q.set('date', state.date);
   try {
-    const [data, verify, ov] = await Promise.all([get(`/api/v1/stations/${id}/thermal?${q}`), get(`/api/v1/stations/${id}/thermal-verify`).catch(() => []),
-      overlay ? overlay : get('/api/v1/overlay').catch(() => null), loadModels()]);
+    const [data, verify, ov] = await Promise.all([get(`api/v1/stations/${id}/thermal?${q}`), get(`api/v1/stations/${id}/thermal-verify`).catch(() => []),
+      overlay ? overlay : get('api/v1/overlay').catch(() => null), loadModels()]);
     overlay = ov && ov.enabled ? ov : null;
     state.data = data; state.verify = verify;
     $('#snd-date').value = state.date || '';

@@ -46,18 +46,18 @@ test('uten hint: forsiden vises, ingen omdirigering', () => {
   assert.deepEqual(b.location.assigned, []);
 });
 
-test('med hint fra en annen side: ett forsøk mot /api/login, så aldri en løkke', () => {
+test('med hint fra en annen side: ett forsøk mot api/login, så aldri en løkke', () => {
   const jar = new Map([['hn_innlogget', '1']]);
   const b = browser({ host: 'wx.example.invalid', jar });
   let saved = 0;
   assert.equal(b.sso.tryAuto(() => { saved++; }), true);
-  assert.deepEqual(b.location.assigned, ['/api/login']);
+  assert.deepEqual(b.location.assigned, ['api/login']);
   assert.equal(saved, 1);
   // Tilbake uten økt (avbrutt hos Google): hintet fjernes og forsiden vises
   assert.equal(b.sso.tryAuto(), false);
   assert.equal(b.jar.has('hn_innlogget'), false);
   assert.equal(b.sso.tryAuto(), false);
-  assert.deepEqual(b.location.assigned, ['/api/login']);
+  assert.deepEqual(b.location.assigned, ['api/login']);
 });
 
 test('vellykket forsøk nullstiller, så neste utløp også fornyes stille', () => {

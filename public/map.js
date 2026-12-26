@@ -102,7 +102,7 @@ function tempMarker(s) {
 let basemap = null;
 async function loadBasemap() {
   try {
-    const b = await get('/api/v1/basemap');
+    const b = await get('api/v1/basemap');
     basemap = Array.isArray(b?.layers) ? b.layers.map((x, i) => ({
       i, credit: typeof x.credit === 'string' ? x.credit : '', credit_url: typeof x.credit_url === 'string' ? x.credit_url : null,
       min: Number.isFinite(x.min_zoom) ? x.min_zoom : 0, max: Number.isFinite(x.max_zoom) ? x.max_zoom : 17,
@@ -222,7 +222,7 @@ function topoLayer(layers) {
         const got = [];
         for (const x of usable) {
           let img = null;
-          try { img = await loadImg(`/api/v1/basemap/${x.i}/${c.z}/${c.x}/${c.y}.png`); } catch { /* prøv neste lag */ }
+          try { img = await loadImg(`api/v1/basemap/${x.i}/${c.z}/${c.x}/${c.y}.png`); } catch { /* prøv neste lag */ }
           if (img) got.push(img);
           if (img && !hasHoles(img)) break;
         }
@@ -310,7 +310,7 @@ export async function setOverlay(o) {
   overlayKey = key;
   if (overlayLayer) { map.removeLayer(overlayLayer); overlayLayer = null; }
   if (!o) return;
-  overlayLayer = L.tileLayer(`/api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
+  overlayLayer = L.tileLayer(`api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
     minZoom: 0, maxZoom: 17, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, opacity: 0.75, className: 'ov-layer', zIndex: 5,
   }).addTo(map);
 }
@@ -496,8 +496,8 @@ async function asDraw() {
   asKey = key;
   let r, notam;
   // NOTAM for det samme området hentes samtidig. Feiler det, sier siden at NOTAM mangler.
-  const nq = get(`/api/v1/notams?bbox=${key}`).catch(() => ({ missing: true, available: false, notams: [] }));
-  try { r = await get(`/api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
+  const nq = get(`api/v1/notams?bbox=${key}`).catch(() => ({ missing: true, available: false, notams: [] }));
+  try { r = await get(`api/v1/airspace?bbox=${key}`); } catch { r = { missing: true, zones: [] }; }
   try { notam = await nq; } catch { notam = { missing: true, available: false, notams: [] }; }
   if (!asOn || key !== asKey) return;
   // Feilet det, prøves samme område igjen neste gang kartet flyttes
@@ -585,7 +585,7 @@ export async function showMap(container, stations, { onPick, onPeek, here, focus
 }
 
 async function setup(container, onPick) {
-  const [lf, layers] = await Promise.all([import('/vendor/leaflet/leaflet.js'), loadBasemap()]);
+  const [lf, layers] = await Promise.all([import('./vendor/leaflet/leaflet.js'), loadBasemap()]);
   L = lf;
   {
     map = L.map(container, { zoomControl: false, attributionControl: false, worldCopyJump: true });
@@ -606,7 +606,7 @@ async function setup(container, onPick) {
       const { lat, lng } = e.latlng.wrap();
       const box = el('div', 'map-point');
       const a = el('a', null, 'Termikk og sounding her ›');
-      a.href = `/termikk.html?lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}`;
+      a.href = `termikk.html?lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}`;
       box.append(el('div', 'quiet', `${num(lat, 2)}° N ${num(lng, 2)}° Ø`), a);
       L.popup({ closeButton: false, autoPan: true, className: 'map-point-pop' }).setLatLng(e.latlng).setContent(box).openOn(map);
     });
