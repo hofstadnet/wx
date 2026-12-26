@@ -24,7 +24,7 @@ import { discoverJob } from './discover.js';
 import { rollupHours, thinObs, backfillJob, archiveBackfillJob } from './history.js';
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
-import { errorCode } from './errors.js';
+import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
@@ -268,7 +268,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   } catch (e) {
     if (e instanceof RangeError || e instanceof SyntaxError) return json({ error: e.message }, 400);
     // Feltnavn fra OpenTelemetry, med sporings-ID-en fra nettleseren (src/trace.js), så feilkoden kan slås opp
-    console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'http.route': areaOf(path), ...traceFields(trace) });
+    console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e), 'http.route': areaOf(path), ...traceFields(trace) });
     return json({ error: 'Intern feil', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
   }
 }
