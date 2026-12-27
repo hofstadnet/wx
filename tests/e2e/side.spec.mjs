@@ -253,6 +253,35 @@ test('dager som kan klaffe: lenken vises ikke for andre enn eieren', async ({ pa
   await expect(page.locator('#klaff-link')).toBeHidden();
 });
 
+test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bare stasjoner med varsel', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await expect(page.locator('#map-fc')).toBeVisible();
+  await expect(page.locator('#fc-models button')).toHaveCount(4);
+  await expect(page.locator('#fc-note')).toContainText('modell, ikke måling');
+  await expect(page.locator('.mk')).toHaveCount(1);
+  await expect(page.locator('.mk').first()).toContainText('3');
+  await page.locator('#fc-models button', { hasText: 'Modell B' }).click();
+  await expect(page.locator('#fc-models button[aria-pressed="true"]')).toHaveText('Modell B');
+  await expect(page.locator('.mk').first()).toContainText('11');
+  expect(api.state.fcAsked).toContain('modell-b');
+  await page.locator('#fc-days button').nth(1).click();
+  await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fc-hour-out')).toHaveText('14');
+  // Heldekkende varselkart: lag, fargeskala, timen i UTC til flisene og gråtonet bakgrunn
+  await expect(page.locator('#fc-fields button[aria-pressed="true"]')).toHaveText('Vind');
+  await expect(page.locator('#fc-legend .ov-lg')).toHaveCount(2);
+  await expect.poll(() => api.state.fieldTiles.length).toBeGreaterThan(0);
+  expect(api.state.fieldTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}$/.test(u))).toBe(true);
+  await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
+  await page.locator('#fc-fields button', { hasText: 'Uten kart' }).click();
+  await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
+  await page.locator('#map-mode button[data-mode="wind"]').click();
+  await expect(page.locator('#map-fc')).toBeHidden();
+  await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
+});
+
 test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, timevelger og delbar lenke', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -304,8 +333,20 @@ test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra 
   expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/14\.png\?g=1000$/.test(u))).toBe(true);
   await page.locator('#ov-days button', { hasText: 'I morgen' }).click();
   await expect.poll(() => tiles.some((u) => /\/api\/v1\/overlay\/1\//.test(u) && u.endsWith('g=1001'))).toBe(true);
+  // Grått bakgrunnskart, fargeskala fra oppsettet, ingen zoom forbi kildens fliser, og avspilling av timene
+  await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
+  await expect(page.locator('#ov-title')).toHaveText('Teststyrke');
+  await expect(page.locator('#ov-legend .ov-lg')).toHaveCount(4);
+  await expect(page.locator('#ov-ticks span.on')).toHaveText('14');
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await expect.poll(() => tiles.filter((u) => /\/overlay\/\d\/(9|1\d)\//.test(u)).length).toBe(0);
+  await page.locator('#ov-play').click();
+  await expect(page.locator('#ov-hour-out')).toHaveText('15', { timeout: 4000 });
+  await page.locator('#ov-play').click();
+  await expect(page.locator('#ov-play')).toHaveAttribute('aria-pressed', 'false');
   await page.locator('#map-mode button[data-mode="wind"]').click();
   await expect(page.locator('#map-ov')).toBeHidden();
+  await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
 });
 
 test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {

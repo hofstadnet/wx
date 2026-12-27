@@ -159,7 +159,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -202,10 +202,26 @@ export const test = base.extend({
       }
       if (u.pathname === '/api/v1/overlay') {
         const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
-        return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8,
+        return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8, title: 'Teststyrke',
+          legend: [['#3366cc', 'svak'], ['#33aa33', 'middels'], ['#ddcc33', 'god'], ['#dd3333', 'sterk']].map(([color, label]) => ({ color, label })),
           days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
       }
+      if (u.pathname.startsWith('/api/v1/overlay/fields/')) { state.fieldTiles.push(u.pathname + u.search); return r.fulfill({ contentType: 'image/png', body: PNG }); }
       if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+      if (u.pathname === '/api/v1/fields') {
+        const h0 = Date.now() - (Date.now() % 3600e3);
+        return r.fulfill({ json: { enabled: true, name: 'Testinstituttet', url: 'https://kart.example.invalid/', model: 'Testmodell', minZoom: 3, maxZoom: 12,
+          from: new Date(h0).toISOString().replace('.000Z', 'Z'), to: new Date(h0 + 54 * 3600e3).toISOString().replace('.000Z', 'Z'),
+          layers: [{ id: 'vind', label: 'Vind', unit: 'm/s', legend: [{ color: '#1a9850', label: '0–3' }, { color: '#d73027', label: '>12' }] }, { id: 'temp', label: 'Temperatur', unit: '°C', legend: [] }] } });
+      }
+      if (u.pathname === '/api/v1/forecast-area') {
+        state.fcAsked.push(u.searchParams.get('model'));
+        const model = u.searchParams.get('model') || 'modell-a', h0 = Date.now() - (Date.now() % 3600e3);
+        const hours = [];
+        for (let t = h0; t <= h0 + 48 * 3600e3; t += 3600e3) hours.push({ valid: new Date(t).toISOString().replace('.000Z', 'Z'), wind_ms: model === 'modell-b' ? 11 : 3, gust_ms: model === 'modell-b' ? 15 : 5, dir_deg: 200, temp_c: 5, cloudbase_m: 1200 });
+        return r.fulfill({ json: { model, models: ['modell-a', 'modell-b', 'modell-c', 'modell-d'], issued: new Date(h0).toISOString().replace('.000Z', 'Z'),
+          points: [{ station: 'testfjell', lat: 61.2, lon: 9.5, elevation_m: 800, hours }] } });
+      }
       if (u.pathname === '/api/v1/sounding') {
         const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
         if (lat < 54) return r.fulfill({ status: 404, json: { error: 'Punktet er utenfor området' } });

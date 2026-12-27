@@ -64,3 +64,11 @@ test('en dag med samme dato som dagen før (gammel kjøring hos kilden) tas ikke
   const i = await overlayInfo(env, { fetcher });
   assert.deepEqual(i.days.map((d) => d.date), ['2026-07-03', '2026-07-04']);
 });
+
+test('fargeskalaen fra oppsettet: bare gyldige farger, kort tekst, og tom når den mangler', async () => {
+  const legend = [{ color: '#8888FF', label: 'svak' }, { color: 'red', label: 'ugyldig' }, { color: '#44ff44', label: 'x'.repeat(40) }];
+  const c = await overlayConf(await db({ ...CONF, title: 'Teststyrke', legend }));
+  assert.equal(c.title, 'Teststyrke');
+  assert.deepEqual(c.legend, [{ color: '#8888ff', label: 'svak' }, { color: '#44ff44', label: 'x'.repeat(20) }]);
+  assert.deepEqual((await overlayConf(await db())).legend, []);
+});

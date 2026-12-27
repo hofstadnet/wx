@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:area",
+  "title": "Varselet for stasjonene i et kartutsnitt",
+  "description": "GET /api/v1/forecast-area og RPC FcApi.area: én modell, timene fra nå og tre døgn fram, for stasjonene i utsnittet. Lagres ikke.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model",
+    "models",
+    "issued",
+    "points"
+  ],
+  "properties": {
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,20}$"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Modellene som kan velges"
+    },
+    "issued": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Når det eldste svaret i lista ble hentet"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "station",
+          "lat",
+          "lon",
+          "elevation_m",
+          "hours"
+        ],
+        "properties": {
+          "station": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "elevation_m": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "valid",
+                "wind_ms",
+                "gust_ms",
+                "dir_deg",
+                "temp_c",
+                "cloudbase_m"
+              ],
+              "properties": {
+                "valid": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                "wind_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gust_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "dir_deg": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "temp_c": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cloudbase_m": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Skybase regnet fra temperatur og duggpunkt (moh.)"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
