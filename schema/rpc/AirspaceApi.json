@@ -86,6 +86,7 @@
     "text": "teksten (E)",
     "icao": "hele NOTAM-en i ICAO-format",
     "bb": "[vest, sør, øst, nord] eller null",
-    "circle": "{ lat, lon, nm } fra Q-linjen (sentrum og radius), eller null når den gjelder hele regionen (over 100 NM)"
+    "circle": "{ lat, lon, nm } fra Q-linjen (sentrum og radius), eller null når den gjelder hele regionen (over 100 NM)",
+    "area": "[[lon, lat], …] fra hjørnene i teksten (minst tre), eller null"
   }
 }

@@ -650,6 +650,35 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await expect(li.locator('a.as-src')).toHaveText('kilde.example.invalid');
 });
 
+// Kristoffer (sammenlignet med den offisielle briefingen): en NOTAM ga nye grenser for et fareområde, men vi tegnet
+// det gamle omrisset og NOTAM-en som sirkel. Nå tegnes NOTAM med hjørner som område, og sonen får de nye grensene.
+test('NOTAM med nye grenser: området tegnes fra teksten, sonen følger det, og fargen sier hva NOTAM-en gjelder', async ({ page, api }) => {
+  const zone = { ...api.state.airspace.zones.find((z) => z.id === 'z4'), id: 'z6', name: 'XX-D902 PRØVEFELT B', byNotam: false, poly: [[9.6, 61.0], [9.9, 61.0], [9.9, 61.15], [9.6, 61.15]] };
+  const area = [[9.62, 61.0], [9.75, 61.0], [9.75, 61.3], [9.62, 61.3]];
+  const chg = { ...api.state.notams.notams[0], id: 'n6', number: 'A0006/26', qcode: 'QRDCH', text: 'CHANGE XXD902 PRØVEFELT B LATERAL LIMITS TO READ ...', circle: { lat: 61.15, lon: 9.7, nm: 9 }, area };
+  api.set({ airspace: { ...api.state.airspace, zones: [zone] }, notams: { ...api.state.notams, notams: [chg] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  // NOTAM-en er tegnet som område (ikke sirkel) i fargen for luftrom
+  await expect(page.locator('path.as-ntm.as-ntm-r')).toHaveCount(1);
+  await expect(page.locator('.as-ntm-tag.as-ntm-r')).toHaveCount(1);
+  const nb = await page.locator('path.as-ntm').boundingBox(), zb = await page.locator('path.as-zone').boundingBox();
+  expect(nb.height).toBeGreaterThan(nb.width);
+  // Sonen har fått omrisset fra NOTAM-en, ikke det gamle
+  expect(Math.abs(zb.width - nb.width)).toBeLessThan(3);
+  expect(Math.abs(zb.height - nb.height)).toBeLessThan(3);
+  // Trykk i sonen sier at grensene er nye, ikke at den er aktivert
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
+  await page.mouse.click(zb.x + zb.width / 2, zb.y + zb.height * 0.2);
+  await expect(page.locator('.as-list')).toContainText('Nye grenser ved NOTAM A0006/26');
+  await expect(page.locator('.as-list')).not.toContainText('Aktivert ved NOTAM');
+});
+
 // Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
 test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunnen', async ({ page, api }) => {
   await page.setViewportSize({ width: 2400, height: 1300 });

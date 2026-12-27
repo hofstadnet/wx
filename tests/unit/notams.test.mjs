@@ -22,7 +22,7 @@ test('svaret følger kontrakten, med bare feltene der og teksten som tekst', asy
   assert.deepEqual(asked, { bbox: [16, 68, 17, 69] });
   valid(r.body);
   assert.equal(r.body.available, true);
-  assert.deepEqual(r.body.notams[0], { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>', qcode: 'QWELW', circle: { lat: 68.5, lon: 16.5, nm: 5 } });
+  assert.deepEqual(r.body.notams[0], { id: 'n1', number: 'A0001/26', loc: 'XXBB', fir: 'XXAA', starts: '2026-12-26T06:00:00Z', ends: null, estimated: false, schedule: null, lower: '000', upper: '050', text: 'OPPDIKTET <b>PRØVE</b>', qcode: 'QWELW', circle: { lat: 68.5, lon: 16.5, nm: 5 }, area: null });
   assert.equal(r.body.updated_at, '2026-12-26T18:00:00Z');
 });
 
@@ -56,4 +56,11 @@ test('stort utsnitt: delt i biter på høyst 8 grader, hver NOTAM én gang, og e
   assert.equal(r.body.notams.filter((x) => x.id === N.id).length, 1);
   assert.equal(r.body.notams.length, 1 + 3);
   assert.equal(r.body.stale, true);
+});
+
+test('område fra teksten går videre når det er gyldig', async () => {
+  const area = [[18.3, 68.85], [18.37, 68.86], [18.52, 68.79]];
+  const r = await notams({ AIRSPACE: { notams: async () => ({ ...ok, notams: [{ ...N, area }, { ...N, id: 'y', area: [[1, 2]] }] }) } }, '16,68,17,69');
+  valid(r.body);
+  assert.deepEqual(r.body.notams.map((x) => x.area), [area, null]);
 });
