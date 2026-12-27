@@ -70,19 +70,20 @@ const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour:
 /** Menyen for Været. Administrasjon og «dager som kan klaffe» bare for eieren. Tokener utstedes på egen adresse. */
 export function menu(user) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, items: [] };
+  // Gruppert etter hva en vil gjøre, med ikon på hvert punkt (app docs/produkt.md, høyst 12)
   const items = [
-    { id: 'stasjoner', label: 'Stasjoner', href: '#/liste', icon: 'liste' },
-    { id: 'kart', label: 'Kart', href: '#/kart', icon: 'kart' },
-    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html', icon: 'sol' },
-    { id: 'termikk', label: 'Termikk', href: 'termikk.html', icon: 'graf' },
-    { id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg' },
+    { id: 'stasjoner', label: 'Stasjoner', href: '#/liste', icon: 'liste', group: 'Nå' },
+    { id: 'kart', label: 'Kart', href: '#/kart', icon: 'kart', group: 'Nå' },
+    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html', icon: 'sol', group: 'Varsel' },
+    { id: 'termikk', label: 'Termikk', href: 'termikk.html', icon: 'graf', group: 'Varsel' },
   ];
+  if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html', icon: 'tid', group: 'Varsel' });
+  items.push({ id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg', group: 'Om Været' });
   if (user.owner) {
-    items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html', icon: 'tid' },
-      { id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html', icon: 'innstillinger' },
-      { id: 'drift', label: 'Drift', href: 'status.html', icon: 'status' });
+    items.push({ id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html', icon: 'innstillinger', group: 'Drift' },
+      { id: 'drift', label: 'Drift', href: 'status.html', icon: 'status', group: 'Drift' });
   }
-  return { v: PRODUKT_VERSION, items: items.slice(0, 8) };
+  return { v: PRODUKT_VERSION, items: items.slice(0, 12) };
 }
 
 const dayLabel = (date, today) => {

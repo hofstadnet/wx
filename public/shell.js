@@ -2,10 +2,12 @@
 // som konto/shell/v1/shell.js over bindingen (src/konto.js). Samme mønster som Status.
 //
 // - Menypunktene er de samme som api/produkt/v1/meny (src/produkt.js) gir den innloggede. Uten innlogging (eller uten
-//   tilgang) gir den ingen punkter, og da står Værets eget toppfelt og innloggingsboksen som før.
+//   tilgang) gir den ingen punkter. Når siden da viser den åpne forsiden (body.logged-out), får den samme toppfelt og meny
+//   med bare «Logg inn», som Status. Uten nett og med lagret liste vises lista med Værets eget toppfelt som før.
 // - Svarer ikke Konto, får siden en tom fil (eller en mountShell som ikke gjør noe), og det gamle toppfeltet står igjen.
-// - På forsiden flyttes byttet mellom Liste, Kart og Begge og oppdater-knappen fra toppfeltet til over innholdet, så
-//   de virker som før (app.js finner dem på samme klasse og id).
+// - Liste og Kart står i sidemenyen (Stasjoner, Kart), så de gjentas ikke på siden. «Begge» (liste og kart ved siden av
+//   hverandre, bare på PC) og oppdater-knappen flyttes fra toppfeltet til over innholdet, så de virker som før (app.js
+//   finner dem på samme klasse og id).
 // - Driftsprikken er Værets egen helsesjekk (health): ok eller noe som ikke virker.
 
 async function getJson(url) {
@@ -27,7 +29,10 @@ function moveViews(top) {
   const old = top.querySelector('.nav');
   const main = document.querySelector('#main');
   if (!old || !main || !old.querySelector('a[data-view]')) return () => {};
-  const nodes = [...old.querySelectorAll('a[data-view], #refresh')];
+  const nodes = [...old.querySelectorAll('a[data-view="both"], #refresh')];
+  const both = nodes.find((n) => n.dataset.view === 'both');
+  const text = both?.textContent;
+  if (both) both.textContent = 'Liste og kart';
   const box = document.createElement('div');
   box.className = 'nav views';
   box.setAttribute('aria-label', 'Visning');
@@ -35,15 +40,48 @@ function moveViews(top) {
   box.append(...nodes);
   main.prepend(box);
   // Tilbake i det gamle toppfeltet hvis fellespakken ikke ble lagt inn
-  return () => { old.prepend(...nodes); box.remove(); };
+  return () => {
+    if (both) both.textContent = text;
+    const map = old.querySelector('a[data-view="map"]');
+    if (map) map.after(...nodes); else old.prepend(...nodes);
+    box.remove();
+  };
+}
+
+const LOGIN = [{ id: 'logg-inn', label: 'Logg inn', href: 'api/login', icon: 'konto' }];
+
+/** Venter til app.js har vist den åpne forsiden (body.logged-out), høyst ms. */
+function loggedOut(ms = 5000) {
+  if (document.body.classList.contains('logged-out')) return Promise.resolve(true);
+  return new Promise((done) => {
+    const obs = new MutationObserver(() => { if (document.body.classList.contains('logged-out')) { obs.disconnect(); done(true); } });
+    obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    setTimeout(() => { obs.disconnect(); done(document.body.classList.contains('logged-out')); }, ms);
+  });
+}
+
+/** Den åpne forsiden: toppfeltet der er det som vises, og menyen må stå inne i #login (alt annet er skjult). */
+async function publicShell() {
+  const login = document.querySelector('#login');
+  const top = login?.querySelector('header');
+  if (!top || !(await loggedOut())) return null;
+  document.querySelector('header[data-hn-top]')?.removeAttribute('data-hn-top');
+  top.setAttribute('data-hn-top', '');
+  const nav = document.querySelector('nav[data-hn-nav]');
+  if (nav) top.after(nav);
+  return top;
 }
 
 async function start() {
-  const top = document.querySelector('[data-hn-top]');
+  let top = document.querySelector('[data-hn-top]');
   if (!top) return;
   const menu = await getJson('api/produkt/v1/meny');
-  const items = Array.isArray(menu?.items) ? menu.items : [];
-  if (!items.length) return;
+  let items = Array.isArray(menu?.items) ? menu.items : [];
+  if (!items.length) {
+    top = await publicShell();
+    if (!top) return;
+    items = LOGIN;
+  }
   let mod;
   try { mod = await import('./konto/shell/v1/shell.js'); } catch { return; }
   if (typeof mod.mountShell !== 'function') return;
