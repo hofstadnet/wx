@@ -797,8 +797,14 @@ body.split #map { height: 100%; }
 .as-zone.as-m { stroke: #8e7cc3; fill: #8e7cc3; stroke-dasharray: 3 5; }
 .as-zone.as-notam { stroke-dasharray: 6 4; }
 .as-zone.as-active { stroke-width: 3; stroke-dasharray: none; fill-opacity: 0.25; }
-.as-ntm { stroke: #f2c14e; fill: #f2c14e; stroke-dasharray: 4 3; }
-.as-ntm-tag span { display: inline-block; transform: translate(-50%, -50%); padding: 1px 5px; border-radius: 6px; background: #f2c14e; color: #1b1b1b; font: 700 10px/1.3 system-ui, sans-serif; letter-spacing: 0.04em; white-space: nowrap; }
+.as-ntm { --nc: #f2c14e; stroke: var(--nc); fill: var(--nc); stroke-dasharray: 4 3; }
+.as-ntm-w { --nc: #e5484d; }
+.as-ntm-r { --nc: #d24dbf; }
+.as-ntm-o { --nc: #f08c2e; }
+.as-ntm-a { --nc: #3e7bfa; }
+.as-ntm-m { --nc: #9aa4ad; }
+.as-ntm-tag { --nc: #f2c14e; }
+.as-ntm-tag span { display: inline-block; transform: translate(-50%, -50%); padding: 1px 5px; border-radius: 6px; background: var(--nc); color: #1b1b1b; font: 700 10px/1.3 system-ui, sans-serif; letter-spacing: 0.04em; white-space: nowrap; }
 .as-zone.as-unconfirmed { stroke-dasharray: 2 4; fill-opacity: 0.05; }
 .as-hl { stroke: var(--text, #fff); stroke-width: 3; }
 .as-list ol { list-style: none; margin: 4px 0; padding: 0; max-height: 50vh; overflow-y: auto; }

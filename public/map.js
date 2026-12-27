@@ -426,18 +426,31 @@ export function asNotamsFor(z, notams) {
   if (!d) return [];
   return notams.filter((n) => /^QR/.test(n.qcode || '') && [...String(n.text || '').matchAll(DESIG_RE)].some((m) => m[1] + m[2] + m[3] === d));
 }
+// Hva NOTAM-en gjør med sonen, fra de to siste bokstavene i Q-koden: CA aktivert, CH endret (for eksempel nye grenser).
+// Det andre (deaktivert, i bruk, …) sies bare som «nevnt».
+/** En sone med nye sidegrenser fra en NOTAM som har trådt i kraft (CH med hjørner i teksten), får omrisset fra NOTAM-en. */
+export function withNotamLimits(z, notams, now = Date.now()) {
+  const n = asNotamsFor(z, notams).find((x) => notamKind(x) === 'chg' && x.area && Date.parse(x.starts) <= now && (!x.ends || Date.parse(x.ends) > now));
+  return n ? { ...z, poly: n.area, polyFrom: n.number || n.id } : z;
+}
+export const notamKind = (n) => { const k = String(n.qcode || '').slice(3); return k === 'CA' ? 'act' : k === 'CH' ? 'chg' : 'other'; };
+const nums = (list) => list.map((n) => n.number || n.id).join(', ');
 /** Én sone: typen som merkelapp, navnet, gulv og tak tydelig, og det andre dempet (bygd som elementer). */
 export function asTip(z, tag = 'div', { notams = [], src = asSrc } = {}) {
   const box = el(tag, `as-tip ${asGroup(z)}`);
   const head = el('div', 'as-head');
   head.append(el('span', 'as-tag', z.type || '?'), el('strong', 'as-name', z.name));
   if (notams.length) head.append(el('span', 'as-tag as-tag-notam', 'NOTAM'));
+  const act = notams.filter((n) => notamKind(n) === 'act'), chg = notams.filter((n) => notamKind(n) === 'chg'), oth = notams.filter((n) => notamKind(n) === 'other');
   box.append(head);
   box.append(el('div', 'as-limits', `${asLimit(z.lower, z.loGnd)} – ${asLimit(z.upper, z.hiGnd)}`));
   box.append(el('div', 'quiet', [z.typeLabel || null, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
-  if (notams.length) box.append(el('div', 'as-active', `Aktivert ved NOTAM ${notams.map((n) => n.number || n.id).join(', ')}`));
+  if (act.length) box.append(el('div', 'as-active', `Aktivert ved NOTAM ${nums(act)}`));
+  if (z.polyFrom) box.append(el('div', 'as-active', `Nye grenser ved NOTAM ${z.polyFrom}: omrisset på kartet er fra NOTAM-en. Høydene står i NOTAM-teksten.`));
+  else if (chg.length) box.append(el('div', 'as-active', `Endret ved NOTAM ${nums(chg)}. Det som står i NOTAM-en, gjelder. Omrisset her kan være det gamle.`));
+  if (oth.length) box.append(el('div', 'quiet', `Nevnt i NOTAM ${nums(oth)}`));
   if (asIsMil(z)) box.append(el('div', 'quiet', 'Militært treningsområde. Bruken planlegges daglig (AUP/UUP), ikke med NOTAM, så vi vet ikke om det er aktivt nå. Lufttrafikktjenesten vet. Det kan også være aktivitet under området.'));
-  const extra = [z.byNotam && !notams.length ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
+  const extra = [z.byNotam && !act.length ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
   if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
   if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
   else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
@@ -485,7 +498,11 @@ const nmBetween = (lat1, lon1, lat2, lon2) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
   return 2 * 3440.065 * Math.asin(Math.sqrt(h));
 };
-export const notamsAt = (notams, lon, lat) => notams.filter((n) => n.circle && nmBetween(lat, lon, n.circle.lat, n.circle.lon) <= Math.max(n.circle.nm, 1));
+export const notamsAt = (notams, lon, lat) => notams.filter((n) => (n.area ? asInside(n.area, lon, lat) : n.circle && nmBetween(lat, lon, n.circle.lat, n.circle.lon) <= Math.max(n.circle.nm, 1)));
+// Farge etter hva NOTAM-en gjelder, fra Q-koden: varsel om aktivitet (QW), luftrom (QR), hinder (QO), luftrommets
+// organisering og ruter (QA). Tegnforklaringen står i lista.
+export const notamCat = (n) => ({ W: 'w', R: 'r', O: 'o', A: 'a' })[String(n.qcode || '')[1]] || 'x';
+export const NOTAM_CATS = { w: 'Aktivitet', r: 'Luftrom', o: 'Hinder', a: 'Ruter og organisering' };
 // NOTAM i utsnittet (GET /api/v1/notams, schema/v1/notams.json). Mangler de eller er de gamle, står det, aldri at det
 // ikke finnes noen. Teksten settes som tekst (textContent), aldri som HTML.
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
@@ -661,20 +678,34 @@ function asPaint() {
   const all = notam?.available ? notam.notams || [] : [];
   const win = notamWindow(ntWhen);
   asNotams = asShow.notam ? all.filter((x) => notamRelevant(x) && notamIn(x, win)) : [];
-  asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones));
+  asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones)).map((z) => withNotamLimits(z, all));
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
   for (const z of asZones) {
-    const active = asNotamsFor(z, all).length > 0;
+    const active = asNotamsFor(z, all).some((n) => notamKind(n) !== 'other');
     L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${active ? ' as-active' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: asIsMil(z) ? 0.04 : 0.12, interactive: false }).addTo(asLayer);
   }
   // NOTAM med sted eller område (sirkelen fra Q-linjen) tegnes med merkelappen «NOTAM». De som gjelder hele regionen,
   // står bare i lista.
+  // Har NOTAM-en hjørner i teksten, tegnes området i stedet for sirkelen. Flere på samme sted får ett merke med antallet.
+  const tags = new Map();
   for (const n of asNotams) {
-    if (!n.circle) continue;
-    const c = [n.circle.lat, n.circle.lon];
-    if (n.circle.nm > 0) L.circle(c, { radius: n.circle.nm * 1852, className: 'as-ntm', weight: 1.5, fillOpacity: 0.08, interactive: false }).addTo(asLayer);
-    else L.circleMarker(c, { radius: 6, className: 'as-ntm', weight: 2, fillOpacity: 0.4, interactive: false }).addTo(asLayer);
-    L.marker(c, { icon: L.divIcon({ className: 'as-ntm-tag', html: el('span', null, 'NOTAM'), iconSize: null }), interactive: false, keyboard: false }).addTo(asLayer);
+    if (!n.circle && !n.area) continue;
+    const cls = `as-ntm as-ntm-${notamCat(n)}`;
+    let c;
+    if (n.area) {
+      L.polygon(n.area.map(([lon, lat]) => [lat, lon]), { className: cls, weight: 2, fillOpacity: 0.12, interactive: false }).addTo(asLayer);
+      c = [n.area.reduce((a, p) => a + p[1], 0) / n.area.length, n.area.reduce((a, p) => a + p[0], 0) / n.area.length];
+    } else {
+      c = [n.circle.lat, n.circle.lon];
+      if (n.circle.nm > 0) L.circle(c, { radius: n.circle.nm * 1852, className: cls, weight: 1.5, fillOpacity: 0.08, interactive: false }).addTo(asLayer);
+      else L.circleMarker(c, { radius: 6, className: cls, weight: 2, fillOpacity: 0.4, interactive: false }).addTo(asLayer);
+    }
+    const k = `${c[0].toFixed(2)},${c[1].toFixed(2)}`, t = tags.get(k);
+    if (t) { t.n += 1; t.cats.add(notamCat(n)); } else tags.set(k, { c, n: 1, cats: new Set([notamCat(n)]) });
+  }
+  for (const { c, n, cats } of tags.values()) {
+    const cat = cats.size === 1 ? [...cats][0] : 'm';
+    L.marker(c, { icon: L.divIcon({ className: `as-ntm-tag as-ntm-${cat}`, html: el('span', null, n > 1 ? `NOTAM ${n}` : 'NOTAM'), iconSize: null }), interactive: false, keyboard: false }).addTo(asLayer);
   }
   // Kartet kan flytte seg når boksen åpnes (og hentes på nytt): den markerte sonen beholdes
   if (asHlId != null) asMark(asZones.find((z) => z.id === asHlId) || null);

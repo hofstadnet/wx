@@ -12,6 +12,9 @@ const str = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 const code = (v) => (typeof v === 'string' && /^[A-Z0-9]{3,4}$/.test(v) ? v : null);
 
 // Sirkelen fra Q-linjen (sentrum og radius i NM), bare når den er gyldig og ikke dekker hele regionen
+// Området fra hjørnene i teksten: 3–200 punkter [lon, lat]
+const areaOf = (a) => (Array.isArray(a) && a.length >= 3 && a.length <= 200 && a.every((p) => Array.isArray(p) && p.length === 2 && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90)
+  ? a.map(([x, y]) => [x, y]) : null);
 const circleOf = (c) => (c && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Number.isFinite(c.nm) && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180 && c.nm >= 0 && c.nm <= 100
   ? { lat: c.lat, lon: c.lon, nm: c.nm } : null);
 
@@ -22,7 +25,7 @@ export function toNotam(x) {
     id: String(x.id).slice(0, 60), number: num || null, loc: code(x.loc), fir: code(x.fir),
     starts: iso(x.starts), ends: iso(x.ends), estimated: x.estimated === true, schedule: str(x.schedule, 200),
     lower: str(x.lower, 12), upper: str(x.upper, 12), text: str(x.text, 4000) || '',
-    qcode: typeof x.qcode === 'string' && /^Q[A-Z]{4}$/.test(x.qcode) ? x.qcode : null, circle: circleOf(x.circle),
+    qcode: typeof x.qcode === 'string' && /^Q[A-Z]{4}$/.test(x.qcode) ? x.qcode : null, circle: circleOf(x.circle), area: areaOf(x.area),
   };
 }
 
