@@ -1268,14 +1268,19 @@ test('under en sti (/vaeret/): siden og API-et nås relativt, og lenker fra unde
   expect(fromRoot).toEqual([]);
 });
 
-test('den åpne forsiden ruller ikke sidelengs på iPad når sidemenyen fra fellespakken står der', async ({ page, api }) => {
-  // Regler som i fellespakken: sidemenyen gir main en venstremarg, og .hn-pub-main er høyst 1100 px bred
-  await page.route('**/konto/shell/v1/shell.css', (r) => r.fulfill({ contentType: 'text/css', body: ':root { --hn-side-w: 248px; } .hn-pub-main { width: min(1100px, 100%); box-sizing: border-box; margin: 0 auto; padding: 20px; } body.hn-shell main { margin-left: var(--hn-side-w); }' }));
-  api.set({ me: 401 });
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto('/');
-  await expect(page.locator('body.logged-out')).toBeVisible();
-  await page.evaluate(() => document.body.classList.add('hn-shell'));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
-  expect(await page.evaluate(() => document.querySelector('.hn-pub-main').getBoundingClientRect().right)).toBeLessThanOrEqual(1024);
-});
+// Reglene fra fellespakken (account public/shell/v1/shell.css): margen for sidemenyen bare med hn-has-side
+const PUB_CSS = ':root { --hn-side-w: 248px; } .hn-pub { min-height: 100vh; display: flex; flex-direction: column; } .hn-pub-main { flex: 1; min-width: 0; max-width: 100%; width: min(1100px, 100%); box-sizing: border-box; margin: 0 auto; padding: 20px; } @media (min-width: 861px) { body.hn-has-side main { margin-left: var(--hn-side-w); } }';
+
+for (const [w, h] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+  test(`den åpne forsiden med fellespakken ved ${w} px: ingen rulling sidelengs, og overskriften har plass`, async ({ page, api }) => {
+    await page.route('**/konto/shell/v1/shell.css', (r) => r.fulfill({ contentType: 'text/css', body: PUB_CSS }));
+    api.set({ me: 401 });
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto('/');
+    await expect(page.locator('body.logged-out')).toBeVisible();
+    await page.evaluate(() => document.body.classList.add('hn-shell'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+    const h1 = await page.locator('.hn-hero h1').evaluate((e) => e.getBoundingClientRect().width);
+    expect(h1).toBeGreaterThanOrEqual(Math.min(300, w - 90));
+  });
+}
