@@ -726,9 +726,12 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+  // Zoom inn til første henting (zoom 7), og ikke videre: på en treg maskin kommer sonene etter neste klikk
+  // Kartet kan alt være på zoom 7 når siden åpnes, og da er første kall gjort
+  for (let i = 0; i < 6 && api.state.airspaceAsked.length === 0; i++) {
+    const asked = page.waitForRequest((r) => r.url().includes('/api/v1/airspace'), { timeout: 2500 }).then(() => true, () => false);
     await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
+    if (await asked) break;
   }
   await expect(page.locator('path.as-zone')).toHaveCount(5);
   const view = await page.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return r.width; });
@@ -743,7 +746,8 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   expect(wide[2] - wide[0]).toBeGreaterThan(first[2] - first[0]);
   expect(wide[0]).toBeLessThan(first[0]);
   await expect(page.locator('#as-note')).not.toContainText('svært stort');
-  // Flyttes kartet litt, hentes ingenting på nytt
+  // Flyttes kartet litt, hentes ingenting på nytt (når det store området er kommet)
+  await page.waitForTimeout(500);
   const n = api.state.airspaceAsked.length;
   await page.locator('#map').focus();
   await page.keyboard.press('ArrowRight');
