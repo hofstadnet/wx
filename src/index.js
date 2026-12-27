@@ -455,6 +455,17 @@ export class WxApi extends WorkerEntrypoint {
   async hours(stationIds, from, to) { return hours(this.env.WX_DB, stationIds, from, to, { owner: false }); }
   /** Stasjonene innenfor km fra punktet, nærmest først, med distance_km. */
   async stationsNear(lat, lon, km) { return stationsNear(this.env.WX_DB, lat, lon, km, { owner: false }); }
+  /**
+   * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten
+   * eier): { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller
+   * null for ukjent, skjult og når kilden ikke svarer. Adressen til kilden går aldri ut.
+   */
+  async cameraImage(id) {
+    const r = await cameraImage(this.env, id, { owner: false });
+    if (!r || !r.ok) return null;
+    const at = Date.parse(r.headers.get('Last-Modified') || '');
+    return { type: r.headers.get('Content-Type'), body: await r.arrayBuffer(), at: Number.isFinite(at) ? at : null };
+  }
   /** Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå): schema/v1/lapse.json. */
   // at: UTC-sekunder, millisekunder eller ISO-tid. Uten eier: private stasjoner er aldri med.
   async lapse(lat, lon, at) { return lapseNear(this.env.WX_DB, lat, lon, { at: toSeconds(at), owner: false }); }

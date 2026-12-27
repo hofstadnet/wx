@@ -10,6 +10,7 @@
     "observations": { "args": ["station", "from", "to"], "returns": "[måling] (schema/v1/observation.json)" },
     "hours": { "args": ["stationIds", "from", "to"], "returns": "{ stasjon: [time] } (schema/v1/observation-hour.json)" },
     "stationsNear": { "args": ["lat", "lon", "km"], "returns": "[stasjon med distance_km], nærmest først" },
+    "cameraImage": { "args": ["id"], "returns": "{ type, body, at } (body ArrayBuffer, at ms eller null) eller null, bare kameraer alle innloggede ser" },
     "lapse": { "args": ["lat", "lon", "at"], "returns": "schema/v1/lapse.json" },
     "modelDay": { "args": ["cell", "date"], "returns": "{ day, queued } (schema/v1/model-day.json)" },
     "queueModelDays": { "args": ["pairs", "prio"], "returns": "antall nye i køen" },

@@ -87,6 +87,7 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 | `GET /api/v1/near?lat=…&lon=…&km=…` | Stasjonene innenfor `km` (standard 30, høyst 200), nærmest først, med `distance_km` |
 | RPC `hours([id, …], from, to)` | `{ id: [timer] }` for opptil 20 stasjoner og 366 dager, og høyst 50 000 stasjoner × timer per kall (for eksempel 6 stasjoner i et år eller 20 i 100 dager). Del opp større uttak. Stasjoner som ikke er synlige, er ikke med |
 | RPC `stationsNear(lat, lon, km)` | Som `/api/v1/near` |
+| RPC `cameraImage(id)` | Siste bilde fra et webkamera alle innloggede ser, som `/api/v1/cameras/<id>/image` uten eier: `{ type, body, at }` (`body` er en ArrayBuffer, `at` når bildet ble tatt i millisekunder eller `null`), eller `null`. Flylogg viser bildet på stedssiden |
 | `GET /api/v1/lapse?lat=…&lon=…&time=…` | Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå), `schema/v1/lapse.json`. Bare tall målt før tidspunktet: rå målinger fra de siste 90 minuttene, ellers hele timer som var over. Skybasen trenger bare én stasjon |
 | RPC `lapse(lat, lon, at)` | Som `/api/v1/lapse`, med `at` i UTC-sekunder, millisekunder eller som ISO-tid. Private stasjoner er aldri med |
 | RPC `modelDay(cell, date)` | `{ day, queued }`: modellværet for ruta og dagen ([model-day](../schema/v1/model-day.json)), eller `day: null` og `queued` (prio i køen, eller `null` når dagen ikke er der) |
