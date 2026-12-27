@@ -1008,6 +1008,9 @@ body.hn-shell.split .nav.views { grid-column: 1; grid-row: 1; margin: 0; }
 body.hn-shell.split #overview { grid-row: 2; }
 body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) + 12px); height: calc(100dvh - var(--hn-top-h) - 100px - var(--banner-h, 0px)); }
 @media (max-width: 860px) { body.hn-shell #map { height: calc(100dvh - var(--hn-top-h) - var(--hn-bottom-h) - 24px - env(safe-area-inset-bottom) - var(--banner-h, 0px)); } }
+/* Den åpne forsiden med det felles toppfeltet: bunnteksten står inne i #login, så den flyttes like mye som main */
+body.hn-shell .pub-foot { margin-left: var(--hn-side-w); }
+@media (max-width: 860px) { body.hn-shell .pub-foot { margin-left: 0; padding-bottom: calc(var(--hn-bottom-h) + 14px + env(safe-area-inset-bottom)); } }
 .app-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; padding: 18px 14px 28px; color: var(--soft); font-size: 14px; }
 .app-foot a { color: var(--soft); }
 :root:not([data-theme="dark"]) .fc-on .grid-layer { mix-blend-mode: multiply; }

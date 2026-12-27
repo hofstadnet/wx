@@ -176,3 +176,13 @@ test('endepunktene gjennom Workeren: privat mellomlagring, ukjent del 404, Konto
   const r = await worker.fetch(new Request('http://localhost/api/produkt/v1/kort'), down);
   assert.ok(r.status === 503 || (await r.json()).cards?.length === 0);
 });
+
+test('menyen er gruppert, og hvert punkt har ikon', () => {
+  for (const u of [owner, basic]) {
+    const items = menu(u).items;
+    assert.ok(items.length <= 12);
+    assert.ok(items.every((i) => i.icon && i.group), JSON.stringify(items));
+  }
+  assert.deepEqual([...new Set(menu(owner).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været', 'Drift']);
+  assert.deepEqual([...new Set(menu(basic).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været']);
+});

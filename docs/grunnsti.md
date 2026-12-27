@@ -29,5 +29,6 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Felles toppfelt og meny (fellespakken v1 fra Konto):** alle sidene laster `konto/shell/v1/tokens.css`,
   `shell.css` og `public/shell.js`, som henter `api/produkt/v1/meny` og kaller `mountShell` (README i
   hofstadnet/account). Uten innlogging, eller når Konto ikke svarer og `src/konto.js` gir tomme filer, står Værets eget
-  toppfelt og fargene i `style.css` (`:where(:root)`) igjen. På forsiden flyttes Liste, Kart, Begge og oppdater-knappen
-  til over innholdet på PC; på mobil har bunnmenyen Stasjoner og Kart.
+  toppfelt og fargene i `style.css` (`:where(:root)`) igjen. Den åpne forsiden får samme toppfelt med bare «Logg inn» i
+  menyen. Liste og Kart står i menyen (Stasjoner, Kart) og gjentas ikke på siden; «Liste og kart» (Begge) og
+  oppdater-knappen står over innholdet på PC.
