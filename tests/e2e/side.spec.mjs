@@ -986,6 +986,18 @@ test('webkamera: med 30 dagers lagring kan perioden byttes mellom 24 t, 7 d og 3
   await expect(dlg.locator('.cam-tl-when')).toHaveText(/^\d+\.\d+\. kl\. \d\d:\d\d$/);
 });
 
+test('webkamera: bildene hentes relativt, så siden virker under en sti (som /vaeret/)', async ({ page, api }) => {
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('.cam-strip img.cam-img').first()).toHaveJSProperty('complete', true);
+  const r = await page.evaluate(async () => {
+    const { apiPath } = await import('/camera.js');
+    return [apiPath('/api/v1/cameras/k/image'), new URL(apiPath('/api/v1/cameras/k/image'), 'https://example.invalid/vaeret/').pathname, apiPath('https://x.example.invalid/a')];
+  });
+  expect(r).toEqual(['api/v1/cameras/k/image', '/vaeret/api/v1/cameras/k/image', 'https://x.example.invalid/a']);
+  const used = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname).filter((p) => p.includes('/cameras/')));
+  expect(used.length).toBeGreaterThan(0);
+});
+
 test('webkamera: tiden i tidslinja sier i dag, i går eller dato', async ({ page, api }) => {
   await page.goto('/');
   const r = await page.evaluate(async () => {
