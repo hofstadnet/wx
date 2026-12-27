@@ -1211,6 +1211,9 @@ async function main() {
   }).catch(() => {});
   const meP = get('api/me').then((m) => {
     me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner;
+    // Nivået fra Konto: uten all historikk kan egne datoer bare velges for de siste dagene (serveren håndhever det også)
+    const days = m?.limits?.history_days;
+    if (days) for (const i of document.querySelectorAll('#custom-range input[type=date]')) i.min = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
     // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
     window.HnSso?.signedIn();
     // Registreres først etter innlogging, så service workeren aldri lagrer innloggingssiden

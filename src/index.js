@@ -7,6 +7,7 @@
 
 import { isKontoPath, konto } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
+import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut } from './levels.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -76,7 +77,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req)) return json({ error: 'Ingen tilgang' }, 403);
   try {
-    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), version: VERSION });
+    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
       // Hurtiglager per visning; feiler databasen, gis forrige liste i inntil ti minutter (src/stationcache.js)
@@ -94,14 +95,15 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/))) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
-      const from = p.has('from') ? toUnix(p.get('from')) : to - 86400;
+      // Historikken bakover etter nivået (src/levels.js)
+      const from = clampFrom(limitsOf(user), p.has('from') ? toUnix(p.get('from')) : to - 86400, Math.floor(Date.now() / 1000));
       const obs = await observations(env.WX_DB, m[1], from, to, { owner: viewerOf(user) });
       return obs ? json(obs) : json({ error: 'Ikke funnet' }, 404);
     }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/hours$/))) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
-      const from = p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400;
+      const from = clampFrom(limitsOf(user), p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400, Math.floor(Date.now() / 1000));
       const h = (await hours(env.WX_DB, [m[1]], from, to, { owner: viewerOf(user) }))[m[1]];
       return h ? json(h) : json({ error: 'Ikke funnet' }, 404);
     }
@@ -112,7 +114,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (!(await stationVisible(env.WX_DB, id, viewerOf(user)))) return json({ error: 'Ikke funnet' }, 404);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
-        if (m[2] === 'forecast') return json(await env.FC.ahead(id));
+        if (m[2] === 'forecast') return json(trimAhead(await env.FC.ahead(id), forecastUntil(limitsOf(user))));
         const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 7);
         return json(await env.FC.verify(id, since));
       } catch {
@@ -125,11 +127,13 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (!(await stationVisible(env.WX_DB, id, viewerOf(user)))) return json({ error: 'Ikke funnet' }, 404);
       const model = q.get('model'), date = q.get('date');
       if ((model != null && !/^[a-z0-9-]{2,20}$/.test(model)) || (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return json({ error: 'ugyldig model eller date' }, 400);
+      // En dag utenfor nivået finnes ikke for brukeren (src/levels.js)
+      if (date != null && !dateAllowed(limitsOf(user), date)) return json({ error: 'Ikke funnet' }, 404);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
         if (m[2] === 'thermal-verify') return json(await env.FC.thermalVerify(id));
         const r = await env.FC.sounding(id, { model, date });
-        return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
+        return r ? json(trimAhead(r, forecastUntil(limitsOf(user)))) : json({ error: 'Ikke funnet' }, 404);
       } catch (e) {
         if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model eller date' }, 400);
         return json({ error: 'Varslene svarer ikke nå' }, 503);
@@ -142,7 +146,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (!bbox || (model != null && !/^[a-z0-9-]{2,20}$/.test(model))) return json({ error: 'ugyldig bbox eller model' }, 400);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
-        return json(await env.FC.area(bbox, { model }));
+        return json(trimAhead(await env.FC.area(bbox, { model }), forecastUntil(limitsOf(user))));
       } catch (e) {
         if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model' }, 400);
         return json({ error: 'Varslene svarer ikke nå' }, 503);
@@ -156,7 +160,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
         const r = await env.FC.soundingAt(lat, lon, { model });
-        return r ? json(r) : json({ error: 'Punktet er utenfor området' }, 404);
+        return r ? json(trimAhead(r, forecastUntil(limitsOf(user)))) : json({ error: 'Punktet er utenfor området' }, 404);
       } catch (e) {
         if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model' }, 400);
         return json({ error: 'Varslene svarer ikke nå' }, 503);
@@ -164,18 +168,24 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     // Heldekkende varselkart fra en åpen karttjeneste (src/fields.js). Kilden står bare i databasen. Flisene ligger
     // under /api/v1/overlay/, som ikke har fartsgrensen for API-et i sonen.
-    if (req.method === 'GET' && path === '/api/v1/fields') return json(await fieldsInfo(env));
+    if (req.method === 'GET' && path === '/api/v1/fields') return json(await fieldsInfo(env, { until: forecastUntil(limitsOf(user)) }));
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/fields\/([a-z0-9-]{1,20})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/))) {
       try {
-        const r = await fieldTile(env, { id: m[1], z: +m[2], x: +m[3], y: +m[4], t: url.searchParams.get('t') });
+        const r = await fieldTile(env, { id: m[1], z: +m[2], x: +m[3], y: +m[4], t: url.searchParams.get('t') }, { until: forecastUntil(limitsOf(user)) });
         return r || json({ error: 'ugyldig flis' }, 400);
       } catch {
         return new Response(null, { status: 502 });
       }
     }
     // Kartlaget med termikk fra en ekstern kilde (src/overlay.js). Kilden står bare i databasen.
-    if (req.method === 'GET' && path === '/api/v1/overlay') return json(await overlayInfo(env));
+    if (req.method === 'GET' && path === '/api/v1/overlay') {
+      // Bare dagene nivået gir (src/levels.js); uten «forecast:all» i dag og i morgen
+      const info = await overlayInfo(env), lim = limitsOf(user);
+      return json(lim.forecastAll ? info : { ...info, days: info.days.filter((d) => dateAllowed(lim, d.date)) });
+    }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/(\d)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\/(\d{2})\.png$/))) {
+      // Dag 0 er i dag hos kilden. Uten «forecast:all» bare i dag og i morgen.
+      if (!limitsOf(user).forecastAll && +m[1] > 1) return new Response(null, { status: 404 });
       try {
         const r = await overlayTile(env, { day: +m[1], z: +m[2], x: +m[3], y: +m[4], hour: +m[5], g: url.searchParams.get('g') });
         return r || json({ error: 'ugyldig flis' }, 400);
