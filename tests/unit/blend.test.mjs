@@ -148,10 +148,14 @@ test('testen: vekter fra månedene før, sammenlignet med hver modell og den bes
   // En måned etter TEST_FROM som ville gitt helt andre vekter, skal ikke telle
   await db.prepare("INSERT INTO fc_verify (point, model, lead_d, var, month, n, se, sae, sse, hit) VALUES ('p', 'm_one', 1, 'wind', ?, 9999, 0, 0, 0, 0)").bind(TEST_FROM).run();
   for (const r of rows) await db.prepare('INSERT INTO fc_day (point, model, date, lead_d, data, at, verified) VALUES (?, ?, ?, 1, ?, 0, 1)').bind('p', r.model, r.date, JSON.stringify(r.data)).run();
+  // Et sted med testmånedene, men ennå uten læringsdata, venter og tas ikke som ferdig
+  for (const r of rows) await db.prepare('INSERT INTO fc_day (point, model, date, lead_d, data, at, verified) VALUES (?, ?, ?, 1, ?, 0, 1)').bind('q', r.model, r.date, JSON.stringify(r.data)).run();
   const e = { FC_DB: db, WX: { hours: async () => ({ p: [...obs].map(([t, o]) => ({ time: new Date(t * 1000).toISOString(), ...o })) }) } };
   const res = await evaluate(e, { models: M, now: Date.UTC(2026, 11, 20) });
   assert.deepEqual(res, { points: 1, done: 1 });
-  assert.deepEqual(await evaluate(e, { models: M, now: Date.UTC(2026, 11, 20, 1) }), { points: 0, done: 1 }, 'samme sted ikke to ganger');
+  assert.deepEqual(await evaluate(e, { models: M, now: Date.UTC(2026, 11, 20, 1) }), { points: 0, done: 1 }, 'samme sted ikke to ganger, og q venter');
+  await db.prepare("INSERT INTO fc_verify (point, model, lead_d, var, month, n, se, sae, sse, hit) VALUES ('q', 'm_one', 1, 'wind', '2026-07', 10, 0, 0, 0, 0)").run();
+  assert.deepEqual(await evaluate(e, { models: M, now: Date.UTC(2026, 11, 20, 2) }), { points: 1, done: 2 }, 'q tas når læringsdataene finnes');
   const t = evalTable(JSON.parse((await db.prepare("SELECT v FROM fc_kv WHERE k = 'blend-eval'").first()).v));
   for (const v of Object.keys(t.vars)) t.vars[v] = t.vars[v].map((x) => ({ ...x, model: modelName(x.model) }));
   assert.ok(evalSchema(t), JSON.stringify(evalSchema.errors));

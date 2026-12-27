@@ -230,8 +230,11 @@ export async function evaluate(env, { models, now = Date.now(), limit = EVAL_POI
     st = { test_from: TEST_FROM, test_to: TEST_TO, started: new Date(now).toISOString(), updated: null, points: [], sums: {} };
   }
   const from = TEST_FROM + '-01', toD = new Date(Date.UTC(+TEST_TO.slice(0, 4), +TEST_TO.slice(5, 7), 0)).toISOString().slice(0, 10);
-  const cand = (await db.prepare(`SELECT DISTINCT point FROM fc_day WHERE lead_d = 1 AND date BETWEEN ?1 AND ?2 AND verified = 1`)
-    .bind(from, toD).all()).results.map((x) => x.point).filter((p) => !st.points.includes(p)).sort().slice(0, limit);
+  // Bare steder som har læringsdata fra før testmånedene. Læringen henter bakover fra september, så testmånedene kommer
+  // først: uten dette ble stedene merket som ferdige før de hadde noe å lære av.
+  const cand = (await db.prepare(`SELECT DISTINCT point FROM fc_day WHERE lead_d = 1 AND date BETWEEN ?1 AND ?2 AND verified = 1
+    AND point IN (SELECT DISTINCT point FROM fc_verify WHERE month < ?3)`)
+    .bind(from, toD, TEST_FROM).all()).results.map((x) => x.point).filter((p) => !st.points.includes(p)).sort().slice(0, limit);
   const pool = await poolRows(db, TEST_FROM);
   for (const id of cand) {
     const own = (await db.prepare('SELECT model, lead_d, var, month, n, se, sae, sse FROM fc_verify WHERE point = ?1 AND month < ?2').bind(id, TEST_FROM).all()).results;
