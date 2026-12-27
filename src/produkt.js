@@ -71,16 +71,16 @@ const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour:
 export function menu(user) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, items: [] };
   const items = [
-    { id: 'stasjoner', label: 'Stasjoner', href: '#/liste' },
-    { id: 'kart', label: 'Kart', href: '#/kart' },
-    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html' },
-    { id: 'termikk', label: 'Termikk', href: 'termikk.html' },
-    { id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder' },
+    { id: 'stasjoner', label: 'Stasjoner', href: '#/liste', icon: 'liste' },
+    { id: 'kart', label: 'Kart', href: '#/kart', icon: 'kart' },
+    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html', icon: 'sol' },
+    { id: 'termikk', label: 'Termikk', href: 'termikk.html', icon: 'graf' },
+    { id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg' },
   ];
   if (user.owner) {
-    items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html' },
-      { id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html' },
-      { id: 'drift', label: 'Drift', href: 'status.html' });
+    items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html', icon: 'tid' },
+      { id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html', icon: 'innstillinger' },
+      { id: 'drift', label: 'Drift', href: 'status.html', icon: 'status' });
   }
   return { v: PRODUKT_VERSION, items: items.slice(0, 8) };
 }

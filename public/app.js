@@ -1239,7 +1239,7 @@ async function main() {
     // Den felles statussiden for alle sidene
     const sl = $('#hub-status-link'); sl.href = `https://${location.hostname.replace(/^wx\./, 'status.')}/`; sl.hidden = false;
     // Den felles personvernsiden på hovedsiden, avsnittet om Været
-    for (const a of [$('#privacy-link'), $('#foot-privacy')]) { a.href = `https://${location.hostname.replace(/^wx\./, '')}/personvern/#vaeret`; a.hidden = false; }
+    for (const a of [$('#privacy-link'), $('#foot-privacy'), $('#app-privacy')]) { a.href = `https://${location.hostname.replace(/^wx\./, '')}/personvern/#vaeret`; a.hidden = false; }
   }
   let out = false;
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.

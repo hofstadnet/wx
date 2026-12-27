@@ -1182,3 +1182,14 @@ test('kartet er mørkt i mørk visning og som før i lys, og kilden sier at farg
   await page.locator('.map-credit .mc-btn').click();
   await expect(page.locator('#mc-panel .mc-dark')).toBeHidden();
 });
+
+test('fellespakken: svarer ikke Konto, står Værets eget toppfelt igjen med Liste, Kart og oppdater', async ({ page, api }) => {
+  await page.route('**/api/produkt/v1/meny', (r) => r.fulfill({ json: { v: 1, items: [{ id: 'stasjoner', label: 'Stasjoner', href: '#/liste' }] } }));
+  await page.goto('/');
+  await expect(page.locator('#overview')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.locator('body.hn-shell')).toHaveCount(0);
+  await expect(page.locator('header[data-hn-top].top a[data-view="list"]')).toHaveCount(1);
+  await expect(page.locator('header[data-hn-top] #refresh')).toHaveCount(1);
+  await expect(page.locator('.nav.views')).toHaveCount(0);
+});

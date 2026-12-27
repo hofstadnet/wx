@@ -43,6 +43,11 @@
           },
           "primary": {
             "type": "boolean"
+          },
+          "icon": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "description": "Navnet på ikonet i fellespakken (konto/shell/v1/icons.js)"
           }
         }
       }

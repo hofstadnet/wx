@@ -39,3 +39,28 @@ test('uten Konto får toppfeltet tomme filer, ikke feil', async () => {
   assert.equal(await c.text(), '');
   assert.equal((await konto(req('/konto/'), {})).status, 503);
 });
+
+test('fellespakken v1 får også tomme filer når Konto svikter, og sidene har reserve for den', async () => {
+  const down = { ACCOUNT: { handle: async () => new Response('nede', { status: 503 }) } };
+  for (const p of ['/konto/shell/v1/shell.js', '/konto/shell/v1/tokens.css', '/konto/shell/v1/shell.css', '/konto/shell/v1/fonts/fonts.css']) {
+    const r = await konto(req(p), down);
+    assert.equal(r.status, 200, p);
+    assert.equal(await r.text(), p.endsWith('.js') ? 'export async function mountShell() { return { me: null }; }\n' : '', p);
+  }
+  assert.equal((await konto(req('/konto/shell/v1/../../x.js'), down)).status, 503);
+  assert.equal(await (await konto(req('/konto/shell/chip.js'), down)).text(), 'export {};\n');
+  // Hver side laster pakken, men har det gamle toppfeltet og fargene som reserve (public/shell.js, public/style.css)
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../public/style.css', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../../public/shell.js', import.meta.url), 'utf8');
+  assert.match(css, /:where\(:root\) \{/);
+  assert.match(js, /typeof mod\.mountShell !== 'function'/);
+  assert.match(js, /classList\.contains\('hn-shell'\)/);
+  for (const f of ['index', 'flyvaer', 'termikk', 'klaff', 'stasjoner', 'status', 'tokener']) {
+    const html = readFileSync(new URL(`../../public/${f}.html`, import.meta.url), 'utf8');
+    assert.match(html, /href="konto\/shell\/v1\/tokens\.css"[\s\S]*href="style\.css"/, f);
+    assert.match(html, /<body class="hn[ "]/, f);
+    assert.match(html, /<header class="top" data-hn-top>[\s\S]*class="brand"[\s\S]*<\/header>\n\s*<nav data-hn-nav><\/nav>/, f);
+    assert.match(html, /src="shell\.js"/, f);
+  }
+});

@@ -26,3 +26,8 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Endringer fra den samlede siden:** `sameSiteWrite` i `src/access.js` godtar også opphavene i `APP_ORIGINS`.
   Publiseringen (`ci.yml`) setter den til `app.` på samme domene som `WX_HOSTNAME`, så lagring virker under `/vaeret/`
   (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden.
+- **Felles toppfelt og meny (fellespakken v1 fra Konto):** alle sidene laster `konto/shell/v1/tokens.css`,
+  `shell.css` og `public/shell.js`, som henter `api/produkt/v1/meny` og kaller `mountShell` (README i
+  hofstadnet/account). Uten innlogging, eller når Konto ikke svarer og `src/konto.js` gir tomme filer, står Værets eget
+  toppfelt og fargene i `style.css` (`:where(:root)`) igjen. På forsiden flyttes Liste, Kart, Begge og oppdater-knappen
+  til over innholdet på PC; på mobil har bunnmenyen Stasjoner og Kart.
