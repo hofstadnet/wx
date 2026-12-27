@@ -131,15 +131,15 @@ export const AIRSPACE = {
   notice: 'Luftrommet kan være ufullstendig eller utdatert. AIP og NOTAM gjelder alltid.',
   zones: [
     { id: 'z1', name: 'Prøveby TMA', type: 'TMA', typeLabel: 'Terminalområde', cls: 'D', lower: { value: 4500, unit: 'FT', ref: 'MSL' }, upper: { value: 105, unit: 'FL', ref: 'STD' },
-      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: { about: 'cls', other: 'C', was: null }, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
+      lo: 1372, hi: 3200, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: { about: 'cls', other: 'C', was: null }, aip: null, poly: [[8.5, 60.6], [10.5, 60.6], [10.5, 61.8], [8.5, 61.8]] },
     { id: 'z2', name: 'Prøvefelt D', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
-      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, aip: { edition: 'utgave-1', changed: ['øvre grense'] }, poly: [[9.3, 61.1], [9.7, 61.1], [9.7, 61.3], [9.3, 61.3]] },
     { id: 'x-z3', name: 'Prøvefelt U', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'MSL' }, upper: { value: 2000, unit: 'FT', ref: 'MSL' },
-      lo: 0, hi: 610, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: true, check: { about: 'only', other: null, was: null }, poly: [[9.8, 61.0], [10.0, 61.0], [10.0, 61.1], [9.8, 61.1]] },
+      lo: 0, hi: 610, loGnd: false, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: true, check: { about: 'only', other: null, was: null }, aip: null, poly: [[9.8, 61.0], [10.0, 61.0], [10.0, 61.1], [9.8, 61.1]] },
     { id: 'z4', name: 'XX-D901 PRØVEFELT A', type: 'D', typeLabel: 'Fareområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 3000, unit: 'FT', ref: 'MSL' },
-      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[10.1, 61.4], [10.4, 61.4], [10.4, 61.6], [10.1, 61.6]] },
+      lo: 0, hi: 914, loGnd: true, hiGnd: false, byNotam: true, onRequest: false, activity: null, unconfirmed: false, check: { about: 'aip', other: 'omriss', was: 3.2 }, aip: null, poly: [[10.1, 61.4], [10.4, 61.4], [10.4, 61.6], [10.1, 61.6]] },
     { id: 'z5', name: 'XXT901 Ø1', type: 'MTA', typeLabel: 'Militært treningsområde', cls: null, lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 660, unit: 'FL', ref: 'STD' },
-      lo: 0, hi: 20117, loGnd: true, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: null, poly: [[10.6, 60.6], [11.2, 60.6], [11.2, 61.8], [10.6, 61.8]] },
+      lo: 0, hi: 20117, loGnd: true, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: null, aip: null, poly: [[10.6, 60.6], [11.2, 60.6], [11.2, 61.8], [10.6, 61.8]] },
   ],
 };
 

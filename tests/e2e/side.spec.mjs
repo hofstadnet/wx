@@ -599,6 +599,7 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await expect(pop.locator('li').nth(1)).toContainText('Prøveby TMA');
   await expect(pop.locator('li').nth(1)).toContainText('4500 ft (1370 m) – FL105 (ca. 3200 m)');
   await expect(pop.locator('li').nth(1)).toContainText('Den andre kilden sier klasse C. Sjekk AIP.');
+  await expect(pop.locator('li').nth(0)).toContainText('Rettet etter AIP: øvre grense.');
   await expect(page.locator('path.as-hl')).toHaveCount(1);
   await pop.locator('li').nth(1).click();
   await expect(page.locator('path.as-hl')).toHaveCount(1);
