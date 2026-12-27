@@ -2,13 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:wx:schema:v1:takeoffs",
   "title": "Startstedene ved en stasjon",
-  "description": "GET /api/v1/stations/{id}/takeoffs: hovedstartene i Flylogg innen km fra stasjonen (felles regel med stedssiden i Flylogg), nærmest først. available er false når Flylogg ikke svarer.",
+  "description": "GET /api/v1/stations/{id}/takeoffs: startstedene i Flylogg ved stasjonen. takeoffs: de stasjonen står på (hovedstarten innen 500 m og høyst 150 m høydeforskjell, felles regel med stedssiden i Flylogg). nearby: andre startsteder innen nearby_km, uten høydekrav. Nærmest først. available er false når Flylogg ikke svarer.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "available",
     "km",
-    "takeoffs"
+    "takeoffs",
+    "nearby_km",
+    "nearby"
   ],
   "properties": {
     "available": {
@@ -18,6 +20,45 @@
       "type": "number"
     },
     "takeoffs": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "elevation_m",
+          "distance_km"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,60}$",
+            "description": "Id-en til startstedet i Flylogg (#/flysted/<id>)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "elevation_m": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "distance_km": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "nearby_km": {
+      "type": "number"
+    },
+    "nearby": {
       "type": "array",
       "maxItems": 3,
       "items": {

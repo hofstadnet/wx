@@ -429,16 +429,33 @@ const takeoffCache = new Map();
 
 const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${String(km).replace('.', ',')} km`);
 
-/** Lenkene øverst på stasjonssiden. Tom og skjult når stasjonen ikke står på et startsted (innen 500 m og 150 m i høyde), eller Flylogg ikke svarer. */
-export function renderTakeoffs(nav, list, loc = location) {
+const takeoffLink = (t, loc) => {
+  const a = el('a', 'takeoff', null, el('strong', null, t.name), el('span', 'quiet', [kmText(t.distance_km), t.elevation_m != null ? `${t.elevation_m} moh` : null].filter(Boolean).join(' · ')));
+  a.href = takeoffHref(t.id, loc);
+  return a;
+};
+
+/**
+ * Øverst på stasjonssiden, to ting som holdes tydelig adskilt: «Står på startstedet» når stasjonen står på et startsted
+ * (innen 500 m og 150 m i høyde, felles regel med stedssiden i Flylogg), og en mindre linje «Startsteder i nærheten»
+ * (innen 5 km). Tom og skjult når ingen av delene finnes, eller Flylogg ikke svarer.
+ */
+export function renderTakeoffs(nav, { on = [], near = [] } = {}, loc = location) {
   nav.replaceChildren();
-  nav.hidden = !list.length;
-  if (!list.length) return;
-  nav.append(el('span', 'takeoffs-h', list.length > 1 ? 'Startsteder her' : 'Startsted her'));
-  for (const t of list) {
-    const a = el('a', 'takeoff', null, el('strong', null, t.name), el('span', 'quiet', [kmText(t.distance_km), t.elevation_m != null ? `${t.elevation_m} moh` : null].filter(Boolean).join(' · ')));
-    a.href = takeoffHref(t.id, loc);
-    nav.append(a);
+  nav.hidden = !on.length && !near.length;
+  if (on.length) {
+    const row = el('div', 'takeoffs-on', null, el('span', 'takeoffs-h', 'Står på startstedet'));
+    for (const t of on) row.append(takeoffLink(t, loc));
+    nav.append(row);
+  }
+  if (near.length) {
+    const row = el('div', 'takeoffs-near', null, el('span', 'takeoffs-h', on.length ? 'Andre startsteder i nærheten' : 'Startsteder i nærheten'));
+    for (const t of near) {
+      const a = el('a', 'takeoff-near', `${t.name} (${kmText(t.distance_km)})`);
+      a.href = takeoffHref(t.id, loc);
+      row.append(a);
+    }
+    nav.append(row);
   }
 }
 
@@ -449,8 +466,9 @@ export async function loadTakeoffs(root, s, isCurrent) {
   nav.hidden = true;
   try {
     const r = await get(`api/v1/stations/${encodeURIComponent(s.id)}/takeoffs`);
-    const list = r && r.available && Array.isArray(r.takeoffs) ? r.takeoffs : [];
-    if (r?.available) takeoffCache.set(s.id, list);
-    if (isCurrent()) renderTakeoffs(nav, list);
+    const ok = r && r.available;
+    const got = { on: ok && Array.isArray(r.takeoffs) ? r.takeoffs : [], near: ok && Array.isArray(r.nearby) ? r.nearby : [] };
+    if (ok) takeoffCache.set(s.id, got);
+    if (isCurrent()) renderTakeoffs(nav, got);
   } catch { /* uten startsteder vises siden som før */ }
 }
