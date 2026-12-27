@@ -2,7 +2,9 @@
    marineblått toppfelt og limegrønn aksent. Lyst tema for sollys, mørkt med dyp bakgrunn. Nivåene har farge,
    symbol og ord, så fargen aldri er eneste signal. Trykkflater på minst 44 px. */
 
-:root {
+/* Fargene og skriftene kommer fra fellespakken i Konto (konto/shell/v1/tokens.css). Variablene her er bare reserve når
+   Konto ikke svarer og fila er tom: :where() gir dem ingen vekt, så tokens.css alltid vinner når den er lastet. */
+:where(:root) {
   color-scheme: light;
   --lime: #C8F238; --marine: #12354A;
   --bg: #F2F5F7; --bg-2: #E9EFF3; --surface: #fff; --surface-2: #F8FAFB; --surface-3: #EEF2F4;
@@ -26,7 +28,7 @@
   --body: "Inter", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
 }
-:root[data-theme="dark"] {
+:where(:root[data-theme="dark"]) {
   color-scheme: dark;
   --bg: #0B141B; --bg-2: #0F1E29; --surface: #121E27; --surface-2: #17242E; --surface-3: #1E2D38;
   --ink: #E8F0F4; --text: #C2D0D8; --soft: #8FA2AE; --rule: #22323C; --line: #1B2932;
@@ -49,7 +51,7 @@
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 16px/1.45 var(--body); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; }
-:root[data-theme="dark"] body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
+:where(:root[data-theme="dark"]) body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
 main { max-width: 1180px; margin: 0 auto; padding: 12px 14px 48px; }
 a { color: var(--link); }
 h1, h2, h3 { font-family: var(--display); color: var(--ink); letter-spacing: -.02em; }
@@ -990,8 +992,24 @@ a.cam-row:hover { background: var(--surface-3); }
 .fc-on .fd-layer .leaflet-tile-container { opacity: .6; }
 :root[data-theme="dark"] .fc-on .fd-layer .leaflet-tile-container { opacity: .5; }
 /* Nivåmerket fra Konto (konto/shell/chip.js) */
-.hn-konto-slot{display:inline-flex;align-items:center}
-.hn-konto-slot[hidden]{display:none}
+/* Med det felles toppfeltet (shell.js): byttet mellom Liste, Kart og Begge står over innholdet, og bunnteksten under */
+.nav.views { display: flex; width: fit-content; margin: 0 0 12px; }
+/* På mobil har bunnmenyen Stasjoner og Kart, og siden oppdateres av seg selv hvert minutt */
+@media (max-width: 860px) { body.hn-shell .nav.views { display: none; } }
+/* Kartet fyller høyden under det felles toppfeltet og byttet (PC), eller mellom toppfeltet og bunnmenyen (mobil) */
+body.hn-shell #map { height: calc(100dvh - var(--hn-top-h) - 88px - var(--banner-h, 0px)); }
+/* Sidemenyen tar 232 px, så radene står i to kolonner først fra 1232 px, og aldri ved siden av kartet */
+@media (max-width: 1231px) { body.hn-shell .rows { display: block; } }
+body.hn-shell.split .rows { display: block; }
+@media (max-width: 1231px) { body.hn-shell .rows .row:nth-child(2) { border-top: 1px solid var(--line); } body.hn-shell .rows .row:nth-child(even) { border-left: 0; } }
+body.hn-shell.split .rows .row:nth-child(2) { border-top: 1px solid var(--line); }
+body.hn-shell.split .rows .row:nth-child(even) { border-left: 0; }
+body.hn-shell.split .nav.views { grid-column: 1; grid-row: 1; margin: 0; }
+body.hn-shell.split #overview { grid-row: 2; }
+body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) + 12px); height: calc(100dvh - var(--hn-top-h) - 100px - var(--banner-h, 0px)); }
+@media (max-width: 860px) { body.hn-shell #map { height: calc(100dvh - var(--hn-top-h) - var(--hn-bottom-h) - 24px - env(safe-area-inset-bottom) - var(--banner-h, 0px)); } }
+.app-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; padding: 18px 14px 28px; color: var(--soft); font-size: 14px; }
+.app-foot a { color: var(--soft); }
 :root:not([data-theme="dark"]) .fc-on .grid-layer { mix-blend-mode: multiply; }
 .leaflet-image-layer.grid-layer { image-rendering: auto; }
 #fc-map-note:empty { display: none; }
