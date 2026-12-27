@@ -1,0 +1,178 @@
+// Meny, kort og søk til den samlede siden (src/produkt.js) følger kontrakten (schema/v1/produkt-*.json) og viser aldri
+// mer enn Været selv: synlighet, unntak per person og grensene i nivået. Oppdiktede stasjoner.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { putStation, stations } from '../../src/api.js';
+import { storeObs } from '../../src/harvest.js';
+import { menu, cards, search, favList, windNow, sectorFit } from '../../src/produkt.js';
+import { viewerOf } from '../../src/viewer.js';
+import { osloDate } from '../../src/levels.js';
+import { memoryD1 } from './helpers.mjs';
+
+const load = (n) => JSON.parse(readFileSync(new URL(`../../schema/v1/${n}.json`, import.meta.url)));
+const ajv = new Ajv({ allErrors: true, strict: true });
+addFormats(ajv);
+for (const n of ['produkt-meny', 'produkt-kort', 'produkt-sok']) ajv.addSchema(load(n));
+const valid = (n, v) => {
+  const f = ajv.getSchema(`urn:wx:schema:v1:${n}`);
+  assert.ok(f(v), JSON.stringify(f.errors));
+};
+
+// Midt på dagen i juli, norsk tid 14:00
+const NOW = Date.UTC(2026, 6, 15, 12, 0, 0);
+const owner = { owner: true, email: 'eier@example.invalid' };
+const basic = { owner: false, level: 'basic', rights: [] };
+const vip = { owner: false, level: 'vip', rights: ['private', 'history:all', 'forecast:all'] };
+
+async function setup() {
+  const db = await memoryD1();
+  const sec = [{ from: 180, to: 270, quality: 'good' }];
+  await putStation(db, 'st-start', { name: 'Testtoppen', kind: 'official', site: 'takeoff', lat: 68.7, lon: 16.5, masl: 620, sectors: sec, visibility: 'all' });
+  await putStation(db, 'st-dal', { name: 'Testdalen', kind: 'official', lat: 68.6, lon: 16.4, masl: 40, visibility: 'all' });
+  await putStation(db, 'st-vip', { name: 'Testtoppen vest', kind: 'private', site: 'takeoff', lat: 68.71, lon: 16.4, masl: 600, sectors: sec, visibility: 'vip' });
+  await putStation(db, 'st-eier', { name: 'Eierstasjonen', kind: 'private', lat: 68.72, lon: 16.4, visibility: 'owner' });
+  await db.prepare("UPDATE stations SET number = 101, municipality = 'Testkommune' WHERE id = 'st-start'").run();
+  await db.prepare("UPDATE stations SET number = 102 WHERE id = 'st-dal'").run();
+  const t = NOW / 1000 - 300;
+  await storeObs(db, 'st-start', [{ time: t, wind_ms: 4.2, gust_ms: 6.1, dir_deg: 225 }]);
+  await storeObs(db, 'st-dal', [{ time: t, wind_ms: 10, gust_ms: 14, dir_deg: 90 }]);
+  await storeObs(db, 'st-vip', [{ time: t, wind_ms: 3, gust_ms: 4, dir_deg: 200 }]);
+  return db;
+}
+const listFor = (db, user) => stations(db, { owner: viewerOf(user) });
+
+function outlookFor(now = NOW) {
+  const day = (lead, score) => ({ date: osloDate(now + lead * 864e5), lead_d: lead, today: lead === 0, score, agree: 1, yes: [], models: 2, hours_n: 8, best: null, periods: [], wind_ms: 3, gust_max_ms: 5, dir_deg: 220, reason: null, corrected: false });
+  return {
+    generated: new Date(now).toISOString(), limits: {}, hours: [10, 18],
+    sites: [
+      { station: 'st-start', name: 'Testtoppen', lat: 68.7, lon: 16.5, elevation_m: 620, sectors: [], days: [day(0, 20), day(1, 30), day(2, 90)] },
+      { station: 'st-vip', name: 'Testtoppen vest', lat: 68.71, lon: 16.4, elevation_m: 600, sectors: [], days: [day(0, 70)] },
+    ],
+  };
+}
+
+test('menyen følger kontrakten, og bare eieren får administrasjonen', () => {
+  for (const u of [owner, basic, vip, null]) valid('produkt-meny', menu(u));
+  assert.deepEqual(menu(null).items, []);
+  assert.deepEqual(menu({ unavailable: true }).items, []);
+  const ids = (u) => menu(u).items.map((i) => i.id);
+  assert.ok(ids(owner).includes('oppsett') && ids(owner).includes('drift'));
+  assert.ok(!ids(basic).includes('oppsett') && !ids(vip).includes('klaff'));
+  // Tokener utstedes bare på wx.hofstad.net (beslutning 0002 i app)
+  for (const u of [owner, basic]) assert.ok(menu(u).items.every((i) => !/token/.test(i.href)));
+});
+
+test('favorittene fra ?fav= er gyldige id-er, uten like og høyst 20', () => {
+  assert.deepEqual(favList('st-a,st-a, st-b,,../x,ST,<b>'), ['st-a', 'st-b']);
+  assert.equal(favList(Array.from({ length: 30 }, (_, i) => `s-${i}`).join(',')).length, 20);
+  assert.deepEqual(favList(null), []);
+});
+
+test('vinden nå: tone etter styrke og sektor, flybart bare rett inn og innenfor grensene', () => {
+  const s = (o, sectors = [{ from: 180, to: 270, quality: 'good' }]) => ({ id: 'x', sectors, latest: { time: new Date(NOW - 300e3).toISOString(), ...o } });
+  assert.deepEqual(windNow(s({ wind_ms: 4.2, gust_ms: 6.1, dir_deg: 225 }), NOW), { value: '4 (6) m/s SV', tone: 'ok', flyable: true });
+  assert.equal(windNow(s({ wind_ms: 4, gust_ms: 5, dir_deg: 90 }), NOW).tone, 'bad');
+  assert.equal(windNow(s({ wind_ms: 7, gust_ms: 8, dir_deg: 225 }), NOW).tone, 'warn');
+  assert.equal(windNow(s({ wind_ms: 4, gust_ms: 5, dir_deg: 225, precip_mm: 0.4 }), NOW).flyable, false);
+  // Uten sektorer sier tonen ingenting om retningen, og det er aldri «flybart»
+  assert.deepEqual(windNow(s({ wind_ms: 3, gust_ms: 4, dir_deg: 10 }, null), NOW), { value: '3 (4) m/s N', tone: 'calm', flyable: false });
+  // Gammel måling
+  assert.equal(windNow({ id: 'x', latest: { time: new Date(NOW - 2 * 3600e3).toISOString(), wind_ms: 3 } }, NOW).tone, 'calm');
+  assert.equal(sectorFit(350, [{ from: 330, to: 20, quality: 'marginal' }]), 0.5);
+});
+
+test('kortene følger kontrakten, med toppkortet bare når en favoritt er flybar nå', async () => {
+  const db = await setup();
+  const list = await listFor(db, basic);
+  const out = cards(basic, list, { favs: ['st-start', 'st-dal'], outlook: outlookFor(), now: NOW });
+  valid('produkt-kort', out);
+  assert.deepEqual(out.cards.map((c) => c.id), ['flybart', 'favoritter', 'flyvaer']);
+  const [hero, fav] = out.cards;
+  assert.equal(hero.hero, true);
+  assert.equal(hero.value, 'Testtoppen');
+  assert.equal(hero.action.href, '#/stasjon/st-start');
+  assert.deepEqual(fav.rows.map((r) => [r.label, r.value, r.tone]), [['Testtoppen', '4 (6) m/s SV', 'ok'], ['Testdalen', '10 (14) m/s Ø', 'bad']]);
+  // Om natta, eller uten favoritter, ingen toppkort
+  const night = cards(basic, list, { favs: ['st-start'], now: Date.UTC(2026, 6, 15, 0, 10) });
+  assert.ok(!night.cards.some((c) => c.hero));
+  const none = cards(basic, list, { favs: [], now: NOW });
+  valid('produkt-kort', none);
+  assert.deepEqual(none.cards.map((c) => [c.id, c.kind]), [['favoritter', 'status']]);
+  assert.deepEqual(cards(null, list).cards, []);
+});
+
+test('kortene viser aldri stasjoner brukeren ikke ser, eller dager utenfor nivået', async () => {
+  const db = await setup();
+  const favs = ['st-vip', 'st-eier', 'st-start'];
+  const b = cards(basic, await listFor(db, basic), { favs, outlook: outlookFor(), now: NOW });
+  const text = JSON.stringify(b);
+  assert.ok(!text.includes('Testtoppen vest') && !text.includes('Eierstasjonen') && !text.includes('st-vip'));
+  // Basic ser i dag og i morgen: beste dag for Testtoppen er i morgen (30 %), ikke dagen etter (90 %)
+  const ol = b.cards.find((c) => c.id === 'flyvaer');
+  assert.deepEqual(ol.rows.map((r) => [r.label, r.value]), [['Testtoppen', 'I morgen 30 %']]);
+  const v = cards(vip, await listFor(db, vip), { favs, outlook: outlookFor(), now: NOW });
+  valid('produkt-kort', v);
+  assert.equal(v.cards[0].value, 'Testtoppen vest');
+  assert.ok(!JSON.stringify(v).includes('Eierstasjonen'));
+  // Unntak per person: skjult stasjon er borte også her
+  const deny = { ...vip, deny: ['station:101'] };
+  const d = cards(deny, await listFor(db, deny), { favs: ['st-start'], outlook: outlookFor(), now: NOW });
+  assert.ok(!JSON.stringify(d).includes('Testtoppen"'));
+  assert.ok(!JSON.stringify(d).includes('st-start'));
+});
+
+test('søket følger kontrakten og finner bare det brukeren ser', async () => {
+  const db = await setup();
+  const b = search(basic, await listFor(db, basic), 'testtop');
+  valid('produkt-sok', b);
+  assert.deepEqual(b.hits.map((h) => h.label), ['Testtoppen']);
+  assert.equal(b.hits[0].sub, 'Startsted · 620 moh · Testkommune');
+  assert.equal(b.hits[0].href, '#/stasjon/st-start');
+  assert.deepEqual(search(vip, await listFor(db, vip), 'testtop').hits.map((h) => h.label), ['Testtoppen', 'Testtoppen vest']);
+  assert.deepEqual(search(basic, await listFor(db, basic), '102').hits.map((h) => h.label), ['Testdalen']);
+  assert.deepEqual(search(basic, await listFor(db, basic), 'testkom').hits.map((h) => h.label), ['Testtoppen']);
+  assert.deepEqual(search(basic, await listFor(db, basic), 'e').hits, []);
+  assert.deepEqual(search(owner, await listFor(db, owner), 'eierst').hits.map((h) => h.label), ['Eierstasjonen']);
+  assert.deepEqual(search(null, [], 'test').hits, []);
+});
+
+test('endepunktene gjennom Workeren: privat mellomlagring, ukjent del 404, Konto nede gir 503', async () => {
+  const { register } = await import('node:module');
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) {
+    if (s === 'cloudflare:workers') return { url: 'data:text/javascript,export class WorkerEntrypoint {}', shortCircuit: true };
+    return next(s, c);
+  }`));
+  const { default: worker } = await import('../../src/index.js');
+  const { clearKontoCache } = await import('../../src/access.js');
+  clearKontoCache();
+  const db = await setup();
+  let fcCalls = 0;
+  const env = {
+    WX_DB: db, OWNER_EMAIL: 'eier@example.invalid', DEV_USER: 'pilot@example.invalid',
+    ACCOUNT: { access: async () => ({ ok: true, allowed: true, level: { id: 'basic' }, rights: [], deny: [] }) },
+    FC: { outlook: async () => { fcCalls++; throw new Error('nede'); } },
+  };
+  const get = (p) => worker.fetch(new Request(`http://localhost/api/produkt/v1/${p}`), env);
+  const m = await get('meny');
+  assert.equal(m.headers.get('Cache-Control'), 'private, max-age=60');
+  valid('produkt-meny', await m.json());
+  const k = await get('kort?fav=st-start,st-vip');
+  assert.equal(k.status, 200);
+  const kort = await k.json();
+  valid('produkt-kort', kort);
+  assert.equal(fcCalls, 1);
+  assert.ok(!kort.cards.some((c) => c.id === 'flyvaer'), 'uten varselmodulen kommer kortene uten flyværet');
+  assert.ok(!JSON.stringify(kort).includes('st-vip'));
+  const s = await (await get('sok?q=testd')).json();
+  valid('produkt-sok', s);
+  assert.deepEqual(s.hits.map((h) => h.label), ['Testdalen']);
+  assert.equal((await get('annet')).status, 404);
+  clearKontoCache();
+  const down = { ...env, ACCOUNT: { access: async () => { throw new Error('nede'); } } };
+  const r = await worker.fetch(new Request('http://localhost/api/produkt/v1/kort'), down);
+  assert.ok(r.status === 503 || (await r.json()).cards?.length === 0);
+});

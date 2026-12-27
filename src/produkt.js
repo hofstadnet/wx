@@ -1,0 +1,179 @@
+// Været som del av den samlede siden (app.hofstad.net): meny, kort til «I dag» og søk, etter kontrakten i
+// hofstadnet/app docs/produkt.md (schema/v1/produkt-*.json her). Bare tekst og tall; skallet bygger elementene selv.
+//
+// - Svarene bygger på stasjonslista for den som spør (synlighet og unntak per person, src/viewer.js) og grensene i
+//   nivået (src/levels.js), så de aldri viser mer enn Været selv gjør.
+// - Favorittene ligger bare i nettleseren (wx.favorites). Skallet sender dem med som ?fav=id1,id2.
+// - Ingen kildenavn: radene har bare stasjonens navn, som også vises i Været.
+
+import { dateAllowed, limitsOf, osloDate } from './levels.js';
+
+export const PRODUKT_VERSION = 1;
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const MAX_FAV = 20;
+// Samme grenser som flyværet i varselmodulen (fc/src/outlook.js LIMITS): snittvind, kast og forskjellen mellom dem
+export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_SPREAD: 3, WIND_BAD: 9, GUST_BAD: 12 };
+// En måling eldre enn dette er ikke «nå»
+export const FRESH_S = 3600;
+export const HERO_FRESH_S = 30 * 60;
+// Timene (norsk tid) toppkortet kan vises i, så det ikke sier «flybart» midt på natta
+const HERO_HOURS = [8, 20];
+const TZ = 'Europe/Oslo';
+
+const COMPASS = ['N', 'NNØ', 'NØ', 'ØNØ', 'Ø', 'ØSØ', 'SØ', 'SSØ', 'S', 'SSV', 'SV', 'VSV', 'V', 'VNV', 'NV', 'NNV'];
+const compass = (deg) => (deg == null ? '' : COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]);
+const round = (v) => (v == null ? null : Math.round(v));
+const href = (id) => `#/stasjon/${encodeURIComponent(id)}`;
+const nameOf = (s) => s.name || s.id;
+
+/** Favorittene fra ?fav=: gyldige id-er, uten like, høyst MAX_FAV. */
+export function favList(param) {
+  if (!param) return [];
+  return [...new Set(String(param).split(',').map((s) => s.trim()).filter((s) => ID.test(s)))].slice(0, MAX_FAV);
+}
+
+/** Hvor godt retningen passer: 1 i grønn sektor, 0,5 i gul, 0 utenfor, null uten sektorer eller retning. */
+export function sectorFit(dir, sectors) {
+  if (dir == null || !Array.isArray(sectors) || !sectors.length) return null;
+  let best = 0;
+  for (const s of sectors) {
+    const [from, to, q] = Array.isArray(s) ? s : [s?.from, s?.to, s?.quality];
+    if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+    const a = ((from % 360) + 360) % 360, b = ((to % 360) + 360) % 360, x = ((dir % 360) + 360) % 360;
+    if (a <= b ? x >= a && x <= b : x >= a || x <= b) best = Math.max(best, q === 'marginal' || q === 'yellow' ? 0.5 : 1);
+  }
+  return best;
+}
+
+/**
+ * Vinden nå på én stasjon: { value, tone, flyable }. tone etter styrke og sektor (ok, warn, bad, calm). flyable bare når
+ * målingen er fersk, vinden er innenfor grensene og retningen er rett inn i en grønn sektor.
+ */
+export function windNow(s, now = Date.now()) {
+  const o = s.latest;
+  const age = o?.time ? (now - Date.parse(o.time)) / 1000 : Infinity;
+  if (!o || o.wind_ms == null || !(age <= FRESH_S)) return { value: 'Ingen ferske målinger', tone: 'calm', flyable: false };
+  const w = o.wind_ms, g = o.gust_ms;
+  const value = `${round(w)}${g != null ? ` (${round(g)})` : ''} m/s${o.dir_deg != null ? ` ${compass(o.dir_deg)}` : ''}`;
+  let strength = 'ok';
+  if (w > LIMITS.WIND_BAD || (g != null && g > LIMITS.GUST_BAD)) strength = 'bad';
+  else if (w > LIMITS.WIND_MAX || (g != null && (g > LIMITS.GUST_MAX || g - w > LIMITS.GUST_SPREAD))) strength = 'warn';
+  const fit = sectorFit(o.dir_deg, s.sectors);
+  let tone = strength;
+  if (strength === 'ok') tone = fit == null ? 'calm' : fit === 1 ? 'ok' : fit === 0.5 ? 'warn' : 'bad';
+  const dry = !(o.precip_mm > 0);
+  return { value, tone, flyable: strength === 'ok' && fit === 1 && dry && age <= HERO_FRESH_S };
+}
+
+const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+
+/** Menyen for Været. Administrasjon og «dager som kan klaffe» bare for eieren. Tokener utstedes på egen adresse. */
+export function menu(user) {
+  if (!user || user.unavailable) return { v: PRODUKT_VERSION, items: [] };
+  const items = [
+    { id: 'stasjoner', label: 'Stasjoner', href: '#/liste' },
+    { id: 'kart', label: 'Kart', href: '#/kart' },
+    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html' },
+    { id: 'termikk', label: 'Termikk', href: 'termikk.html' },
+    { id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder' },
+  ];
+  if (user.owner) {
+    items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html' },
+      { id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html' },
+      { id: 'drift', label: 'Drift', href: 'status.html' });
+  }
+  return { v: PRODUKT_VERSION, items: items.slice(0, 8) };
+}
+
+const dayLabel = (date, today) => {
+  if (date === today) return 'I dag';
+  const d = Date.parse(`${date}T12:00:00Z`), t = Date.parse(`${today}T12:00:00Z`);
+  if (Math.round((d - t) / 864e5) === 1) return 'I morgen';
+  return new Date(d).toLocaleDateString('nb-NO', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+};
+const scoreTone = (p) => (p >= 60 ? 'ok' : p >= 30 ? 'warn' : 'calm');
+
+/** Kortet med flyværet: beste dag per startsted, favorittene først. null når varselet mangler. */
+export function outlookCard(outlook, { visible, favs, lim, now = Date.now() }) {
+  if (!outlook || !Array.isArray(outlook.sites)) return null;
+  const today = osloDate(now), fav = new Set(favs);
+  const best = [];
+  for (const site of outlook.sites) {
+    if (!visible.has(site.station)) continue;
+    const days = (site.days || []).filter((d) => d.score != null && d.date >= today && dateAllowed(lim, d.date, now));
+    if (!days.length) continue;
+    const top = days.reduce((a, b) => (b.score > a.score ? b : a));
+    best.push({ site, day: top, fav: fav.has(site.station) });
+  }
+  best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
+  const base = { id: 'flyvaer', title: 'Flyvær de neste dagene', priority: 60, href: 'flyvaer.html' };
+  const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
+  if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
+  return {
+    ...base, kind: 'list',
+    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: href(site.station) })),
+  };
+}
+
+/**
+ * Kortene til «I dag»: toppkortet «flybart på favoritt nå» (bare når det gjelder), favorittene nå og flyværet.
+ * list: stasjonene brukeren ser. outlook: flyværet fra varselmodulen, eller null.
+ */
+export function cards(user, list, { favs = [], outlook = null, now = Date.now() } = {}) {
+  if (!user || user.unavailable) return { v: PRODUKT_VERSION, cards: [] };
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const mine = favs.map((id) => byId.get(id)).filter(Boolean);
+  const out = [];
+  const winds = mine.map((s) => ({ s, w: windNow(s, now) }));
+  const h = osloHour(now);
+  const go = h >= HERO_HOURS[0] && h < HERO_HOURS[1] ? winds.filter((x) => x.w.flyable) : [];
+  if (go.length) {
+    const first = go[0];
+    out.push({
+      id: 'flybart', title: 'Flybart på favoritt nå', priority: 95, hero: true, kind: 'stat', href: href(first.s.id),
+      value: nameOf(first.s), unit: first.w.value,
+      note: `${go.length > 1 ? `Også ${go.slice(1, 3).map((x) => nameOf(x.s)).join(' og ')}. ` : ''}Vinden er innenfor grensene og rett inn i sektoren. Et grunnlag for egen vurdering.`,
+      action: { label: 'Se stasjonen', href: href(first.s.id) },
+    });
+  }
+  if (mine.length) {
+    out.push({
+      id: 'favoritter', title: 'Favoritter nå', priority: 80, kind: 'list', href: '#/liste',
+      rows: winds.slice(0, 5).map(({ s, w }) => ({ label: nameOf(s), value: w.value, tone: w.tone, href: href(s.id) })),
+    });
+  } else {
+    out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
+  }
+  const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now });
+  if (ol) out.push(ol);
+  return { v: PRODUKT_VERSION, cards: out.slice(0, 3) };
+}
+
+const SITE = { takeoff: 'Startsted', landing: 'Landing', mountain: 'Fjell', valley: 'Dal', coast: 'Kyst', road: 'Vei' };
+const fold = (s) => String(s ?? '').toLocaleLowerCase('nb').normalize('NFC');
+
+/** Søk blant stasjonene brukeren ser: navn, sted, kommune, fylke og stasjonsnummer. Minst 2 tegn, høyst 8 treff. */
+export function search(user, list, q) {
+  const term = fold(q).trim();
+  if (!user || user.unavailable || term.length < 2) return { v: PRODUKT_VERSION, hits: [] };
+  const scored = [];
+  for (const s of list) {
+    const name = fold(s.name);
+    let rank = null;
+    if (s.number != null && String(s.number) === term) rank = 0;
+    else if (name.startsWith(term)) rank = 1;
+    else if (name.split(/[\s-]+/).some((w) => w.startsWith(term))) rank = 2;
+    else if (name.includes(term)) rank = 3;
+    else if ([s.locality, s.municipality, s.county].some((v) => fold(v).startsWith(term))) rank = 4;
+    if (rank == null) continue;
+    scored.push({ s, rank: rank + (s.site === 'takeoff' ? 0 : 0.5) });
+  }
+  scored.sort((a, b) => a.rank - b.rank || String(a.s.name).localeCompare(String(b.s.name), 'nb'));
+  return {
+    v: PRODUKT_VERSION,
+    hits: scored.slice(0, 8).map(({ s }) => ({
+      kind: 'stasjon', label: nameOf(s), href: href(s.id),
+      sub: [SITE[s.site] || 'Stasjon', s.elevation_m != null ? `${round(s.elevation_m)} moh` : null, s.locality || s.municipality].filter(Boolean).join(' · '),
+    })),
+  };
+}
