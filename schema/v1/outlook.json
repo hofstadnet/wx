@@ -351,6 +351,13 @@
         },
         "auto": {
           "type": "boolean"
+        },
+        "from": {
+          "enum": [
+            "club",
+            "favorites"
+          ],
+          "description": "Hva auto valgte fra"
         }
       }
     },
