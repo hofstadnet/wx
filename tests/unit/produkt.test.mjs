@@ -195,7 +195,8 @@ test('startstedene ved en stasjon: fra Flylogg innen 5 km, renset, og bare for d
   const { takeoffsFor, cleanTakeoffs, clearTakeoffCache } = await import('../../src/takeoffs.js');
   const db = await setup();
   const asked = [];
-  const env = { WX_DB: db, FLIGHTS: { launchesNear: async (lat, lon, km, ele) => { asked.push([lat, lon, km, ele]); return [
+  const env = { WX_DB: db, FLIGHTS: { launchesNear: async (lat, lon, km, ele) => { asked.push([lat, lon, km, ele]); if (km === 5) return [
+    { id: 'teststart', name: 'Teststarten', elevation_m: 612, distance_km: 0.123 }, { id: 'nabo', name: 'Nabostarten', elevation_m: 300, distance_km: 2.44 }]; return [
     { id: 'teststart', name: 'Teststarten', lat: 68.7, lon: 16.5, elevation_m: 612.4, distance_km: 0.123 },
     { id: 'langt', name: 'For langt', distance_km: 0.9 }, { id: '<x>', name: 'Ugyldig', distance_km: 1 }] } } };
   clearTakeoffCache();
@@ -203,14 +204,15 @@ test('startstedene ved en stasjon: fra Flylogg innen 5 km, renset, og bare for d
   const ajv2 = new Ajv({ strict: true }); const v = ajv2.compile(load('takeoffs'));
   assert.ok(v(r), JSON.stringify(v.errors));
   assert.deepEqual(r.takeoffs, [{ id: 'teststart', name: 'Teststarten', elevation_m: 612, distance_km: 0.12 }]);
-  assert.deepEqual(asked, [[68.7, 16.5, 0.5, 620]], 'innen 500 m, med stasjonens høyde');
+  assert.deepEqual(asked, [[68.7, 16.5, 0.5, 620], [68.7, 16.5, 5, undefined]], 'på starten: innen 500 m med høyden; i nærheten: 5 km');
+  assert.deepEqual(r.nearby, [{ id: 'nabo', name: 'Nabostarten', elevation_m: 300, distance_km: 2.44 }], 'uten den stasjonen står på');
   await takeoffsFor(env, 'st-start', { owner: viewerOf(basic) });
-  assert.equal(asked.length, 1, 'hurtiglageret');
+  assert.equal(asked.length, 2, 'hurtiglageret');
   assert.equal(await takeoffsFor(env, 'st-vip', { owner: viewerOf(basic) }), null);
   assert.equal(await takeoffsFor(env, '../x', { owner: viewerOf(owner) }), null);
   clearTakeoffCache();
   const down = await takeoffsFor({ WX_DB: db, FLIGHTS: { launchesNear: async () => { throw new Error('nede'); } } }, 'st-start', { owner: viewerOf(basic) });
-  assert.deepEqual(down, { available: false, km: 0.5, takeoffs: [] });
+  assert.deepEqual(down, { available: false, km: 0.5, takeoffs: [], nearby_km: 5, nearby: [] });
   assert.equal((await takeoffsFor({ WX_DB: db }, 'st-start', { owner: viewerOf(basic) })).available, false);
   assert.deepEqual(cleanTakeoffs('x'), []);
 });

@@ -1004,7 +1004,11 @@ body.hn-shell .hn-foot { margin-left: var(--hn-side-w); }
 #fc-map-note:empty { display: none; }
 
 /* Startstedene ved stasjonen, øverst på stasjonssiden, med lenke til stedssiden i Flylogg */
-.takeoffs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 12px; }
+.takeoffs { display: grid; gap: 8px; margin: 4px 0 12px; }
+.takeoffs-on, .takeoffs-near { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.takeoffs-near { gap: 4px 14px; font-size: 14px; }
+.takeoffs-near .takeoffs-h { font-size: 10.5px; }
+.takeoff-near { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; display: inline-flex; align-items: center; }
 .takeoffs-h { font: 600 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--soft); margin-right: 2px; }
 .takeoff { display: inline-flex; align-items: baseline; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; border-radius: var(--r, 10px);
   background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--ink); text-decoration: none; }

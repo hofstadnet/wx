@@ -1209,7 +1209,7 @@ test('fellespakken: svarer ikke Konto, står Værets eget toppfelt igjen med Lis
 });
 
 test('stasjonssiden: startstedet innen 5 km står øverst med lenke til stedssiden i Flylogg', async ({ page, api }) => {
-  await page.route('**/api/v1/stations/testfjell/takeoffs', (r) => r.fulfill({ json: { available: true, km: 5, takeoffs: [{ id: 'teststart', name: 'Teststarten', elevation_m: 640, distance_km: 0.4 }] } }));
+  await page.route('**/api/v1/stations/testfjell/takeoffs', (r) => r.fulfill({ json: { available: true, km: 0.5, takeoffs: [{ id: 'teststart', name: 'Teststarten', elevation_m: 640, distance_km: 0.4 }], nearby_km: 5, nearby: [{ id: 'nabostart', name: 'Nabostarten', elevation_m: 300, distance_km: 2.4 }] } }));
   await page.route('**/api/v1/stations/feilstasjon/takeoffs', (r) => r.fulfill({ status: 503, json: { error: 'nede' } }));
   await page.goto('/#/stasjon/testfjell');
   const a = page.locator('#takeoffs a.takeoff');
@@ -1217,6 +1217,11 @@ test('stasjonssiden: startstedet innen 5 km står øverst med lenke til stedssid
   await expect(a).toContainText('Teststarten');
   await expect(a).toContainText('400 m · 640 moh');
   await expect(a).toHaveAttribute('href', /\/#\/flysted\/teststart\?fane=info$/);
+  // Står på startstedet og startsteder i nærheten er to adskilte linjer
+  await expect(page.locator('#takeoffs .takeoffs-on')).toContainText('Står på startstedet');
+  const near = page.locator('#takeoffs .takeoffs-near a');
+  await expect(near).toHaveText('Nabostarten (2,4 km)');
+  await expect(page.locator('#takeoffs .takeoffs-near')).toContainText('Andre startsteder i nærheten');
   // Svarer ikke Flylogg, vises ingenting
   await page.goto('/#/stasjon/feilstasjon');
   await expect(page.locator('#takeoffs')).toBeHidden();
