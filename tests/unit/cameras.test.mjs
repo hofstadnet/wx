@@ -85,7 +85,7 @@ test('bildet hentes gjennom Workeren med hurtiglager og uten noe fra brukeren, o
   assert.equal((await r.arrayBuffer()).byteLength, JPEG.length);
   assert.equal(asked[0].url, 'https://bilde.example.invalid/siste.jpg');
   assert.equal(asked[0].init.headers['User-Agent'], 'wx-test');
-  assert.equal(asked[0].init.redirect, 'manual');
+  assert.equal(asked[0].init.redirect, 'follow', 'videresending fra kameraet følges, bildet sjekkes uansett');
   assert.equal(asked[0].init.cf.cacheTtl, 300, 'halve takten');
   // Lenke-kameraer, private kameraer for andre, avslåtte, uten kreditering og ukjente: ingen henting
   for (const [id, owner] of [['kam-1', true], ['kam-1', false], ['kam-4', true], ['finnes-ikke', true], ['../x', true]]) {
@@ -102,6 +102,7 @@ test('kilden svarer ikke med et bilde: 502, og innholdet sendes ikke videre', as
     new Response(null, { status: 302, headers: { Location: 'https://annen.example.invalid/' } }),
     new Response(JPEG, { status: 404, headers: { 'Content-Type': 'image/jpeg' } }),
     new Response(JPEG, { headers: { 'Content-Type': 'image/svg+xml' } }),
+    new Response('<html>', { headers: { 'Content-Type': 'application/octet-stream' } }),
     new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(6 * 1024 * 1024) } }),
   ]) {
     const r = await cameraImage(env, 'kam-3', { fetcher: async () => res });
@@ -333,6 +334,15 @@ test('tidslinja med 30 dager: 20 dager gamle bilder vises, eldre enn 30 dager fe
   assert.equal(r.removed, 5, '31–35 dager gamle');
   const shots = await cameraShots(env, 'kam-3', { owner: true, now: t0 });
   assert.equal(shots.archive_h, 720);
-  assert.equal(shots.shots.length, 30);
+  assert.equal(shots.shots.length, 31, '30 dager gamle pluss det nye');
   assert.ok(await cameraShot(env, 'kam-3', String(t0 - 20 * 86400e3 - 3600e3), { owner: true, now: t0 }));
+});
+
+test('kameraer som sier image/jpg eller octet-stream: typen tas fra bytene', async () => {
+  const db = await setup();
+  for (const type of ['image/jpg', 'application/octet-stream', '']) {
+    const r = await cameraImage({ WX_DB: db }, 'kam-3', { fetcher: async () => new Response(JPEG, { headers: type ? { 'Content-Type': type } : {} }) });
+    assert.equal(r.status, 200, type);
+    assert.equal(r.headers.get('Content-Type'), 'image/jpeg');
+  }
 });

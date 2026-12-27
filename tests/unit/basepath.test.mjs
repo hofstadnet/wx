@@ -12,7 +12,7 @@ const ALLOWED = /^\/cdn-cgi\//;
 function rootPaths(text) {
   const out = [];
   // Attributter i HTML og strenger i JS som begynner med én skråstrek (ikke // og ikke /* kommentarer)
-  for (const m of text.matchAll(/(?:href|src|action)=["'](\/(?!\/)[^"']*)["']|["'`](\/[a-z][^"'`\s]*)["'`]/gi)) {
+  for (const m of text.matchAll(/(?:href|src|action)=["'](\/(?!\/)[^"']*)["']|["'`](\/[a-z#?][^"'`\s]*)["'`]/gi)) {
     const p = m[1] || m[2];
     if (!ALLOWED.test(p)) out.push(p);
   }
@@ -30,5 +30,7 @@ test('egne adresser i public/ er relative, så siden virker under en sti', () =>
 
 test('sjekken finner adresser fra roten og godtar relative', () => {
   assert.deepEqual(rootPaths('<link href="/style.css"> fetch(\'/api/v1/x\')'), ['/style.css', '/api/v1/x']);
+  // Lenker til ruter på forsiden må også være relative (./#/…), ellers havner de på forsiden til den samlede siden
+  assert.deepEqual(rootPaths('a.href = `/#/stasjon/${id}`'), ['/#/stasjon/${id}']);
   assert.deepEqual(rootPaths('<link href="style.css"> fetch(\'api/v1/x\') <a href="/cdn-cgi/access/logout">'), []);
 });

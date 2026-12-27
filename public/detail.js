@@ -1,6 +1,7 @@
 // Stasjonssiden: kortet øverst, og en graf per måletype kilden har i tidsrommet, med tabell under.
 
-import { el, svgEl, num, clock, get, HttpError, mergeRows, sinceLast } from './lib.js';
+import { el, svgEl, num, clock, get, HttpError, mergeRows, sinceLast, takeoffHref } from './lib.js';
+export { takeoffHref };
 import { compass, parseSectors } from './wind.js';
 import { loadModels, modelLabel, modelClass, creditNode, BLEND } from './models.js';
 
@@ -425,13 +426,6 @@ const takeoffCache = new Map();
  * Lenken til stedssiden i Flylogg. På den samlede siden (/vaeret/…) er Flylogg på samme adresse under /flylogg/, på
  * wx.<domene> er den på flights.<domene>, og ellers (lokalt) på flights.hofstad.net.
  */
-export function takeoffHref(id, loc = location) {
-  const hash = `#/flysted/${encodeURIComponent(id)}?fane=info`;
-  const m = /^(.*\/)vaeret\/$/.exec(loc.pathname.replace(/[^/]*$/, ''));
-  if (m) return `${loc.origin}${m[1]}flylogg/${hash}`;
-  const host = /^wx\./.test(loc.hostname) ? loc.hostname.replace(/^wx\./, 'flights.') : 'flights.hofstad.net';
-  return `https://${host}/${hash}`;
-}
 
 const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${String(km).replace('.', ',')} km`);
 

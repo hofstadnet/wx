@@ -1,7 +1,7 @@
 // Flyværet de neste dagene per startsted (GET /api/v1/outlook, regnet ut i varselmodulen, fc/src/outlook.js).
 // Viser bare det API-et gir. Grunnlag for egen vurdering, ikke et klarsignal.
 
-import { $, el, get, num, HttpError } from './lib.js';
+import { $, el, get, num, HttpError, loginNote } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 
@@ -52,7 +52,7 @@ export function thermalLine(site, day) {
 export function siteRow(site, day) {
   const li = el('li', 'ol-row');
   const a = el('a', 'ol-name', site.name || site.station);
-  a.href = `/#/stasjon/${encodeURIComponent(site.station)}`;
+  a.href = `./#/stasjon/${encodeURIComponent(site.station)}`;
   if (day.score == null) {
     li.append(el('div', 'ol-head', null, a, el('span', 'ol-score quiet', '–')), el('p', 'quiet ol-agree', REASON[day.reason] || 'ingen timer å vurdere'));
     return li;
@@ -114,7 +114,8 @@ async function load() {
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
     render();
   } catch (e) {
-    $('#ol-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se flyværet.'
+    if (e instanceof HttpError && e.status === 401) { loginNote($('#ol-status'), 'flyværet'); return; }
+    $('#ol-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
       : e instanceof HttpError ? 'Flyværet kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
   }
 }

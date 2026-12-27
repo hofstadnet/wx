@@ -1,6 +1,6 @@
 // Tokenene til API-et og MCP (src/tokenapi.js): lage, se og trekke tilbake. Selve tokenet vises bare én gang.
 
-import { $, el, get, send, HttpError } from './lib.js';
+import { $, el, get, send, HttpError, ownSiteOnly } from './lib.js';
 
 const status = (t) => { $('#token-status').textContent = t; };
 const date = (ms) => (ms ? new Date(ms).toLocaleDateString('nb-NO', { dateStyle: 'medium' }) : '–');
@@ -87,4 +87,4 @@ async function main() {
   }
 }
 
-main();
+if (!ownSiteOnly($('#denied'), 'tokener', 'Tokener')) main();

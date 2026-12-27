@@ -756,6 +756,7 @@ body.split #map { height: 100%; }
 .snd-w.w-hi .snd-arrow { stroke: var(--bad, var(--warn)); stroke-width: 2.5; }
 .snd-w.w-hi .snd-wv { fill: var(--warn); }
 .snd-step { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.snd-step[hidden] { display: none; }
 .sounding-page .snd-step button { min-height: 40px; min-width: 64px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 14px var(--body); cursor: pointer; }
 .sounding-page .snd-step button:disabled { opacity: .4; cursor: default; }
 .snd-when { flex: 1; text-align: center; font-weight: 600; }
@@ -1010,3 +1011,5 @@ body.hn-shell .hn-foot { margin-left: var(--hn-side-w); }
 .takeoff::after { content: '›'; color: var(--soft); }
 .takeoff:hover { box-shadow: var(--shadow-hi); }
 .takeoff .quiet { font-size: 13px; }
+a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
+#detail.missing > :not(.back):not(.detail-card) { display: none; }

@@ -2,7 +2,7 @@
 // Viser bare det API-et gir, og sier alltid hvor ofte dager med så høye poeng ble gode, og at en dag ingen fløy er
 // ukjent. På flyværsiden viser den bare lenken hit når eieren er logget inn.
 
-import { $, el, get, num, HttpError } from './lib.js';
+import { $, el, get, num, HttpError, takeoffHref, loginNote } from './lib.js';
 
 const dayName = (date, today) => {
   if (date === today) return 'I dag';
@@ -44,7 +44,10 @@ export function dayRow(day, today) {
 /** Ett sted: dagene, eller hvorfor det ikke finnes poeng, og hvordan prøven gikk. */
 export function siteBlock(site, today) {
   const li = el('li', 'ol-row');
-  li.append(el('div', 'ol-head', null, el('span', 'ol-name', site.name || site.id)));
+  // Stedet er et startsted i Flylogg (start_id hos kilden), så navnet lenker til stedssiden der
+  const name = /^\d{1,9}$/.test(String(site.id ?? '')) ? el('a', 'ol-name', site.name || site.id) : el('span', 'ol-name', site.name || site.id);
+  if (name.tagName === 'A') name.href = takeoffHref(`fl-${site.id}`);
+  li.append(el('div', 'ol-head', null, name));
   if (!site.ready) {
     const h = site.history;
     li.append(el('p', 'quiet ol-agree', `Ingen poeng ennå: ${site.reason}.${h ? ` Historikken har ${h.days} dager, ${h.flown} med turer og ${h.good} gode, i ${h.seasons} sesonger. Det trengs minst 15 gode dager i to sesonger.` : ''}`));
@@ -71,7 +74,8 @@ async function load() {
   try {
     render(await get('api/v1/klaff'));
   } catch (e) {
-    $('#kl-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se siden.'
+    if (e instanceof HttpError && e.status === 401) { loginNote($('#kl-status'), 'siden'); return; }
+    $('#kl-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
       : e instanceof HttpError && e.status === 404 ? 'Siden er bare for eieren.'
         : e instanceof HttpError ? 'Kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
   }

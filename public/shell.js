@@ -10,9 +10,11 @@
 //   finner dem på samme klasse og id).
 // - Driftsprikken er Værets egen helsesjekk (health): ok eller noe som ikke virker.
 
-async function getJson(url) {
+import { underPath } from './lib.js';
+
+async function getJson(url, ms = 1500) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 1500);
+  const t = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(url, { credentials: 'same-origin', redirect: 'manual', signal: ctl.signal, headers: { Accept: 'application/json' } });
     return r.ok ? await r.json() : null;
@@ -20,7 +22,8 @@ async function getJson(url) {
 }
 
 async function health() {
-  const r = await getJson('health');
+  // Helsesjekken spør databasen og kan bruke litt over et sekund i drift, så den får bedre tid enn menyen
+  const r = await getJson('health', 5000);
   return r == null ? undefined : r.ok ? 'ok' : 'degraded';
 }
 
@@ -56,6 +59,8 @@ function moveViews(top) {
   };
 }
 
+const OWN_ONLY = new Set(['oppsett', 'drift']);
+
 const LOGIN = [{ id: 'logg-inn', label: 'Logg inn', href: 'api/login', icon: 'konto' }];
 
 /** Venter til app.js har vist den åpne forsiden (body.logged-out), høyst ms. */
@@ -84,9 +89,13 @@ async function start() {
   let top = document.querySelector('[data-hn-top]');
   if (!top) return;
   const menu = await getJson('api/produkt/v1/meny');
-  let items = Array.isArray(menu?.items) ? menu.items : [];
+  // Under en sti er administrasjonen stengt, så de punktene vises bare på Værets egen adresse
+  let items = (Array.isArray(menu?.items) ? menu.items : []).filter((i) => !(underPath() && OWN_ONLY.has(i.id)));
   if (!items.length) {
-    top = await publicShell();
+    // Forsiden viser den åpne siden selv. Undersidene (Flyvær, Termikk …) får samme toppfelt med «Logg inn» når de
+    // er på nett og ikke får noen meny (ikke innlogget), så det finnes en vei inn.
+    if (document.querySelector('#login')) top = await publicShell();
+    else if (!navigator.onLine) top = null;
     if (!top) return;
     items = LOGIN;
   }

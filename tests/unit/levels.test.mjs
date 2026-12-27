@@ -92,8 +92,18 @@ test('Basic: målinger bare 7 døgn bakover og varsel bare i dag og i morgen', a
   const me = await (await worker.fetch(get('/api/me'), env)).json();
   assert.equal(me.limits.history_days, 7);
   assert.ok(me.limits.forecast_until);
+  // Termikk er ikke med i Basic (rettigheten «thermal»), verken for en stasjon eller et punkt på kartet
+  for (const path of ['/api/v1/stations/apen-1/thermal', '/api/v1/stations/apen-1/thermal-verify', '/api/v1/sounding?lat=61&lon=9']) {
+    const r = await worker.fetch(get(path), env);
+    assert.equal(r.status, 403, path);
+    assert.equal((await r.json()).code, 'level');
+  }
+});
+
+test('med termikk i nivået: en dag utenfor nivået finnes ikke', async () => {
+  const { env } = await setup(['thermal']);
   const r = await worker.fetch(get('/api/v1/stations/apen-1/thermal?date=2020-01-01'), env);
-  assert.equal(r.status, 404, 'en dag utenfor nivået finnes ikke');
+  assert.equal(r.status, 404);
 });
 
 test('Premium: all historikk og alle varseldager', async () => {

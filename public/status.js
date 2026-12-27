@@ -1,7 +1,7 @@
 // Driftsstatus for eieren (GET /api/admin/status, src/status.js). Bare tall om systemet: jobber, kilder per format,
 // svartider og feil, størrelse og sikkerhetskopi. Kildene vises med id fra databasen, aldri adressen.
 
-import { $, el, num, svgEl, ageText, get, send, HttpError } from './lib.js';
+import { $, el, num, svgEl, ageText, get, send, HttpError, ownSiteOnly } from './lib.js';
 
 const JOB_TEXT = {
   harvest: 'Innsamling fra kildene', model: 'Modellvær', rollup: 'Timeverdier', health: 'Kontroll av stasjonene og varsel',
@@ -164,4 +164,4 @@ $('#st-measure').addEventListener('click', async (ev) => {
   ev.target.disabled = true;
   try { await send('POST', 'api/admin/status', {}); await load(); } catch (e) { $('#st-msg').textContent = e.message; } finally { ev.target.disabled = false; }
 });
-load();
+if (!ownSiteOnly($('#denied'), 'status', 'Driftsstatusen')) load();
