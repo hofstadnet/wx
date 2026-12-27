@@ -3,26 +3,215 @@
   "$id": "urn:wx:schema:v1:fields",
   "title": "Heldekkende varselkart",
   "type": "object",
-  "required": ["enabled", "layers"],
+  "required": [
+    "enabled",
+    "layers"
+  ],
   "properties": {
-    "enabled": { "type": "boolean" },
-    "name": { "type": "string", "description": "Kreditering av kilden, fra databasen" },
-    "url": { "type": "string", "format": "uri" },
-    "model": { "type": ["string", "null"] },
-    "minZoom": { "type": "integer" },
-    "maxZoom": { "type": "integer" },
-    "from": { "type": "string", "description": "Første time, ISO UTC" },
-    "to": { "type": "string", "description": "Siste time, ISO UTC" },
+    "enabled": {
+      "type": "boolean"
+    },
+    "name": {
+      "type": "string",
+      "description": "Kreditering av kilden, fra databasen"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "minZoom": {
+      "type": "integer"
+    },
+    "maxZoom": {
+      "type": "integer"
+    },
+    "from": {
+      "type": "string",
+      "description": "Første time, ISO UTC"
+    },
+    "to": {
+      "type": "string",
+      "description": "Siste time, ISO UTC"
+    },
     "layers": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "label", "unit", "legend"],
+        "required": [
+          "id",
+          "label",
+          "unit",
+          "legend"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,20}$" },
-          "label": { "type": "string" },
-          "unit": { "type": "string" },
-          "legend": { "type": "array", "items": { "type": "object", "required": ["color", "label"], "properties": { "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "label": { "type": "string" } } } }
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,20}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "legend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "color",
+                "label"
+              ],
+              "properties": {
+                "color": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-f]{6}$"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "scale": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "min",
+              "max",
+              "clear_below"
+            ],
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "clear_below": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Fargeskalaen i visningsenheten: fargene i legend fordelt likt fra min til max"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "model_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Modellen i varselmodulen som kartet fra karttjenesten tilhører"
+    },
+    "models": {
+      "type": "array",
+      "description": "Kart fra modellfilene (src/gridmaps.js), ett rutenett per time",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "run",
+          "grid",
+          "fields",
+          "have",
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,30}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credit_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run": {
+            "type": "string"
+          },
+          "grid": {
+            "type": "object",
+            "required": [
+              "n",
+              "w",
+              "d",
+              "ni",
+              "nj"
+            ],
+            "properties": {
+              "n": {
+                "type": "number"
+              },
+              "w": {
+                "type": "number"
+              },
+              "d": {
+                "type": "number"
+              },
+              "ni": {
+                "type": "number"
+              },
+              "nj": {
+                "type": "number"
+              }
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "offset",
+                "scale"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "have": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         },
         "additionalProperties": false
       }

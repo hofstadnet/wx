@@ -19,9 +19,11 @@ import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.j
 import { soundingAt } from './point.js';
 import { areaAhead } from './area.js';
 import { klaffJob, importFlyDays, readKlaff } from './klaff.js';
+import { gridJob } from './gridmaps.js';
 
 // Bare FcApi og default eksporteres: Workers godtar bare håndterere og klasser som navngitte eksporter.
 const VERSION = 1;
+const GRID_CRON = '*/10 * * * *';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[A-Za-z0-9_:.*-]{1,80}$/;
 const modelId = (m) => modelApiId(m);
@@ -219,5 +221,9 @@ export class FcApi extends WorkerEntrypoint {
 
 export default {
   async fetch() { return new Response('Not found', { status: 404 }); },
-  async scheduled(event, env, ctx) { ctx.waitUntil(runScheduled(env, event.scheduledTime)); },
+  async scheduled(event, env, ctx) {
+    // Varselkartene fra modellfilene (src/gridmaps.js) har sin egen takt, så de ikke venter på timejobben
+    if (event.cron === GRID_CRON) ctx.waitUntil((async () => { await ensureSchema(env.FC_DB); await runJob('fc-grid', () => gridJob(env, { now: event.scheduledTime })); })());
+    else ctx.waitUntil(runScheduled(env, event.scheduledTime));
+  },
 };

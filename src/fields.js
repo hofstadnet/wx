@@ -2,8 +2,10 @@
 // hos et værinstitutt. Hvilken tjeneste og modell det er, står bare i databasen (app_kv 'fields'), ikke i repoet.
 //
 // Oppsettet i app_kv 'fields' (JSON):
-//   { name, url, model, wms, hours, minZoom, maxZoom,
-//     layers: [{ id, label, layer, style, range: [fra, til], bands, unit, legend: [{ color, label }] }] }
+//   { name, url, model, model_id, wms, hours, minZoom, maxZoom,
+//     layers: [{ id, label, layer, style, range: [fra, til], bands, unit, legend: [{ color, label }], scale: [fra, til], clear_below }] }
+// - model_id: modellen i varselmodulen som kartet tilhører. scale: fargeskalaen i visningsenheten (for kartene fra
+//   modellfilene), clear_below: verdier under skalaen vises ikke.
 // - wms: adressen til tjenesten (GetMap med EPSG:3857), hours: hvor mange timer framover (standard 54).
 // - Flisene hentes gjennom Workeren, så siden bare laster fra egen opprinnelse (CSP), og brukerens IP aldri sendes dit.
 //   Hver flis hentes én gang per time og utsnitt hos dem (Cloudflare-hurtiglageret). Ingenting lagres.
@@ -25,11 +27,13 @@ export async function fieldsConf(db, now = Date.now()) {
         && Array.isArray(l.range) && l.range.length === 2 && l.range.every(Number.isFinite)).slice(0, 10).map((l) => ({
         id: l.id, label: l.label.slice(0, 30), layer: l.layer, style: /^[\w/-]{1,60}$/.test(l.style || '') ? l.style : 'raster/default',
         range: l.range, bands: Math.min(50, Math.max(2, +l.bands || 10)), unit: typeof l.unit === 'string' ? l.unit.slice(0, 10) : '',
+        // Fargeskalaen i visningsenheten, så kartene fra modellfilene (src/gridmaps.js) får de samme fargene
+        scale: Array.isArray(l.scale) && l.scale.length === 2 && l.scale.every(Number.isFinite) ? { min: l.scale[0], max: l.scale[1], clear_below: !!l.clear_below } : null,
         legend: Array.isArray(l.legend) ? l.legend.filter((x) => x && /^#[0-9a-f]{6}$/i.test(x.color) && typeof x.label === 'string').slice(0, 12)
           .map((x) => ({ color: x.color.toLowerCase(), label: x.label.slice(0, 20) })) : [],
       }));
       if (layers.length) {
-        v = { name: c.name.slice(0, 80), url: c.url, model: typeof c.model === 'string' ? c.model.slice(0, 40) : null, wms: c.wms,
+        v = { name: c.name.slice(0, 80), url: c.url, model: typeof c.model === 'string' ? c.model.slice(0, 40) : null, model_id: /^[a-z0-9-]{1,30}$/.test(c.model_id || '') ? c.model_id : null, wms: c.wms,
           hours: Math.min(120, Math.max(6, +c.hours || 54)), minZoom: +c.minZoom || 3, maxZoom: +c.maxZoom || 12, layers };
       }
     }
@@ -46,9 +50,9 @@ const hourIso = (ms) => new Date(Math.floor(ms / 3600e3) * 3600e3).toISOString()
 export async function fieldsInfo(env, { now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return { enabled: false, layers: [] };
-  return { enabled: true, name: c.name, url: c.url, model: c.model, minZoom: c.minZoom, maxZoom: c.maxZoom,
+  return { enabled: true, name: c.name, url: c.url, model: c.model, model_id: c.model_id, minZoom: c.minZoom, maxZoom: c.maxZoom,
     from: `${hourIso(now)}:00:00Z`, to: `${hourIso(Math.min(now + c.hours * 3600e3, until == null ? Infinity : until - 3600e3))}:00:00Z`,
-    layers: c.layers.map(({ id, label, unit, legend }) => ({ id, label, unit, legend })) };
+    layers: c.layers.map(({ id, label, unit, legend, scale }) => ({ id, label, unit, legend, scale })) };
 }
 
 /** Utsnittet for en flis i EPSG:3857. */

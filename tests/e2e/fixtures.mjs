@@ -159,7 +159,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -206,13 +206,26 @@ export const test = base.extend({
           legend: [['#3366cc', 'svak'], ['#33aa33', 'middels'], ['#ddcc33', 'god'], ['#dd3333', 'sterk']].map(([color, label]) => ({ color, label })),
           days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
       }
+      if (u.pathname.startsWith('/api/v1/overlay/grid/')) {
+        state.gridAsked.push(u.pathname);
+        // Vind som øker mot øst (0–12 m/s), kast mangler
+        const b = new Uint8Array(2 * 25).fill(255);
+        for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) b[j * 5 + i] = i * 15;
+        return r.fulfill({ contentType: 'application/octet-stream', body: Buffer.from(b) });
+      }
       if (u.pathname.startsWith('/api/v1/overlay/fields/')) { state.fieldTiles.push(u.pathname + u.search); return r.fulfill({ contentType: 'image/png', body: PNG }); }
       if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
       if (u.pathname === '/api/v1/fields') {
         const h0 = Date.now() - (Date.now() % 3600e3);
-        return r.fulfill({ json: { enabled: true, name: 'Testinstituttet', url: 'https://kart.example.invalid/', model: 'Testmodell', minZoom: 3, maxZoom: 12,
-          from: new Date(h0).toISOString().replace('.000Z', 'Z'), to: new Date(h0 + 54 * 3600e3).toISOString().replace('.000Z', 'Z'),
-          layers: [{ id: 'vind', label: 'Vind', unit: 'm/s', legend: [{ color: '#1a9850', label: '0–3' }, { color: '#d73027', label: '>12' }] }, { id: 'temp', label: 'Temperatur', unit: '°C', legend: [] }] } });
+        const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+        return r.fulfill({ json: { enabled: true, name: 'Testinstituttet', url: 'https://kart.example.invalid/', model: 'Testmodell', model_id: 'modell-a', minZoom: 3, maxZoom: 12,
+          from: iso(h0), to: iso(h0 + 54 * 3600e3),
+          layers: [{ id: 'vind', label: 'Vind', unit: 'm/s', legend: [{ color: '#1a9850', label: '0–3' }, { color: '#d73027', label: '>12' }], scale: { min: 0, max: 14, clear_below: false } },
+            { id: 'temp', label: 'Temperatur', unit: '°C', legend: [], scale: null }],
+          // Kart fra modellfilene for Modell B: et lite oppdiktet rutenett, hver time
+          models: [{ id: 'modell-b', label: 'Modell B', credit: 'Kilde G', credit_url: 'https://g.example.invalid/', run: iso(h0 - 6 * 3600e3),
+            grid: { n: 62, w: 8, d: 0.5, ni: 5, nj: 5 }, fields: [{ id: 'vind', offset: 0, scale: 0.2 }, { id: 'kast', offset: 0, scale: 0.2 }],
+            have: ['vind', 'kast'], steps: Array.from({ length: 55 }, (_, i) => iso(h0 + i * 3600e3)) }] } });
       }
       if (u.pathname === '/api/v1/forecast-area') {
         state.fcAsked.push(u.searchParams.get('model'));

@@ -14,6 +14,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor, sameSiteWrite } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
 import { fieldsInfo, fieldTile } from './fields.js';
+import { gridModels, gridStep } from './gridmaps.js';
 import { airspace, bboxOf } from './airspace.js';
 import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
@@ -168,7 +169,15 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     // Heldekkende varselkart fra en åpen karttjeneste (src/fields.js). Kilden står bare i databasen. Flisene ligger
     // under /api/v1/overlay/, som ikke har fartsgrensen for API-et i sonen.
-    if (req.method === 'GET' && path === '/api/v1/fields') return json(await fieldsInfo(env, { until: forecastUntil(limitsOf(user)) }));
+    if (req.method === 'GET' && path === '/api/v1/fields') {
+      const until = forecastUntil(limitsOf(user));
+      const [info, models] = await Promise.all([fieldsInfo(env, { until }), gridModels(env, { until })]);
+      return json({ ...info, models });
+    }
+    // Varselkartene fra modellfilene (src/gridmaps.js): ett rutenett per modell og time, under /api/v1/overlay/ som flisene
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/grid\/([a-z0-9-]{1,30})\/(\d{4}-\d{2}-\d{2}T\d{2}:00:00Z)\.bin$/))) {
+      return (await gridStep(env, m[1], m[2], { until: forecastUntil(limitsOf(user)) })) || json({ error: 'Ikke funnet' }, 404);
+    }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/fields\/([a-z0-9-]{1,20})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/))) {
       try {
         const r = await fieldTile(env, { id: m[1], z: +m[2], x: +m[3], y: +m[4], t: url.searchParams.get('t') }, { until: forecastUntil(limitsOf(user)) });

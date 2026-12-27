@@ -767,12 +767,29 @@ async function loadFields() {
   try { const f = await get('api/v1/fields'); fcView.fields = f && f.enabled ? f : null; } catch { fcView.fields = null; }
   return fcView.fields;
 }
-/** Valgene for varselkartet (lag og fargeskala), og laget for timen, eller null når det er av. */
-function renderFields() {
+// Kartene fra modellfilene (src/gridmaps.js): rutenettet for én modell og time, holdt i minnet
+const gridCache = new Map();
+async function loadGrid(id, valid) {
+  const k = `${id}|${valid}`;
+  if (!gridCache.has(k)) {
+    const p = fetch(`api/v1/overlay/grid/${encodeURIComponent(id)}/${valid}.bin`, { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? new Uint8Array(b) : null)).catch(() => null);
+    gridCache.set(k, p);
+    if (gridCache.size > 40) gridCache.delete(gridCache.keys().next().value);
+  }
+  return gridCache.get(k);
+}
+/** Modellen som kartet skal vise: den valgte, ellers den første med stasjonsvarsel, ellers kartets egen. */
+const fcModel = () => fcView.model || fcView.data?.model || fcView.fields?.model_id || null;
+/**
+ * Valgene for varselkartet (lag og fargeskala), og kartet for timen: { field } for karttjenesten, { grid } for
+ * modellfilene, eller {} når det er av. Modellen som er valgt i panelet, bestemmer hvilket kart som vises.
+ */
+async function renderFields() {
   const f = fcView.fields, on = mapMode() === 'fc' && f?.layers?.length;
   $('#fc-fields').hidden = !on;
   $('#fc-legend').hidden = true;
-  if (!on) { mapSrcSet('fields', null); return null; }
+  if (!on) { mapSrcSet('fields', null); return {}; }
   const ids = ['', ...f.layers.map((l) => l.id)];
   if (!ids.includes(fcView.field)) fcView.field = f.layers[0].id;
   $('#fc-fields').replaceChildren(...ids.map((id) => {
@@ -783,19 +800,36 @@ function renderFields() {
     return b;
   }));
   const l = f.layers.find((x) => x.id === fcView.field);
-  if (!l || !fcView.day) { mapSrcSet('fields', null); return null; }
+  if (!l || !fcView.day) { mapSrcSet('fields', null); return {}; }
   const lg = $('#fc-legend');
   lg.hidden = !l.legend.length;
   lg.replaceChildren(...l.legend.map((x) => { const c = el('span', 'ov-lg', null, el('i'), el('span', null, x.label)); c.firstChild.style.setProperty('--c', x.color); return c; }));
+  const want = `${fcView.day}|${fcView.hour}`, model = fcModel(), note = $('#fc-map-note');
+  note.textContent = '';
+  // Kart fra modellfilene for den valgte modellen, med nærmeste time (noen modeller har kart hver 3. time)
+  const g = (f.models || []).find((m) => m.id === model);
+  if (g && model !== f.model_id) {
+    mapSrcSet('fields', { label: g.credit, href: g.credit_url });
+    if (!g.have.includes(l.id) || !l.scale) { note.textContent = `${modelLabel(model)} har ikke dette kartet.`; return {}; }
+    const target = g.steps.map((v) => ({ v, x: fcLocal(v) })).filter((s) => s.x.date === fcView.day)
+      .sort((a, b) => Math.abs(a.x.hour - fcView.hour) - Math.abs(b.x.hour - fcView.hour))[0];
+    if (!target || Math.abs(target.x.hour - fcView.hour) > 1) { note.textContent = `Ingen kart fra ${modelLabel(model)} for denne timen.`; return {}; }
+    if (target.x.hour !== fcView.hour) note.textContent = `Kartet er for kl. ${String(target.x.hour).padStart(2, '0')} (${modelLabel(model)} har kart hver 3. time).`;
+    const data = await loadGrid(g.id, target.v);
+    if (!data) { note.textContent = 'Kartet kunne ikke hentes nå.'; return {}; }
+    const k = g.fields.findIndex((x) => x.id === l.id);
+    return { grid: { key: `${g.id}|${g.run}|${target.v}|${l.id}`, data, grid: g.grid, index: k, offset: g.fields[k].offset, scale: g.fields[k].scale,
+      colors: l.legend.map((x) => x.color), min: l.scale.min, max: l.scale.max, clearBelow: l.scale.clear_below } };
+  }
   mapSrcSet('fields', { label: f.name, href: f.url });
+  if (model && f.model_id && model !== f.model_id) note.textContent = `Kartet er fra ${f.model || modelLabel(f.model_id)}.`;
   // Timen i panelet er norsk tid: finn UTC-timen med samme lokale dato og time
-  const want = `${fcView.day}|${fcView.hour}`;
   let t = null;
   for (let ms = Date.parse(f.from); ms <= Date.parse(f.to); ms += 3600e3) {
     const x = fcLocal(new Date(ms).toISOString());
     if (`${x.date}|${x.hour}` === want) { t = new Date(ms).toISOString().slice(0, 13); break; }
   }
-  return t ? { id: l.id, t, minZoom: f.minZoom, maxZoom: f.maxZoom } : null;
+  return t ? { field: { id: l.id, t, minZoom: f.minZoom, maxZoom: f.maxZoom } } : {};
 }
 const FC_TZ = 'Europe/Oslo';
 const fcLocal = (iso) => {
@@ -826,11 +860,14 @@ function renderFcBar(list) {
   const on = mapMode() === 'fc';
   $('#map-fc').hidden = !on;
   if (!on) { stopFcPlay(); return list; }
-  const d = fcView.data;
-  $('#fc-models').replaceChildren(...(d?.models || []).map((m) => {
+  const d = fcView.data, f0 = fcView.fields;
+  // Modellene: de med stasjonsvarsel, og de som har heldekkende kart (også når utsnittet er for stort for stasjonene)
+  const ms = [...new Set([...(d?.models || []), ...(f0?.model_id ? [f0.model_id] : []), ...(f0?.models || []).map((m) => m.id)])];
+  const cur = fcModel();
+  $('#fc-models').replaceChildren(...ms.map((m) => {
     const b = el('button', null, modelLabel(m));
     b.type = 'button';
-    b.setAttribute('aria-pressed', String(m === d.model));
+    b.setAttribute('aria-pressed', String(m === cur));
     b.addEventListener('click', () => { fcView.model = m; renderMap().catch(() => {}); });
     return b;
   }));
@@ -996,7 +1033,7 @@ async function renderMap() {
   const ov = renderOverlayBar();
   for (const b of document.querySelectorAll('#map-mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode()));
   $('#map-legend').hidden = mapMode() !== 'temp';
-  const { showMap, setOverlay, setField } = await import('./map.js');
+  const { showMap, setOverlay, setField, setGrid } = await import('./map.js');
   if (mapMode() === 'fc') await Promise.all([loadModelInfo(), loadFc(), loadFields()]);
   // Lista tas etter at modulen er lastet, så et kall som startet før stasjonene kom, ikke tegner en gammel liste
   // Steder med flere målere får snittene med, så kartet varsler når de spriker
@@ -1023,7 +1060,9 @@ async function renderMap() {
     },
   });
   await setOverlay(ov);
-  await setField(renderFields());
+  const fd = await renderFields();
+  await setField(fd.field || null);
+  await setGrid(fd.grid || null);
   await renderAirspace();
   // Et åpent ark følger med når nye målinger kommer
   if (pickedPlace && !sheet.hidden) {
