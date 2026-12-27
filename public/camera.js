@@ -19,6 +19,8 @@ export function camIcon(cls = 'cam-ico') {
 
 const every = (s) => (s == null ? null : s < 90 ? `hvert ${Math.round(s)}. sekund` : s < 5400 ? `om lag hvert ${Math.round(s / 60)}. minutt` : `om lag hver ${Math.round(s / 3600)}. time`);
 const hasImage = (c) => c.mode === 'image' && !!c.image;
+/** Adressene fra API-et begynner med /api/. Siden kan ligge under en sti (som /vaeret/), så de hentes relativt. */
+export const apiPath = (u) => (typeof u === 'string' && /^\/api\//.test(u) ? u.slice(1) : u);
 
 // Lenken til kamerakartet rundt stasjonen (GET /api/v1/camera-map), hentet én gang når den trengs
 let mapInfo = null;
@@ -46,7 +48,7 @@ const free = (e) => e?.p.then((o) => URL.revokeObjectURL(o.url)).catch(() => {})
 function imageFor(c) {
   const hit = imgs.get(c.id);
   if (hit && Date.now() - hit.at < IMG_MS) return hit.p;
-  const p = fetch(c.image, { credentials: 'same-origin' }).then(async (r) => {
+  const p = fetch(apiPath(c.image), { credentials: 'same-origin' }).then(async (r) => {
     if (!r.ok) throw new Error(String(r.status));
     const lm = Date.parse(r.headers.get('Last-Modified') || '');
     return { url: URL.createObjectURL(await r.blob()), lm: Number.isFinite(lm) ? lm : null };
@@ -160,7 +162,7 @@ function timeline(c, fig, when, host) {
       p.then((u) => { if (u && img.src !== u) URL.revokeObjectURL(u); });
     }
     if (!got.has(key)) {
-      got.set(key, fetch(key, { credentials: 'same-origin' })
+      got.set(key, fetch(apiPath(key), { credentials: 'same-origin' })
         .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
         .then((b) => URL.createObjectURL(b)).catch(() => { got.delete(key); return null; }));
     }
@@ -216,7 +218,7 @@ function timeline(c, fig, when, host) {
   prev.addEventListener('click', () => { halt(); show(cur - 1); });
   next.addEventListener('click', () => { halt(); show(cur + 1); });
   range.addEventListener('input', () => { halt(); show(Number(range.value)); });
-  fetch(c.shots, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  fetch(apiPath(c.shots), { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!alive) return;
     const all = Array.isArray(d?.shots) ? d.shots : [];
     if (!all.length) { label.textContent = 'Ingen bilder lagret ennå'; return; }
