@@ -35,6 +35,13 @@ test('gyldig JWT gir e-posten, alt annet gir null', async () => {
   assert.equal(await accessEmail(req(await jwt(good())), { ...env, ACCESS_AUD: '' }), null, 'uten oppsett');
 });
 
+test('ACCESS_AUD kan ha flere mottakere skilt med komma', async () => {
+  const many = { ...env, ACCESS_AUD: `annen, ${aud}` };
+  assert.equal(await accessEmail(req(await jwt(good())), many), 'pilot@example.invalid');
+  assert.equal(await accessEmail(req(await jwt({ ...good(), aud: ['tredje'] })), many), null);
+  assert.equal(await accessEmail(req(await jwt({ ...good(), aud: [''] })), { ...env, ACCESS_AUD: `${aud},` }), null);
+});
+
 test('eier, vanlig bruker via Flylogg, og bruker uten tilgang', async () => {
   const flights = { hasWeatherAccess: async (e) => e === 'pilot@example.invalid' };
   assert.deepEqual(await userFor(req(await jwt(good('eier@example.invalid'))), env), { email: 'eier@example.invalid', owner: true });
