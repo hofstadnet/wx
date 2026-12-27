@@ -34,8 +34,9 @@
     "onRequest": "aktiveres på forespørsel",
     "onDemand": "aktiveres ved behov",
     "activity": "luftsporten området er for (f.eks. «hang- og paraglider»), eller null",
-    "check": "bare når kontrollkilden er uenig: { about: cls | lo | only, other, was }. Ved lo er lo og lower den laveste av de to, og was den opprinnelige verdien når den er senket.",
+    "check": "bare når en annen kilde er uenig: { about: cls | lo | only | aip, other, was }. Ved lo er lo og lower den laveste av de to, og was den opprinnelige verdien når den er senket. Ved aip avviker sonen fra den offisielle publikasjonen (AIP) uten at den kunne rettes: other er omriss (was = største avstand i km), deler eller mangler (finnes ikke i AIP, kan være et tillegg).",
     "unconfirmed": "true når sonen bare finnes i kontrollkilden. Vises merket «Ubekreftet, sjekk AIP».",
+    "aip": "bare når sonen er sammenlignet med AIP og stemte eller ble rettet: { edition, changed: [omriss | høyder | nedre grense | øvre grense | klasse | navn | lagt til] }. Tom changed betyr at den stemte.",
     "poly": "[[lon, lat], …], ikke lukket (siste punkt er ikke likt det første)",
     "bb": "[vest, sør, øst, nord]"
   },
