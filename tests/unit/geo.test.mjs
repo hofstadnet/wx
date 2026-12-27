@@ -2,7 +2,7 @@
 // stasjonen flyttes. Oppdiktede oppslag og stasjoner.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { geoJob } from '../../src/geo.js';
+import { geoJob, geoOf } from '../../src/geo.js';
 import { putStation, stations } from '../../src/api.js';
 import { resetKvConf } from '../../src/kvconf.js';
 import { memoryD1 } from './helpers.mjs';
@@ -90,4 +90,15 @@ test('krediteringen av datasett kommer fra databasen og tåler feil oppsett', as
   assert.deepEqual((await publicSources(db)).datasets, [
     { credit: 'Stedsnavn fra Testkilde, CC BY 4.0', credit_url: 'https://steder.example.invalid/', description: 'Nærmeste sted' },
     { credit: 'Uten lenke', credit_url: null, description: null }]);
+});
+
+test('geoOf slår opp et punkt for Flylogg uten å lagre noe, og gir null utenfor landene og ved feil', async () => {
+  const db = await setup();
+  const calls = [];
+  assert.deepEqual(await geoOf({ WX_DB: db }, 68.9, 16.2, fetcher(calls)),
+    { country: 'AA', region: 'Nordlandsdelen', county: 'Testfylke', municipality: 'Testby', locality: null });
+  assert.equal(await geoOf({ WX_DB: db }, 'x', 16, fetcher(calls)), null);
+  assert.equal(await geoOf({ WX_DB: db }, 68.9, 16.2, async () => new Response('', { status: 500 })), null);
+  // Ingen stasjoner er endret
+  assert.ok((await stations(db)).every((x) => x.country == null));
 });

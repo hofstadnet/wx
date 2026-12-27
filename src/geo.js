@@ -50,6 +50,27 @@ async function lookup(l, s, conf, fetchFn, headers) {
   return { country: l.country, region: clean(conf.regions[l.country]?.[out.county]) ?? null, ...out };
 }
 
+/**
+ * Stedsnivåene for et punkt, med samme oppslag som stasjonene: { country, region, county, municipality, locality }
+ * (schema/v1/place.json), eller null når punktet ikke ligger i et land med oppslag, oppsettet mangler eller oppslaget
+ * feiler. Brukes av Flylogg for startstedene (RPC WxApi.placeOf), så Flylogg ikke har et eget oppslag. Lagres ikke her.
+ */
+export async function geoOf(env, lat, lon, fetchFn = fetch) {
+  lat = Number(lat); lon = Number(lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const conf = await geoConf(env.WX_DB);
+  if (!conf) return null;
+  const headers = { Accept: 'application/json' };
+  if (env.USER_AGENT) headers['User-Agent'] = env.USER_AGENT;
+  for (const l of conf.lookups) {
+    try {
+      const hit = await lookup(l, { lat, lon }, conf, fetchFn, headers);
+      if (hit) return { country: hit.country, region: hit.region ?? null, county: hit.county ?? null, municipality: hit.municipality ?? null, locality: hit.locality ?? null };
+    } catch { return null; }
+  }
+  return null;
+}
+
 /** Fyller inn stedsnivåene for inntil GEO_BATCH stasjoner som ikke er slått opp. Gir antallet som ble merket. */
 export async function geoJob(env, fetchFn = fetch, limit = GEO_BATCH) {
   const db = env.WX_DB;
