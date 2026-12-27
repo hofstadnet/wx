@@ -996,6 +996,9 @@ body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) 
 @media (max-width: 860px) { body.hn-shell #map { height: calc(100dvh - var(--hn-top-h) - var(--hn-bottom-h) - 24px - env(safe-area-inset-bottom) - var(--banner-h, 0px)); } }
 /* Den åpne forsiden med det felles toppfeltet: bunnteksten står inne i #login, så den flyttes like mye som main */
 body.hn-shell .hn-foot { margin-left: var(--hn-side-w); }
+/* Sidemenyen gir main en venstremarg, så bredden må trekke den fra, ellers ruller siden sidelengs (iPad 1024 px) */
+body.hn-shell .hn-pub-main { width: min(1100px, calc(100% - var(--hn-side-w, 0px))); }
+body.hn-shell .hn-pub { overflow-x: clip; }
 @media (max-width: 860px) { body.hn-shell .hn-foot { margin-left: 0; padding-bottom: calc(var(--hn-bottom-h) + 14px + env(safe-area-inset-bottom)); } }
 .app-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; padding: 18px 14px 28px; color: var(--soft); font-size: 14px; }
 .app-foot a { color: var(--soft); }
