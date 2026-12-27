@@ -20,3 +20,6 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Innlogging på den samlede siden:** app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en
   egen Access-app foran `/vaeret/api`. Publiseringen (`ci.yml`) finner den (navnet `app` og en adresse som slutter på
   `/vaeret/api`) og legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
+- **Endringer fra den samlede siden:** `sameSiteWrite` i `src/access.js` godtar også opphavene i `APP_ORIGINS`.
+  Publiseringen (`ci.yml`) setter den til `app.` på samme domene som `WX_HOSTNAME`, så lagring virker under `/vaeret/`
+  (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden.
