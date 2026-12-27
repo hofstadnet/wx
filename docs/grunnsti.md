@@ -1,7 +1,7 @@
 # Under en sti
 
 Været kan også stå under en sti på en annen adresse, for eksempel `/vaeret/` på en samlet side, i tillegg til på
-wx.hofstad.net. Det er tatt i bruk på app.hofstad.net (prøve). Den samlede siden sender da `/vaeret/…` videre hit uten stien,
+wx.hofstad.net. Det er tatt i bruk på app.hofstad.net. Den samlede siden sender da `/vaeret/…` videre hit uten stien,
 så Workeren ser de samme adressene som før. For at siden skal virke begge steder:
 
 - **Relative adresser i `public/`.** Egne filer, sider og API-et skrives uten skråstrek først: `style.css`,
@@ -23,6 +23,11 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Meny, kort og søk til den samlede siden:** `api/produkt/v1/meny`, `kort` og `sok` (`src/produkt.js`, kontrakten i
   hofstadnet/app `docs/produkt.md` og tabellen i [kontrakt.md](kontrakt.md)). Skallet viser dem i menyen, i «I dag» og
   i søket. Favorittene ligger i nettleseren, så skallet sender `wx.favorites` med som `?fav=`.
+- **Overgangen fra wx.hofstad.net:** med `APP_REDIRECT` i `wrangler.jsonc` sender Workeren sidene på egen adresse
+  videre til `app.hofstad.net/vaeret/` + samme sti (`src/redirect.js`). API-et, token-API, MCP, mottak, helsesjekken,
+  filene og sidene som bare brukes her (Stasjoner og kilder, Tokener, Drift) blir. Forespørsler fra den samlede siden
+  har overskriften `X-HN-App` og sendes aldri videre. `/sw.js` på egen adresse gir en service worker som rydder og
+  avregistrerer seg. Ta bort `APP_REDIRECT` og publiser for å gå tilbake.
 - **Endringer fra den samlede siden:** `sameSiteWrite` i `src/access.js` godtar også opphavene i `APP_ORIGINS`.
   Publiseringen (`ci.yml`) setter den til `app.` på samme domene som `WX_HOSTNAME`, så lagring virker under `/vaeret/`
   (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden. Under en
