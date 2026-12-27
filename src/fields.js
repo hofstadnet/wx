@@ -42,11 +42,12 @@ export const resetFieldsConf = () => { conf = { at: 0, v: null }; };
 const hourIso = (ms) => new Date(Math.floor(ms / 3600e3) * 3600e3).toISOString().slice(0, 13);
 
 /** Det siden trenger: { enabled, name, url, model, minZoom, maxZoom, from, to, layers: [{ id, label, unit, legend }] }. */
-export async function fieldsInfo(env, { now = Date.now() } = {}) {
+// until (ms): siste time etter nivået (src/levels.js), null uten grense.
+export async function fieldsInfo(env, { now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return { enabled: false, layers: [] };
   return { enabled: true, name: c.name, url: c.url, model: c.model, minZoom: c.minZoom, maxZoom: c.maxZoom,
-    from: `${hourIso(now)}:00:00Z`, to: `${hourIso(now + c.hours * 3600e3)}:00:00Z`,
+    from: `${hourIso(now)}:00:00Z`, to: `${hourIso(Math.min(now + c.hours * 3600e3, until == null ? Infinity : until - 3600e3))}:00:00Z`,
     layers: c.layers.map(({ id, label, unit, legend }) => ({ id, label, unit, legend })) };
 }
 
@@ -57,13 +58,13 @@ export function tileBbox(z, x, y) {
 }
 
 /** Én flis som png, null når adressen er ugyldig, eller 404 når laget er av eller kilden ikke har flisen. */
-export async function fieldTile(env, { id, z, x, y, t }, { fetcher = fetch, now = Date.now() } = {}) {
+export async function fieldTile(env, { id, z, x, y, t }, { fetcher = fetch, now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return new Response(null, { status: 404 });
   const l = c.layers.find((v) => v.id === id);
   const at = /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(String(t)) ? Date.parse(`${t}:00:00Z`) : NaN;
   const ok = l && Number.isInteger(z) && z >= c.minZoom && z <= c.maxZoom && Number.isInteger(x) && Number.isInteger(y)
-    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3;
+    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3 && (until == null || at < until);
   if (!ok) return null;
   const q = new URLSearchParams({
     service: 'WMS', version: '1.3.0', request: 'GetMap', layers: l.layer, styles: l.style, crs: 'EPSG:3857',
