@@ -305,6 +305,13 @@ body:not(:has(.fc-on)) .mc-fc { display: none; }
   .map-credit .mc-list, .map-credit .mc-sep { display: none; }
 }
 .map-zoom { position: absolute; right: 12px; top: 12px; z-index: 500; display: grid; gap: 6px; }
+.map-zoom .map-fs { font-size: 18px; }
+/* Fullskjerm (map.js fullscreenButton): nettleserens fullskjerm, eller hele vinduet der den mangler (iPhone) */
+#map-view.map-full { position: fixed; inset: 0; z-index: 2000; width: auto; height: 100vh; height: 100dvh; margin: 0; border-radius: 0; border: 0; background: var(--bg, #0b1620); }
+#map-view.map-full #map { height: 100% !important; border-radius: 0; }
+#map-view.map-full .map-zoom { top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); }
+body.map-full-on { overflow: hidden; }
+body.hn-shell.split #map-view.map-full, body.split #map-view.map-full { position: fixed; top: 0; height: 100dvh; grid-column: auto; grid-row: auto; }
 .map-zoom .icon-btn { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 22px; font-weight: 700; }
 .mk-wrap { background: none; border: 0; }
 /* Kartmerkene: skiva er mørk (lokale og egne stasjoner) eller grå (offisielle og vei) i begge temaene, så
@@ -623,7 +630,7 @@ body.split #map { height: 100%; }
 .ol-foot { margin-top: 16px; }
 
 /* Tegnforklaringen: knapp under zoom på kartet, og boksen med de samme merkene som på kartet */
-.lg-btn { position: absolute; right: 12px; top: 112px; z-index: 600; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); }
+.lg-btn { position: absolute; right: 12px; top: 162px; z-index: 600; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); }
 .lg-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
 .lg-box { position: absolute; right: 64px; top: 12px; z-index: 700; width: min(330px, calc(100% - 76px)); max-height: calc(100% - 110px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface); color: var(--text); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow-hi); padding: 6px 12px 12px; }

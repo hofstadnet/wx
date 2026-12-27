@@ -822,6 +822,42 @@ export async function showMap(container, stations, { onPick, onPeek, here, focus
   if (mine === latest) draw(stations, { onPick, here, focus });
 }
 
+// Fullskjerm for kartet, likt kartene i Flylogg (⛶ Fullskjerm, ✕ Lukk, Esc lukker): nettleserens fullskjerm der den finnes,
+// ellers fyller kartet hele vinduet med klassen map-full. iPhone og iPad (også iPad som melder seg som Mac med berøring)
+// får alltid det siste, fordi fullskjerm der bare er laget for video.
+const ios = (nav = navigator) => /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+export function fullscreenButton(box, doc = document) {
+  const b = el('button', 'icon-btn map-fs');
+  b.type = 'button';
+  const native = () => doc.fullscreenElement === box;
+  const isOn = () => native() || box.classList.contains('map-full');
+  const sync = () => {
+    const on = isOn();
+    box.classList.toggle('map-full', on);
+    doc.body.classList.toggle('map-full-on', on);
+    b.textContent = on ? '✕' : '⛶';
+    b.setAttribute('aria-label', on ? 'Lukk fullskjerm' : 'Fullskjerm');
+    b.title = on ? 'Lukk (Esc)' : 'Fullskjerm';
+    b.setAttribute('aria-pressed', String(on));
+    // Leaflet må måle kartet på nytt når størrelsen endres
+    requestAnimationFrame(() => map?.invalidateSize());
+  };
+  b.addEventListener('click', async () => {
+    if (isOn()) {
+      if (native()) await doc.exitFullscreen().catch(() => {});
+      box.classList.remove('map-full');
+    } else if (!ios() && box.requestFullscreen && doc.fullscreenEnabled) {
+      box.classList.add('map-full');
+      await box.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    } else box.classList.add('map-full');
+    sync();
+  });
+  doc.addEventListener('fullscreenchange', () => { if (!native() && doc.fullscreenElement == null && box.dataset.wasNative) box.classList.remove('map-full'); box.dataset.wasNative = native() ? '1' : ''; sync(); });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.classList.contains('map-full') && !native()) { box.classList.remove('map-full'); sync(); } });
+  sync();
+  return b;
+}
+
 async function setup(container, onPick) {
   const [lf, layers] = await Promise.all([import('./vendor/leaflet/leaflet.js'), loadBasemap()]);
   L = lf;
@@ -837,6 +873,7 @@ async function setup(container, onPick) {
     const btn = (t, label, f) => { const b = el('button', 'icon-btn', t); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', f); return b; };
     zoom.append(btn('+', 'Zoom inn', () => map.zoomIn()), btn('−', 'Zoom ut', () => map.zoomOut()));
     container.parentElement.append(zoom);
+    zoom.append(fullscreenButton(container.parentElement));
     map.on('click', () => onPick(null));
     // Langt trykk eller høyreklikk: sounding for akkurat det punktet (termikk.html?lat=&lon=). Uten lukkeknapp, fordi
     // Leaflet lager den med innerHTML (stoppes av Trusted Types); trykk på kartet lukker.
