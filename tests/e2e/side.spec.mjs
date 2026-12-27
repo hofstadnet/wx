@@ -756,7 +756,9 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   // Hvert trykk på zoom kan starte et nytt par kall (først utsnittet, så et større i bakgrunnen). Vent til det siste
   // kallet er det større, så paret under er fra samme zoomnivå og ikke det store fra forrige nivå og det første fra neste.
   const pair = () => api.state.airspaceAsked.slice(-2).map((k) => k.split(',').map(Number));
-  await expect.poll(() => { const p = pair(); return p.length === 2 && p[1][2] - p[1][0] > p[0][2] - p[0][0]; }).toBe(true);
+  // Kartet kan få full bredde først etter det første kallet (et smalt utsnitt på 8 grader). Da hentes det på nytt når
+  // størrelsen endres, så vent på paret der også det første kallet dekker den store skjermen.
+  await expect.poll(() => { const p = pair(); return p.length === 2 && p[0][2] - p[0][0] > 8 && p[1][2] - p[1][0] > p[0][2] - p[0][0]; }).toBe(true);
   // Det første kallet dekker hele bredden, ikke bare 8 grader rundt midten, og det neste er større
   const [first, wide] = pair();
   expect(first[2] - first[0]).toBeGreaterThan(8);

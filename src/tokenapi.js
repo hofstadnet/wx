@@ -13,16 +13,24 @@
 // - Grenser per token (og per adressen kallet kommer fra): PER_MINUTE enheter i minuttet (bindingen API_LIMIT, per
 //   Cloudflare-sted) og DAILY i døgnet
 //   (UTC, telt i api_tokens). Et kall er én enhet, og hvert kall i en MCP-batch er én. Over grensen: 429 med Retry-After.
+// - Tokener fra den felles kontoen (hn_…, hofstadnet/account) godtas også. Konto sjekker dem (ACCOUNT.checkToken) for
+//   siden «vaeret», med «api» for REST og «mcp» for MCP, og gir nivået. Da gjelder nivået som på siden: VIP ser
+//   VIP-stasjonene, og unntakene per person gjelder (src/viewer.js, src/levels.js). Svarer ikke Konto, gis 503, aldri ja.
+//   Dagskvoten telles i konto_token_calls med tokenets id hos Konto.
 // - Loggene får aldri tokenet, e-postadressen, spørrestrengen eller innhold fra forespørselen.
 // - Svarene følger datakontrakten (docs/kontrakt.md). Hver stasjon har credit og credit_url, som skal vises ved tallene.
 
 import { accessFor } from './access.js';
+import { viewerOf } from './viewer.js';
+import { limitsOf, clampFrom } from './levels.js';
 import { stations, observations, hours, stationsNear } from './api.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { ensureSchema } from './schema.js';
 import { VERSION } from './contract.js';
 
 export const PREFIX = 'wxt_';
+// Tokenene fra den felles kontoen
+export const KONTO_PREFIX = 'hn_';
 export const MAX_TOKENS = 10;
 export const DAYS = [7, 30, 90, 365];
 // Samme tall som «simple.limit» for API_LIMIT i wrangler.jsonc
@@ -122,11 +130,11 @@ export async function cleanTokens(env, now = Date.now()) {
 export function bearer(req) {
   const a = req.headers.get('Authorization') || '';
   const t = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
-  return t.startsWith(PREFIX) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
+  return (t.startsWith(PREFIX) || t.startsWith(KONTO_PREFIX)) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
-/** Gir { user } eller { status, error, retry } (401 eller 429). cost: enheter for kallet. */
-export async function tokenUser(req, env, cost = 1, now = Date.now()) {
+/** Gir { user } eller { status, error, retry } (401, 429 eller 503). cost: enheter for kallet. kind: «api» eller «mcp». */
+export async function tokenUser(req, env, cost = 1, now = Date.now(), kind = 'api') {
   const t = bearer(req);
   if (!t) return { status: 401 };
   const hash = await sha256(t);
@@ -145,17 +153,37 @@ export async function tokenUser(req, env, cost = 1, now = Date.now()) {
     }
   }
   await ensureSchema(env.WX_DB);
+  if (t.startsWith(KONTO_PREFIX)) return kontoTokenUser(t, env, cost, now, kind);
   const row = await env.WX_DB.prepare('SELECT id, email, expires_at FROM api_tokens WHERE hash = ?').bind(hash).first();
   if (!row || !row.expires_at || row.expires_at < now) return { status: 401 };
-  // Tokenet gjelder bare så lenge den som lagde det, har tilgang
-  if (!(await accessFor(row.email, env))) return { status: 401 };
+  // Tokenet gjelder bare så lenge den som lagde det, har tilgang, og med nivået personen har nå
+  const who = await accessFor(row.email, env);
+  if (!who) return { status: 401 };
+  // Med Konto (rights finnes): bare med rettigheten api eller mcp. Uten Konto (bare lokalt og i testene) som før.
+  const konto = Array.isArray(who.rights);
+  if (!who.owner && konto && !who.rights.includes(kind === 'mcp' ? 'mcp' : 'api')) return { status: 401 };
   // Telleren og sjekken i samme skriving, så samtidige kall ikke kommer over dagskvoten
   const day = utcDay(now);
   const r = await env.WX_DB.prepare(`UPDATE api_tokens SET last_used = ?1, calls = CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) + ?3 ELSE ?3 END, calls_day = ?2
       WHERE id = ?4 AND (CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) ELSE 0 END) + ?3 <= ?5`).bind(now, day, cost, row.id, DAILY).run();
   if (!(r.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
-  // Alltid som vanlig bruker, også for eierens token
-  return { user: { owner: false } };
+  // Eierens token er som en vanlig bruker uten grenser: bare stasjonene for alle. De andre får nivået sitt (grenser i
+  // tid, VIP-stasjoner og unntak), som på siden.
+  return { user: who.owner || !konto ? false : { owner: false, level: who.level || null, rights: who.rights, deny: who.deny || [] } };
+}
+
+/** Et token fra den felles kontoen: Konto avgjør, og nivået gjelder. */
+async function kontoTokenUser(t, env, cost, now, kind) {
+  if (!env.ACCOUNT?.checkToken) return { status: 401 };
+  let r;
+  try { r = await env.ACCOUNT.checkToken(t, 'vaeret', kind); } catch { return { status: 503, error: 'Kontoen svarer ikke nå. Prøv igjen litt senere.' }; }
+  if (!r?.allowed || typeof r.token !== 'string') return { status: 401 };
+  const day = utcDay(now);
+  const q = await env.WX_DB.prepare(`INSERT INTO konto_token_calls (id, day, calls) VALUES (?1, ?2, ?3)
+      ON CONFLICT (id) DO UPDATE SET calls = CASE WHEN day = ?2 THEN calls + ?3 ELSE ?3 END, day = ?2
+      WHERE (CASE WHEN konto_token_calls.day = ?2 THEN konto_token_calls.calls ELSE 0 END) + ?3 <= ?4`).bind(r.token, day, cost, DAILY).run();
+  if (!(q.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
+  return { user: { owner: false, level: r.level?.id || null, rights: Array.isArray(r.rights) ? r.rights : [], deny: Array.isArray(r.deny) ? r.deny : [] } };
 }
 
 // ---------- REST, samme kontrakt som /api/v1/ ----------
@@ -166,27 +194,27 @@ function toUnix(v) {
   return Math.floor(n);
 }
 
-async function rest(path, url, db, now) {
+async function rest(path, url, db, now, user = false) {
   const p = url.searchParams, nowS = Math.floor(now / 1000);
-  const opt = { owner: false };
+  const opt = { owner: viewerOf(user) }, lim = limitsOf(user);
   let m;
   if (path === '/stations') return json(await stations(db, opt));
   if ((m = path.match(/^\/stations\/([^/]+)\/observations$/))) {
     const to = p.has('to') ? toUnix(p.get('to')) : nowS;
-    const from = p.has('from') ? toUnix(p.get('from')) : to - 86400;
+    const from = clampFrom(lim, p.has('from') ? toUnix(p.get('from')) : to - 86400, nowS);
     const obs = await observations(db, m[1], from, to, opt);
     return obs ? json(obs) : json({ error: 'Ikke funnet' }, 404);
   }
   if ((m = path.match(/^\/stations\/([^/]+)\/hours$/))) {
     const to = p.has('to') ? toUnix(p.get('to')) : nowS;
-    const from = p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400;
+    const from = clampFrom(lim, p.has('from') ? toUnix(p.get('from')) : to - 7 * 86400, nowS);
     const h = (await hours(db, [m[1]], from, to, opt))[m[1]];
     return h ? json(h) : json({ error: 'Ikke funnet' }, 404);
   }
   if (path === '/near') return json(await stationsNear(db, p.get('lat'), p.get('lon'), p.get('km') || 30, opt));
   if (path === '/lapse') {
     const at = p.get('time') ? toUnix(p.get('time')) : nowS;
-    return json(await lapseNear(db, p.get('lat'), p.get('lon'), { at, owner: false }));
+    return json(await lapseNear(db, p.get('lat'), p.get('lon'), { at, owner: viewerOf(user) }));
   }
   return json({ error: 'Ikke funnet' }, 404);
 }
@@ -213,9 +241,9 @@ const timeArg = (v, dflt) => (v == null || v === '' ? dflt : toSeconds(v));
 const brief = (s) => ({ id: s.id, name: s.name, kind: s.kind, area: s.area, lat: s.lat, lon: s.lon, elevation_m: s.elevation_m, source: s.source,
   credit: s.credit, credit_url: s.credit_url, status: s.status, distance_km: s.distance_km, latest: s.latest });
 
-export async function callTool(name, a, db, now = Date.now()) {
+export async function callTool(name, a, db, now = Date.now(), user = false) {
   a = a && typeof a === 'object' ? a : {};
-  const nowS = Math.floor(now / 1000), opt = { owner: false };
+  const nowS = Math.floor(now / 1000), opt = { owner: viewerOf(user) }, lim = limitsOf(user);
   if (name === 'list_stations') {
     let l = await stations(db, opt);
     if (a.q) { const q = String(a.q).toLowerCase(); l = l.filter((s) => `${s.name} ${s.area || ''}`.toLowerCase().includes(q)); }
@@ -228,7 +256,7 @@ export async function callTool(name, a, db, now = Date.now()) {
     return { total: l.length, stations: l.slice(0, 50).map(brief), note: CREDIT_NOTE };
   }
   if (name === 'get_observations') {
-    const to = timeArg(a.to, nowS), from = timeArg(a.from, to - 6 * 3600);
+    const to = timeArg(a.to, nowS), from = clampFrom(lim, timeArg(a.from, to - 6 * 3600), nowS);
     if (to - from > MCP_OBS_S) throw tool('høyst to døgn per kall');
     const obs = await observations(db, String(a.station ?? ''), from, to, opt);
     if (!obs) return { error: 'Fant ikke stasjonen' };
@@ -238,17 +266,17 @@ export async function callTool(name, a, db, now = Date.now()) {
   if (name === 'get_hours') {
     const ids = Array.isArray(a.stations) ? a.stations.map(String) : [];
     if (!ids.length || ids.length > MCP_HOURS_STATIONS) throw tool(`én til ${MCP_HOURS_STATIONS} stasjoner`);
-    const to = timeArg(a.to, nowS), from = timeArg(a.from, to - 86400);
+    const to = timeArg(a.to, nowS), from = clampFrom(lim, timeArg(a.from, to - 86400), nowS);
     if (to - from > MCP_HOURS_S) throw tool('høyst 31 døgn per kall');
     const h = await hours(db, ids, from, to, opt);
     const st = (await stations(db, opt)).filter((x) => h[x.id]).map((x) => brief({ ...x, latest: null }));
     return { stations: st, hours: h, note: CREDIT_NOTE };
   }
-  if (name === 'get_lapse') return { ...(await lapseNear(db, a.lat, a.lon, { at: timeArg(a.time, nowS), owner: false })), note: CREDIT_NOTE };
+  if (name === 'get_lapse') return { ...(await lapseNear(db, a.lat, a.lon, { at: timeArg(a.time, nowS), owner: viewerOf(user) })), note: CREDIT_NOTE };
   throw Object.assign(new Error('Ukjent verktøy'), { rpc: -32602 });
 }
 
-async function mcp(body, db, now) {
+async function mcp(body, db, now, user = false) {
   const one = async (msg) => {
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32600, message: 'Ugyldig forespørsel' } };
     if (msg.id === undefined) return null; // varsler (notifications/initialized) får ikke svar
@@ -262,7 +290,7 @@ async function mcp(body, db, now) {
       if (msg.method === 'tools/list') return ok({ tools: TOOLS });
       if (msg.method === 'tools/call') {
         let res;
-        try { res = await callTool(msg.params?.name, msg.params?.arguments, db, now); } catch (e) {
+        try { res = await callTool(msg.params?.name, msg.params?.arguments, db, now, user); } catch (e) {
           if (e instanceof RangeError) res = { error: e.message }; else throw e;
         }
         return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res, isError: !!res?.error });
@@ -285,7 +313,7 @@ export const isTokenPath = (path) => path === '/api/mcp' || path.startsWith('/ap
 export async function tokenRoutes(req, env, now = Date.now()) {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  const denied = () => json({ error: 'Mangler eller ugyldig token. Send «Authorization: Bearer wxt_…».' }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
+  const denied = () => json({ error: 'Mangler eller ugyldig token. Send «Authorization: Bearer hn_…» (eller wxt_…).' }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
   if (!bearer(req)) return denied();
   let body;
   if (path === '/api/mcp') {
@@ -297,13 +325,14 @@ export async function tokenRoutes(req, env, now = Date.now()) {
     try { body = JSON.parse(text); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Ugyldig JSON' } }, 400, cors); }
   } else if (req.method !== 'GET') return json({ error: 'API-et kan bare lese' }, 405, { Allow: 'GET', ...cors });
   const cost = Array.isArray(body) ? Math.max(1, Math.min(MAX_BATCH, body.length)) : 1;
-  const u = await tokenUser(req, env, cost, now);
+  const u = await tokenUser(req, env, cost, now, path === '/api/mcp' ? 'mcp' : 'api');
   if (u.status === 401) return denied();
   if (u.status === 429) return json({ error: u.error }, 429, { 'Retry-After': String(u.retry), ...cors });
+  if (u.status === 503) return json({ error: u.error }, 503, { 'Retry-After': '60', ...cors });
   try {
-    if (path === '/api/mcp') return await mcp(body, env.WX_DB, now);
+    if (path === '/api/mcp') return await mcp(body, env.WX_DB, now, u.user);
     const m = path.match(/^\/api\/token\/v1(\/.*)$/);
-    const r = m ? await rest(m[1], url, env.WX_DB, now) : json({ error: 'Ikke funnet' }, 404);
+    const r = m ? await rest(m[1], url, env.WX_DB, now, u.user) : json({ error: 'Ikke funnet' }, 404);
     for (const [k, v] of Object.entries(cors)) r.headers.set(k, v);
     return r;
   } catch (e) {

@@ -241,3 +241,65 @@ test('ryddingen sletter ingenting når tilgangssjekken feiler', async () => {
   assert.deepEqual(await cleanTokens(env, NOW), { expired: 0, no_access: 0, unknown: 1 });
   assert.equal((await allTokens(db, NOW)).tokens.length, 1);
 });
+
+// ---------- Tokener fra den felles kontoen (hn_…) ----------
+
+const HN = 'hn_' + 'k'.repeat(43);
+function konto(answer) {
+  const calls = [];
+  return { calls, checkToken: async (t, site, kind) => { calls.push([t, site, kind]); if (answer instanceof Error) throw answer; return typeof answer === 'function' ? answer(t, site, kind) : answer; } };
+}
+
+test('tokenet fra Konto: Konto avgjør, med «api» for REST og «mcp» for MCP', async () => {
+  const { env } = await setup();
+  env.ACCOUNT = konto({ allowed: true, token: 'tok-1', level: { id: 'premium' }, rights: ['history:all', 'forecast:all', 'api', 'mcp'], deny: [] });
+  const r = await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW);
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).map((s) => s.id), ['apen-1'], 'Premium ser ikke private stasjoner');
+  const m = await tokenRoutes(rpc(HN, { jsonrpc: '2.0', id: 1, method: 'tools/list' }), env, NOW);
+  assert.equal(m.status, 200);
+  assert.deepEqual(env.ACCOUNT.calls.map((c) => c.slice(1)), [['vaeret', 'api'], ['vaeret', 'mcp']]);
+});
+
+test('tokenet fra Konto: nei, feil og manglende binding slipper aldri inn', async () => {
+  const { env } = await setup();
+  env.ACCOUNT = konto({ allowed: false });
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW)).status, 401);
+  env.ACCOUNT = konto(new Error('nede'));
+  const down = await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW);
+  assert.equal(down.status, 503, 'Konto svarer ikke: 503, ikke ja');
+  delete env.ACCOUNT;
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW)).status, 401);
+});
+
+test('tokenet fra Konto: VIP ser VIP-stasjoner, unntak gjelder, og dagskvoten telles', async () => {
+  const { db, env } = await setup();
+  await putStation(db, 'vip-1', { name: 'Vipdalen', kind: 'private', lat: 60.02, lon: 10, visibility: 'vip' });
+  env.ACCOUNT = konto({ allowed: true, token: 'tok-2', level: { id: 'vip' }, rights: ['history:all', 'forecast:all', 'api', 'mcp', 'private'], deny: [] });
+  const ids = (await (await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW)).json()).map((s) => s.id).sort();
+  assert.deepEqual(ids, ['apen-1', 'vip-1']);
+  // Uten all historikk: målingene bare 7 døgn bakover
+  await storeObs(db, 'apen-1', [{ time: S - 20 * 86400, wind_ms: 9 }]);
+  env.ACCOUNT = konto({ allowed: true, token: 'tok-3', rights: ['api'], deny: [] });
+  const obs = await (await tokenRoutes(get(`/api/token/v1/stations/apen-1/observations?from=${S - 30 * 86400}&to=${S}`, HN), env, NOW)).json();
+  assert.ok(!obs.some((o) => o.wind_ms === 9));
+  // Dagskvoten
+  await db.prepare('INSERT OR REPLACE INTO konto_token_calls (id, day, calls) VALUES (?1, ?2, ?3)').bind('tok-3', new Date(NOW).toISOString().slice(0, 10), DAILY).run();
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW)).status, 429);
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW + 864e5)).status, 200, 'ny dag');
+});
+
+test('egne tokener (wxt_…) med Konto: nivået gjelder, og uten API i nivået virker de ikke', async () => {
+  const { db, env } = await setup();
+  let rights = ['api', 'mcp'];
+  env.ACCOUNT = { access: async () => ({ ok: true, allowed: true, level: { id: 'x' }, rights, deny: [] }) };
+  const { clearKontoCache } = await import('../../src/access.js');
+  clearKontoCache();
+  const t = await createToken(db, PILOT, { name: 'x', days: 7 }, NOW);
+  await storeObs(db, 'apen-1', [{ time: S - 20 * 86400, wind_ms: 9 }]);
+  const obs = await (await tokenRoutes(get(`/api/token/v1/stations/apen-1/observations?from=${S - 30 * 86400}&to=${S}`, t.token), env, NOW)).json();
+  assert.ok(!obs.some((o) => o.wind_ms === 9), 'uten history:all bare 7 døgn');
+  rights = [];
+  clearKontoCache();
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', t.token), env, NOW)).status, 401, 'uten api i nivået');
+});

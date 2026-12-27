@@ -22,7 +22,7 @@
         "site",
         "kind"
       ],
-      "returns": "{ ok, allowed, id, token, level: { id, name }, rights, deny, write }. kind er api eller mcp. Personens nivå og sider sjekkes på nytt ved hvert kall."
+      "returns": "{ ok, allowed, id, email_hash, token, level: { id, name }, rights, deny, write }. email_hash er SHA-256 av adressen (små bokstaver, uten mellomrom), så siden finner sin egen bruker. kind er api eller mcp. Personens nivå og sider sjekkes på nytt ved hvert kall."
     },
     "handle": {
       "args": [
