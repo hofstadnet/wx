@@ -5,6 +5,7 @@
 //   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
 
+import { appRedirect } from './redirect.js';
 import { isKontoPath, konto } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
 import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight } from './levels.js';
@@ -376,6 +377,9 @@ async function produktData(part, url, user, env) {
 
 export default {
   async fetch(req, env, ctx) {
+    // Overgangen til den samlede siden (src/redirect.js). Uten APP_REDIRECT gjør den ingenting.
+    const moved = appRedirect(req, env);
+    if (moved) return moved;
     const path = new URL(req.url).pathname;
     // Den åpne helsesjekken for varslingen: bare tilstander, ingen tall eller tekst (src/status.js)
     if (path === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {

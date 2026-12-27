@@ -7,9 +7,13 @@
   "name": "wx",
   "main": "src/index.js",
   "compatibility_date": "2026-11-21",
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/konto", "/konto/*"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
   "routes": [{ "pattern": "wx.example.invalid", "custom_domain": true }],
   // Bare via egen adresse, der Access står foran alt
+  // Overgangen til den samlede siden (src/redirect.js, docs/flytting.md i hofstadnet/app): sidene på egen adresse sendes
+  // videre til app.hofstad.net/vaeret/. Ta bort APP_REDIRECT og publiser for å gå tilbake. Workeren kjøres først for
+  // alle adresser, så videresendingen også gjelder sidene.
+  "vars": { "APP_REDIRECT": "vaeret" },
   "workers_dev": false,
   "preview_urls": false,
   "dev": { "ip": "127.0.0.1", "port": 4342, "local_protocol": "http", "host": "localhost" },
