@@ -233,7 +233,7 @@ test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er
   await expect(page.locator('#klaff-link')).toBeVisible();
   await page.locator('#klaff-link a').click();
   await expect(page).toHaveURL(/\/klaff(\.html)?$/);
-  await expect(page.locator('h2')).toContainText('prøve');
+  await expect(page.locator('h1')).toContainText('prøve');
   await expect(page.locator('main')).toContainText('En dag ingen fløy, er ukjent, ikke en dårlig dag');
   const site = page.locator('#kl-list > .ol-row').first();
   await expect(site).toContainText('Testfjellet');
@@ -1204,6 +1204,8 @@ test('fellespakken: svarer ikke Konto, står Værets eget toppfelt igjen med Lis
   await expect(page.locator('header[data-hn-top].top a[data-view="list"]')).toHaveCount(1);
   await expect(page.locator('header[data-hn-top] #refresh')).toHaveCount(1);
   await expect(page.locator('.nav.views')).toHaveCount(0);
+  await expect(page.locator('.page-head')).toHaveCount(0);
+  await expect(page.locator('#overview > h1.visually-hidden')).toHaveCount(1);
 });
 
 test('stasjonssiden: startstedet innen 5 km står øverst med lenke til stedssiden i Flylogg', async ({ page, api }) => {
