@@ -1293,8 +1293,8 @@ test('kartet kan settes i fullskjerm og fyller da hele vinduet, også uten fulls
   await expect(btn).toHaveAttribute('aria-label', 'Fullskjerm');
   await btn.click();
   await expect(page.locator('#map-view')).toHaveClass(/map-full/);
-  await expect(btn).toHaveAttribute('aria-label', 'Lukk fullskjerm');
-  await expect(btn).toHaveText('✕');
+  await expect(btn).toHaveAttribute('aria-label', 'Avslutt fullskjerm');
+  await expect(btn).toHaveAttribute('aria-pressed', 'true');
   const vp = page.viewportSize();
   const box = await page.locator('#map').boundingBox();
   expect(Math.round(box.width)).toBe(vp.width);

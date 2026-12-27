@@ -822,22 +822,28 @@ export async function showMap(container, stations, { onPick, onPeek, here, focus
   if (mine === latest) draw(stations, { onPick, here, focus });
 }
 
-// Fullskjerm for kartet, likt kartene i Flylogg (⛶ Fullskjerm, ✕ Lukk, Esc lukker): nettleserens fullskjerm der den finnes,
+// Fullskjerm for kartet, likt kartene i Flylogg (fire hjørner ut for å åpne, inn for å lukke, Esc lukker): nettleserens fullskjerm der den finnes,
 // ellers fyller kartet hele vinduet med klassen map-full. iPhone og iPad (også iPad som melder seg som Mac med berøring)
 // får alltid det siste, fordi fullskjerm der bare er laget for video.
+const FS_OPEN = 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5';
+const FS_CLOSE = 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5';
 const ios = (nav = navigator) => /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
 export function fullscreenButton(box, doc = document) {
   const b = el('button', 'icon-btn map-fs');
   b.type = 'button';
+  const path = svgEl('path', { d: FS_OPEN });
+  const svg = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.append(path);
+  b.append(svg);
   const native = () => doc.fullscreenElement === box;
   const isOn = () => native() || box.classList.contains('map-full');
   const sync = () => {
     const on = isOn();
     box.classList.toggle('map-full', on);
     doc.body.classList.toggle('map-full-on', on);
-    b.textContent = on ? '✕' : '⛶';
-    b.setAttribute('aria-label', on ? 'Lukk fullskjerm' : 'Fullskjerm');
-    b.title = on ? 'Lukk (Esc)' : 'Fullskjerm';
+    path.setAttribute('d', on ? FS_CLOSE : FS_OPEN);
+    b.setAttribute('aria-label', on ? 'Avslutt fullskjerm' : 'Fullskjerm');
+    b.title = on ? 'Avslutt fullskjerm (Esc)' : 'Fullskjerm';
     b.setAttribute('aria-pressed', String(on));
     // Leaflet må måle kartet på nytt når størrelsen endres
     requestAnimationFrame(() => map?.invalidateSize());
