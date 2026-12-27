@@ -1,11 +1,12 @@
 {
-  "$comment": "RPC-en Flylogg gir værtjenesten (service binding, entrypoint FlightsAccess i src/worker.js). Eies av Flylogg. Kopien i wx holdes lik (hofstadnet/operations, contracts.json). Aldri data om turer eller piloter: bare ja eller nei for tilgang, og startstedene fra registeret som alt vises på stedssiden. Nye metoder legges inn her og i FlightsAccess i samme pull request.",
+  "$comment": "RPC-en Flylogg gir værtjenesten (service binding, entrypoint FlightsAccess i src/worker.js). Eies av Flylogg. Kopien i wx holdes lik (hofstadnet/operations, contracts.json). Aldri data om turer eller piloter: bare ja eller nei for tilgang, startstedene fra registeret som alt vises på stedssiden, og klubbens område (en hovedstart i registeret) for personen det spørres om. Nye metoder legges inn her og i FlightsAccess i samme pull request.",
   "contract": "rpc/FlightsAccess/1",
   "owner": "hofstadnet/flights",
   "service": "flights",
   "entrypoint": "FlightsAccess",
   "methods": {
     "hasWeatherAccess": { "args": ["email"], "returns": "true eller false. Ingen data om turer eller piloter" },
-    "launchesNear": { "args": ["lat", "lon", "km", "ele"], "returns": "[{ id, name, lat, lon, elevation_m, distance_km }], hovedstartene fra registeret innen km (standard 0,5, høyst 15) og, med ele, høyst 150 m høydeforskjell når høyden er kjent; nærmest først, høyst 3" }
+    "launchesNear": { "args": ["lat", "lon", "km", "ele"], "returns": "[{ id, name, lat, lon, elevation_m, distance_km }], hovedstartene fra registeret innen km (standard 0,5, høyst 15) og, med ele, høyst 150 m høydeforskjell når høyden er kjent; nærmest først, høyst 3" },
+    "clubArea": { "args": ["email"], "returns": "{ club, site, name, lat, lon } for personen med e-postadressen: kortnavnet på klubben og hovedstarten i registeret som klubbens delte turer (klubb eller alle) oftest er fløyet fra, minst 3 turer. null uten tilgang, uten klubb eller uten slike turer. Ingen turer, tall eller andre piloter" }
   }
 }

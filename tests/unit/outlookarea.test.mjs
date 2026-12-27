@@ -39,7 +39,7 @@ test('outlookForArea: nær meg gir avstand, nærmest først, og ekkoer ikke posi
 });
 
 test('outlookForArea: auto velger fylket med flest favoritter, ellers ingen', () => {
-  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['c', 'x', 'a'] }).area, { kind: 'county', name: 'Sørfylket', auto: true });
+  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['c', 'x', 'a'] }).area, { kind: 'county', name: 'Sørfylket', auto: true, from: 'favorites' });
   assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: [] }).area, { kind: 'none', auto: true });
   assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['skjult'] }).area, { kind: 'none', auto: true });
 });
@@ -56,4 +56,19 @@ test('svaret følger skjemaet for flyværet', async () => {
     const r = outlookForArea(base, meta, area);
     assert.ok(check(r), JSON.stringify(check.errors));
   }
+});
+
+test('outlookForArea: klubbens område går foran favorittene', () => {
+  const meta = new Map([...META].map(([k, v]) => [k, { ...v, lat: k === 'c' ? 60.0 : 68.8, lon: k === 'c' ? 10.0 : 16.5 }]));
+  assert.deepEqual(outlookForArea(OUT, meta, { kind: 'auto', favs: ['c'] }, { club: { lat: 68.85, lon: 16.55 } }).area, { kind: 'county', name: 'Nordfylket', auto: true, from: 'club' });
+  assert.equal(outlookForArea(OUT, meta, { kind: 'auto', favs: ['c'] }, { club: { lat: 50, lon: 5 } }).area.from, 'favorites', 'for langt unna');
+  assert.equal(outlookForArea(OUT, meta, { kind: 'county', name: 'Sørfylket' }, { club: { lat: 68.85, lon: 16.55 } }).area.name, 'Sørfylket', 'eget valg går foran');
+});
+
+test('clubOf: bare posisjonen, null ved feil eller treg svar', async () => {
+  const { clubOf } = await import('../../src/outlookarea.js');
+  assert.deepEqual(await clubOf({ FLIGHTS: { clubArea: async () => ({ club: 'k', site: 's', name: 'n', lat: 1, lon: 2 }) } }, { email: 'a@example.invalid' }), { lat: 1, lon: 2 });
+  assert.equal(await clubOf({ FLIGHTS: { clubArea: async () => { throw new Error('x'); } } }, { email: 'a@example.invalid' }), null);
+  assert.equal(await clubOf({ FLIGHTS: { clubArea: async () => null } }, { email: 'a@example.invalid' }), null);
+  assert.equal(await clubOf({}, { email: 'a@example.invalid' }), null);
 });
