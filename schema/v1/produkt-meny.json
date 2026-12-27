@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:produkt-meny",
+  "title": "Menyen til den samlede siden",
+  "description": "GET /api/produkt/v1/meny (hofstadnet/app docs/produkt.md). Tom items når brukeren ikke har tilgang",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "items"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "href"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+            "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+          },
+          "primary": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

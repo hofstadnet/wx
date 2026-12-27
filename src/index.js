@@ -39,6 +39,7 @@ import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
+import { menu, cards, search, favList } from './produkt.js';
 import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
 
 // Stasjonslista per visning (eier, VIP, andre, og unntak per person, src/viewer.js) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
@@ -69,6 +70,8 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   if (req.method === 'GET' && path === '/api/login') {
     return new Response(null, { status: 302, headers: { Location: user ? '../' : '../?ingen-tilgang', 'Cache-Control': 'no-store' } });
   }
+  // Den samlede siden (src/produkt.js): uten tilgang tom meny, ingen kort og ingen treff, så skallet hopper over Været
+  if (req.method === 'GET' && path.startsWith('/api/produkt/v1/')) return produkt(path, url, user, env);
   if (!user) return json({ error: 'Ingen tilgang' }, 403);
   // Flylogg svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
   if (user.unavailable) {
@@ -329,6 +332,34 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e), 'http.route': areaOf(path), ...traceFields(trace) });
     return json({ error: 'Intern feil', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
   }
+}
+
+// Meny, kort og søk til den samlede siden (hofstadnet/app docs/produkt.md). Svarene er per bruker, så bare privat
+// mellomlagring. Feiler varselmodulen, kommer kortene uten flyværet. Søketeksten logges aldri.
+const produktJson = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': status === 200 ? 'private, max-age=60' : 'no-store', 'X-Content-Type-Options': 'nosniff' },
+});
+async function produkt(path, url, user, env) {
+  const part = path.slice('/api/produkt/v1/'.length);
+  if (!['meny', 'kort', 'sok'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
+  if (user?.unavailable) return json({ error: 'Kan ikke sjekke tilgangen akkurat nå', code: 'access_unavailable' }, 503);
+  if (part === 'meny') return produktJson(menu(user));
+  try {
+    return await produktData(part, url, user, env);
+  } catch (e) {
+    console.log(JSON.stringify({ job: 'produkt', error: errorCode(e) }));
+    return json({ error: 'Været svarer ikke nå' }, 503);
+  }
+}
+async function produktData(part, url, user, env) {
+  if (!user) return produktJson(part === 'kort' ? cards(null, []) : search(null, [], ''));
+  const scope = scopeOf(viewerOf(user));
+  const stale = (e) => console.log(JSON.stringify({ job: 'produkt', error: errorCode(e), stale: true }));
+  const { list } = await stationCache(env).get(scope, Date.now(), stale);
+  if (part === 'sok') return produktJson(search(user, list, String(url.searchParams.get('q') ?? '').slice(0, 60)));
+  let outlook = null;
+  if (env.FC) { try { outlook = await env.FC.outlook(); } catch { /* kortene kommer uten flyværet */ } }
+  return produktJson(cards(user, list, { favs: favList(url.searchParams.get('fav')), outlook }));
 }
 
 export default {

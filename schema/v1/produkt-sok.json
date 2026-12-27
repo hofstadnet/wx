@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:produkt-sok",
+  "title": "Treff i søket på den samlede siden",
+  "description": "GET /api/produkt/v1/sok?q= (hofstadnet/app docs/produkt.md). q minst 2 tegn, høyst 8 treff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "hits"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "hits": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "label",
+          "href"
+        ],
+        "properties": {
+          "kind": {
+            "const": "stasjon"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "sub": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+            "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+          }
+        }
+      }
+    }
+  }
+}

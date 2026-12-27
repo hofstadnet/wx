@@ -1,7 +1,7 @@
 # Under en sti
 
 Været kan også stå under en sti på en annen adresse, for eksempel `/vaeret/` på en samlet side, i tillegg til på
-wx.hofstad.net. Det er forberedt, men ikke tatt i bruk. Den samlede siden sender da `/vaeret/…` videre hit uten stien,
+wx.hofstad.net. Det er tatt i bruk på app.hofstad.net (prøve). Den samlede siden sender da `/vaeret/…` videre hit uten stien,
 så Workeren ser de samme adressene som før. For at siden skal virke begge steder:
 
 - **Relative adresser i `public/`.** Egne filer, sider og API-et skrives uten skråstrek først: `style.css`,
@@ -20,3 +20,6 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Innlogging på den samlede siden:** app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en
   egen Access-app foran `/vaeret/api`. Publiseringen (`ci.yml`) finner den (navnet `app` og en adresse som slutter på
   `/vaeret/api`) og legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
+- **Meny, kort og søk til den samlede siden:** `api/produkt/v1/meny`, `kort` og `sok` (`src/produkt.js`, kontrakten i
+  hofstadnet/app `docs/produkt.md` og tabellen i [kontrakt.md](kontrakt.md)). Skallet viser dem i menyen, i «I dag» og
+  i søket. Favorittene ligger i nettleseren, så skallet sender `wx.favorites` med som `?fav=`.

@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:produkt-kort",
+  "title": "Kortene til «I dag»",
+  "description": "GET /api/produkt/v1/kort?fav=id1,id2 (hofstadnet/app docs/produkt.md). Høyst tre kort, høyst ett med hero",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "cards"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "cards": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "priority",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "kind": {
+            "enum": [
+              "list",
+              "stat",
+              "status"
+            ]
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+            "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+          },
+          "hero": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "label",
+                "value"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "tone": {
+                  "enum": [
+                    "ok",
+                    "warn",
+                    "bad",
+                    "calm"
+                  ]
+                },
+                "href": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+                  "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+                }
+              }
+            }
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "tone": {
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              "calm"
+            ]
+          },
+          "action": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "href"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "href": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+                "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "list"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "properties": {
+                "rows": true
+              },
+              "required": [
+                "rows"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "stat"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "properties": {
+                "value": true
+              },
+              "required": [
+                "value"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "status"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "properties": {
+                "tone": true,
+                "note": true
+              },
+              "required": [
+                "tone",
+                "note"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
