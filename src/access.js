@@ -49,7 +49,9 @@ export async function accessEmail(req, env) {
   if (!ok) return null;
   const now = Math.floor(Date.now() / 1000);
   const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (payload.iss !== `https://${team}` || !auds.includes(aud)) return null;
+  // ACCESS_AUD kan være flere mottakere skilt med komma, så samme tjeneste godtar innlogging fra flere Access-apper.
+  const allowed = String(aud).split(',').map((x) => x.trim()).filter(Boolean);
+  if (payload.iss !== `https://${team}` || !auds.some((x) => allowed.includes(x))) return null;
   if (typeof payload.exp !== 'number' || payload.exp < now) return null;
   if (typeof payload.nbf === 'number' && payload.nbf > now + 60) return null;
   return typeof payload.email === 'string' ? payload.email.toLowerCase() : null;

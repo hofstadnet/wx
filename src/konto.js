@@ -14,10 +14,21 @@ const json = (body, status) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 
+// Toppfeltet laster konto/shell/*.js og *.css på alle sidene. Mangler Konto (lokalt, i testene eller ved feil), får
+// siden tomme filer, så resten av toppfeltet virker som før og nettleseren ikke melder feil.
+const SHELL = /^\/konto\/shell\/[a-z0-9-]{1,40}\.(js|css)$/;
+function emptyShell(path) {
+  const js = path.endsWith('.js');
+  return new Response(js ? 'export {};\n' : '', { headers: { 'Content-Type': js ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+
 export async function konto(req, env, fetcher = fetch) {
   const path = new URL(req.url).pathname;
-  if (!env.ACCOUNT) return json({ ok: false, error: 'Konto er ikke koblet til' }, 503);
-  if (!path.startsWith('/api/')) return env.ACCOUNT.handle(req, { site: SITE });
+  if (!env.ACCOUNT) return SHELL.test(path) ? emptyShell(path) : json({ ok: false, error: 'Konto er ikke koblet til' }, 503);
+  if (!path.startsWith('/api/')) {
+    if (!SHELL.test(path)) return env.ACCOUNT.handle(req, { site: SITE });
+    try { const r = await env.ACCOUNT.handle(req, { site: SITE }); return r.ok ? r : emptyShell(path); } catch { return emptyShell(path); }
+  }
   let email = await accessEmail(req, env, fetcher);
   // Bare lokalt (wrangler dev): testbruker fra .dev.vars, som i src/access.js
   if (!email && env.DEV_USER && new URL(req.url).hostname === 'localhost') email = String(env.DEV_USER).toLowerCase();

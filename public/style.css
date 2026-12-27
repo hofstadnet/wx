@@ -982,3 +982,6 @@ a.cam-row:hover { background: var(--surface-3); }
 /* Leaflet setter opacity på selve laget, så gjennomsiktigheten settes på flisene */
 .fc-on .fd-layer .leaflet-tile-container { opacity: .6; }
 :root[data-theme="dark"] .fc-on .fd-layer .leaflet-tile-container { opacity: .5; }
+/* Nivåmerket fra Konto (konto/shell/chip.js) */
+.hn-konto-slot{display:inline-flex;align-items:center}
+.hn-konto-slot[hidden]{display:none}

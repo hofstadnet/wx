@@ -185,7 +185,14 @@ jobs:
           db=$(api "d1/database?name=wx" | jq -r '[.result[] | select(.name == "wx") | .uuid][0] // empty') || db=""
           # Access står foran /api/ (infra/main.tf). Den gamle appen for hele adressen godtas også, til infra har kjørt.
           aud=$(api "access/apps" | jq -r --arg host "$HOST" '[.result[] | select(.domain == ($host + "/api")) | .aud][0] // ([.result[] | select(.domain == $host) | .aud][0]) // empty') || aud=""
-          if [[ "$db" =~ ^[0-9a-f-]{36}$ ]] && [[ "$aud" =~ ^[0-9a-f]{64}$ ]]; then
+          # Den samlede siden (hofstadnet/app) har sin egen Access-app foran /vaeret/api. Finnes den, godtas aud-en dens også
+          # (ACCESS_AUD med flere verdier). Mangler den, er alt som før.
+          extra=$(api "access/apps?per_page=100" | jq -r '[.result[] | select(.name == "app") | select(any(.destinations[]?; (.uri // "") | endswith("/vaeret/api"))) | .aud][0] // empty') || extra=""
+          if [[ "$aud" =~ ^[0-9a-f]{64}$ ]] && [[ "$extra" =~ ^[0-9a-f]{64}$ ]] && [ "$extra" != "$aud" ]; then
+            aud="$aud,$extra"
+            echo "Access-appen til den samlede siden godtas også."
+          fi
+          if [[ "$db" =~ ^[0-9a-f-]{36}$ ]] && [[ "$aud" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})?$ ]]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "db=$db" >> "$GITHUB_OUTPUT"
             echo "aud=$aud" >> "$GITHUB_OUTPUT"

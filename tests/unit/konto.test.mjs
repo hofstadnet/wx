@@ -29,3 +29,13 @@ test('feil fra Konto gir 503', async () => {
   const r = await konto(new Request('http://localhost/api/konto/me'), env);
   assert.equal(r.status, 503);
 });
+
+test('uten Konto får toppfeltet tomme filer, ikke feil', async () => {
+  const r = await konto(req('/konto/shell/chip.js'), {});
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('Content-Type'), /javascript/);
+  const c = await konto(req('/konto/shell/badges.css'), { ACCOUNT: { handle: async () => { throw new Error('nede'); } } });
+  assert.equal(c.status, 200);
+  assert.equal(await c.text(), '');
+  assert.equal((await konto(req('/konto/'), {})).status, 503);
+});
