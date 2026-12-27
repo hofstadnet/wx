@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:place",
+  "title": "Stedsnivåene for et punkt",
+  "description": "RPC WxApi.placeOf: land, landsdel, fylke, kommune og sted for en posisjon, med samme oppslag som stasjonene. null når punktet ikke ligger i et land med oppslag. Lagres ikke i Været.",
+  "type": ["object", "null"],
+  "additionalProperties": false,
+  "required": ["country", "region", "county", "municipality", "locality"],
+  "properties": {
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "region": { "type": ["string", "null"], "maxLength": 80 },
+    "county": { "type": ["string", "null"], "maxLength": 80 },
+    "municipality": { "type": ["string", "null"], "maxLength": 80 },
+    "locality": { "type": ["string", "null"], "maxLength": 80 }
+  }
+}

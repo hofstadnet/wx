@@ -90,6 +90,7 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 | RPC `stationsNear(lat, lon, km)` | Som `/api/v1/near` |
 | RPC `cameraImage(id)` | Siste bilde fra et webkamera alle innloggede ser, som `/api/v1/cameras/<id>/image` uten eier: `{ type, body, at }` (`body` er en ArrayBuffer, `at` når bildet ble tatt i millisekunder eller `null`), eller `null`. Flylogg viser bildet på stedssiden |
 | `GET /api/v1/lapse?lat=…&lon=…&time=…` | Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå), `schema/v1/lapse.json`. Bare tall målt før tidspunktet: rå målinger fra de siste 90 minuttene, ellers hele timer som var over. Skybasen trenger bare én stasjon |
+| RPC `placeOf(lat, lon)` | Land, landsdel, fylke, kommune og sted for punktet, med samme oppslag som stasjonene (`schema/v1/place.json`), eller `null`. Flylogg bruker det for startstedene og lagrer svaret selv. Ingenting lagres eller logges her |
 | RPC `lapse(lat, lon, at)` | Som `/api/v1/lapse`, med `at` i UTC-sekunder, millisekunder eller som ISO-tid. Private stasjoner er aldri med |
 | RPC `modelDay(cell, date)` | `{ day, queued }`: modellværet for ruta og dagen ([model-day](../schema/v1/model-day.json)), eller `day: null` og `queued` (prio i køen, eller `null` når dagen ikke er der) |
 | RPC `queueModelDays([[cell, date], …], prio)` | Legger dagene i køen (prio 1 når noen venter). Gir antallet nye |

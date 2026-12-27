@@ -32,7 +32,7 @@ import { discoverJob } from './discover.js';
 import { rollupHours, thinObs, backfillJob, archiveBackfillJob } from './history.js';
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
-import { geoJob } from './geo.js';
+import { geoJob, geoOf } from './geo.js';
 import { numberJob } from './numbers.js';
 import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
@@ -491,6 +491,11 @@ export class WxApi extends WorkerEntrypoint {
     const at = Date.parse(r.headers.get('Last-Modified') || '');
     return { type: r.headers.get('Content-Type'), body: await r.arrayBuffer(), at: Number.isFinite(at) ? at : null };
   }
+  /**
+   * Land, landsdel, fylke, kommune og sted for et punkt, slått opp som for stasjonene (src/geo.js, schema/v1/place.json),
+   * eller null. For startstedene i Flylogg, som lagrer svaret selv. Ingenting om hvem som spør, lagres eller logges.
+   */
+  async placeOf(lat, lon) { return geoOf(this.env, lat, lon); }
   /** Målt temperaturfall og skybase nær punktet ved tidspunktet (standard nå): schema/v1/lapse.json. */
   // at: UTC-sekunder, millisekunder eller ISO-tid. Uten eier: private stasjoner er aldri med.
   async lapse(lat, lon, at) { return lapseNear(this.env.WX_DB, lat, lon, { at: toSeconds(at), owner: false }); }
