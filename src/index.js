@@ -79,7 +79,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     return json({ error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' }, 503);
   }
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
-  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req)) return json({ error: 'Ingen tilgang' }, 403);
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req, env)) return json({ error: 'Ingen tilgang' }, 403);
   try {
     if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.

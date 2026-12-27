@@ -107,6 +107,11 @@ test('skriving til API-et stoppes fra andre nettsteder og uten JSON', async () =
   assert.equal(sameSiteWrite(req('PUT', { 'Content-Type': 'text/plain' })), false, 'skjema fra en annen side');
   assert.equal(sameSiteWrite(req('DELETE', { 'Sec-Fetch-Site': 'same-site' })), false);
   assert.equal(sameSiteWrite(req('DELETE', {})), true);
+  const env = { APP_ORIGINS: 'https://app.example.invalid' };
+  const app = { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', Origin: 'https://app.example.invalid' };
+  assert.equal(sameSiteWrite(req('PUT', app), env), true, 'den samlede siden');
+  assert.equal(sameSiteWrite(req('PUT', app)), false, 'uten APP_ORIGINS');
+  assert.equal(sameSiteWrite(req('PUT', { ...app, Origin: 'https://app.example.invalid:8443' }), env), false);
 });
 
 test('kvote brukt opp: ventetiden følger Retry-After, og målinger fra framtida forkastes', async () => {

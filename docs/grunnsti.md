@@ -23,3 +23,6 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
 - **Meny, kort og søk til den samlede siden:** `api/produkt/v1/meny`, `kort` og `sok` (`src/produkt.js`, kontrakten i
   hofstadnet/app `docs/produkt.md` og tabellen i [kontrakt.md](kontrakt.md)). Skallet viser dem i menyen, i «I dag» og
   i søket. Favorittene ligger i nettleseren, så skallet sender `wx.favorites` med som `?fav=`.
+- **Endringer fra den samlede siden:** `sameSiteWrite` i `src/access.js` godtar også opphavene i `APP_ORIGINS`.
+  Publiseringen (`ci.yml`) setter den til `app.` på samme domene som `WX_HOSTNAME`, så lagring virker under `/vaeret/`
+  (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden.
