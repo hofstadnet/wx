@@ -104,3 +104,13 @@ export async function verify(env, { now = Date.now(), limit = 5000 } = {}) {
   for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
   return { days: results.length, points: span.size };
 }
+
+// Dager uten målinger (verified 2) sjekkes igjen ukentlig, men bare de siste RECHECK_DAYS dagene: sene målinger og
+// historikk for nye stasjoner kommer innen da. Eldre dager ble ellers satt tilbake og sjekket hver uke uten at noe kunne
+// endre seg, og det ga to skrevne rader per dag (raden og indeksen) to ganger. Er det hentet historikk langt bakover,
+// settes alle tilbake én gang for hånd: UPDATE fc_day SET verified = 0 WHERE verified = 2.
+export const RECHECK_DAYS = 45;
+export async function recheckNoObs(db, now) {
+  const from = new Date(now - RECHECK_DAYS * 86400e3).toISOString().slice(0, 10);
+  return (await db.prepare('UPDATE fc_day SET verified = 0 WHERE verified = 2 AND date >= ?').bind(from).run()).meta?.changes ?? 0;
+}

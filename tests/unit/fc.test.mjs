@@ -8,7 +8,7 @@ import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { requestUrl, parseRuns, weight, LEADS, VARS, H0, NH } from '../../fc/src/modelapi.js';
 import { syncPoints, collect, plan, START, addDays, quotaKind } from '../../fc/src/collect.js';
-import { verify, score, angle } from '../../fc/src/verify.js';
+import { verify, score, angle, recheckNoObs, RECHECK_DAYS } from '../../fc/src/verify.js';
 import { toHours, toVerify, cloudbase } from '../../fc/src/contract.js';
 import { ensureSchema } from '../../fc/src/schema.js';
 import { memoryD1 } from './helpers.mjs';
@@ -539,4 +539,16 @@ test('flyværet: tidsrommene følger klokkeomstillingen og midnatt', () => {
   assert.equal(d[0].reason, 'past');
   assert.equal(d[1].date, '2026-06-02');
   assert.equal(d[1].periods.length, 1);
+});
+
+test('dager uten målinger sjekkes igjen bare de siste ukene, ikke hele arkivet hver uke', async () => {
+  const e = await env(ST.slice(0, 1));
+  const now = Date.parse('2026-12-28T05:00:00Z');
+  const ins = (date, v) => e.FC_DB.prepare('INSERT INTO fc_day (point, model, date, lead_d, data, at, verified) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind('p-1', 'm', date, 1, '{}', 0, v).run();
+  await ins('2026-12-20', 2); await ins('2026-11-01', 2); await ins('2025-06-01', 2); await ins('2026-12-21', 1);
+  assert.equal(RECHECK_DAYS, 45);
+  assert.equal(await recheckNoObs(e.FC_DB, now), 1);
+  const rows = (await e.FC_DB.prepare('SELECT date, verified FROM fc_day ORDER BY date').all()).results;
+  assert.deepEqual(rows.map((r) => [r.date, r.verified]), [['2025-06-01', 2], ['2026-11-01', 2], ['2026-12-20', 0], ['2026-12-21', 1]]);
 });

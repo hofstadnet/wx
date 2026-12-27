@@ -100,6 +100,9 @@ måneden med 2 300 stasjoner). Spørringer på et tidsrom går i stedet stasjon 
 (`OBS_SINCE` i src/history.js: `stations` først med `CROSS JOIN`, så `obs` med stasjon og tid). Det leser like få eller
 færre rader enn indeksen gjorde. Ikke legg indeksen tilbake. Fordelingen per spørring finnes i GraphQL-tabellen
 `d1QueriesAdaptiveGroups` (sum `rowsWritten`, gruppert på `query`).
+I varselmodulen sjekkes dager uten målinger (`fc_day.verified = 2`) igjen hver mandag, men bare for de siste 45 dagene
+(`RECHECK_DAYS` i fc/src/verify.js). Hver tilbakestilling skriver raden og indeksen. Etter at det er hentet historikk langt
+bakover, settes alle tilbake én gang for hånd: `UPDATE fc_day SET verified = 0 WHERE verified = 2`.
 
 ## Leste rader
 
