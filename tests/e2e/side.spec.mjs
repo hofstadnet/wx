@@ -663,10 +663,12 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   await expect(page.locator('path.as-zone')).toHaveCount(5);
   const view = await page.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return r.width; });
   expect(view).toBeGreaterThan(1500);
-  await expect.poll(() => api.state.airspaceAsked.length).toBeGreaterThanOrEqual(2);
-  const asked = api.state.airspaceAsked.map((k) => k.split(',').map(Number));
+  // Hvert trykk på zoom kan starte et nytt par kall (først utsnittet, så et større i bakgrunnen). Vent til det siste
+  // kallet er det større, så paret under er fra samme zoomnivå og ikke det store fra forrige nivå og det første fra neste.
+  const pair = () => api.state.airspaceAsked.slice(-2).map((k) => k.split(',').map(Number));
+  await expect.poll(() => { const p = pair(); return p.length === 2 && p[1][2] - p[1][0] > p[0][2] - p[0][0]; }).toBe(true);
   // Det første kallet dekker hele bredden, ikke bare 8 grader rundt midten, og det neste er større
-  const [first, wide] = asked.slice(-2);
+  const [first, wide] = pair();
   expect(first[2] - first[0]).toBeGreaterThan(8);
   expect(wide[2] - wide[0]).toBeGreaterThan(first[2] - first[0]);
   expect(wide[0]).toBeLessThan(first[0]);
