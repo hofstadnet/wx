@@ -347,7 +347,7 @@ export async function setOverlay(o) {
 }
 const FREE_ZOOM = 17;
 // Gråtonet bakgrunn og zoomgrense mens et prognoselag (termikklaget eller varselkartet) er på
-const fcOn = { overlay: null, field: null };
+const fcOn = { overlay: null, field: null, grid: null };
 function fcState(k, maxZoom) {
   fcOn[k] = maxZoom;
   const zs = Object.values(fcOn).filter((v) => v != null);
@@ -355,6 +355,58 @@ function fcState(k, maxZoom) {
   const max = zs.length ? Math.min(...zs) : FREE_ZOOM;
   map.setMaxZoom(max);
   if (map.getZoom() > max) map.setZoom(max);
+}
+
+// --- Varselkart fra modellfilene (GET /api/v1/overlay/grid/<modell>/<time>.bin): et rutenett over Norden som farges
+// her, med samme fargeskala som varselkartet fra karttjenesten. Ett bilde i Mercator, så Leaflet kan strekke det rett.
+let gridLayer = null, gridKey = '', gridUrl = null;
+const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+/** Tegner rutenettet til et bilde (Blob-adresse) med fargene i skalaen. Eksportert for testene. */
+export function gridImage(o) {
+  const { grid: g, data, index, offset, scale, colors, min, max, clearBelow } = o;
+  const n = g.n + g.d / 2, s = g.n - (g.nj - 1) * g.d - g.d / 2, w = g.w - g.d / 2, e = g.w + (g.ni - 1) * g.d + g.d / 2;
+  const W = g.ni * 4, yN = mercY(n), yS = mercY(s), H = Math.round((W * (yN - yS)) / (((e - w) * Math.PI) / 180));
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), px = img.data, base = index * g.ni * g.nj;
+  const rgb = colors.map((c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)));
+  const val = (j, i) => { const q = data[base + j * g.ni + i]; return q === 255 ? NaN : offset + q * scale; };
+  for (let py = 0; py < H; py++) {
+    const lat = (Math.atan(Math.sinh(yN - ((py + 0.5) / H) * (yN - yS))) * 180) / Math.PI;
+    const gj = Math.min(g.nj - 1, Math.max(0, (g.n - lat) / g.d)), j0 = Math.floor(gj), j1 = Math.min(g.nj - 1, j0 + 1), fy = gj - j0;
+    for (let x = 0; x < W; x++) {
+      const gi = Math.min(g.ni - 1, Math.max(0, ((w + ((x + 0.5) / W) * (e - w)) - g.w) / g.d)), i0 = Math.floor(gi), i1 = Math.min(g.ni - 1, i0 + 1), fx = gi - i0;
+      const a = val(j0, i0), b = val(j0, i1), c = val(j1, i0), d = val(j1, i1);
+      let v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+      if (!Number.isFinite(v)) v = [a, b, c, d].find(Number.isFinite);
+      if (!Number.isFinite(v) || (clearBelow && v < min)) continue;
+      const k = Math.max(0, Math.min(rgb.length - 1, Math.floor(((v - min) / (max - min)) * rgb.length)));
+      const p = (py * W + x) * 4;
+      px[p] = rgb[k][0]; px[p + 1] = rgb[k][1]; px[p + 2] = rgb[k][2]; px[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return { canvas: cv, bounds: [[s, w], [n, e]] };
+}
+/** Legger på kartet fra modellfilene ({ key, …gridImage-valgene }), eller tar det bort (null). */
+export async function setGrid(o) {
+  await ready;
+  const key = o ? o.key : '';
+  if (key === gridKey) return;
+  gridKey = key;
+  const old = gridLayer, oldUrl = gridUrl;
+  gridLayer = null; gridUrl = null;
+  const drop = () => { if (old && map.hasLayer(old)) map.removeLayer(old); if (oldUrl) URL.revokeObjectURL(oldUrl); };
+  if (!o) { drop(); fcState('grid', null); return; }
+  fcState('grid', 12);
+  const { canvas, bounds } = gridImage(o);
+  const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+  if (gridKey !== key || !blob) return;
+  gridUrl = URL.createObjectURL(blob);
+  const dark = document.documentElement.dataset.theme === 'dark';
+  gridLayer = L.imageOverlay(gridUrl, bounds, { className: 'ov-layer grid-layer', opacity: dark ? 0.5 : 0.6, interactive: false }).addTo(map);
+  gridLayer.once('load', drop);
+  setTimeout(drop, 4000);
 }
 
 // --- Heldekkende varselkart (GET /api/v1/fields, flisene gjennom Workeren under /api/v1/overlay/fields/) ---

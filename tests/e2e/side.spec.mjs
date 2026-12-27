@@ -269,6 +269,22 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await page.locator('#fc-days button').nth(1).click();
   await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#fc-hour-out')).toHaveText('14');
+  // Modell B har kart fra modellfilene: rutenettet for timen hentes og farges her, uten fliser fra karttjenesten
+  await expect.poll(() => api.state.gridAsked.length).toBeGreaterThan(0);
+  expect(api.state.gridAsked.at(-1)).toMatch(/^\/api\/v1\/overlay\/grid\/modell-b\/\d{4}-\d{2}-\d{2}T\d{2}:00:00Z\.bin$/);
+  await expect(page.locator('img.grid-layer')).toHaveCount(1);
+  await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
+  await expect(page.locator('.fd-layer')).toHaveCount(0);
+  await page.locator('#fc-fields button', { hasText: 'Temperatur' }).click();
+  await expect(page.locator('#fc-map-note')).toHaveText('Modell B har ikke dette kartet.');
+  await expect(page.locator('img.grid-layer')).toHaveCount(0);
+  await page.locator('#fc-fields button', { hasText: 'Vind' }).click();
+  // Modell C har ikke egne kart: kartet fra karttjenesten, med beskjed om hvilken modell det er
+  await page.locator('#fc-models button', { hasText: 'Modell C' }).click();
+  await expect(page.locator('#fc-map-note')).toHaveText('Kartet er fra Testmodell.');
+  await expect(page.locator('img.grid-layer')).toHaveCount(0);
+  await page.locator('#fc-models button', { hasText: 'Modell A' }).click();
+  await expect(page.locator('#fc-map-note')).toHaveText('');
   // Heldekkende varselkart: lag, fargeskala, timen i UTC til flisene og gråtonet bakgrunn
   await expect(page.locator('#fc-fields button[aria-pressed="true"]')).toHaveText('Vind');
   await expect(page.locator('#fc-legend .ov-lg')).toHaveCount(2);

@@ -14,8 +14,10 @@
   ],
   // Stasjonene og timeverdiene leses fra wx over RPC. Private stasjoner er aldri med der.
   "services": [{ "binding": "WX", "service": "wx", "entrypoint": "WxApi" }],
-  // Én gang i timen: stasjonslista, varsler fra arkivet og treffsikkerheten (src/index.js)
-  "triggers": { "crons": ["23 * * * *"] },
+  // Varselkartene fra modellfilene skrives under grid/ i bøtta til wx, som leser dem derfra (src/gridmaps.js)
+  "r2_buckets": [{ "binding": "GRID", "bucket_name": "wx-raw" }],
+  // Én gang i timen: stasjonslista, varsler fra arkivet og treffsikkerheten. Hvert 10. minutt: varselkartene (src/index.js)
+  "triggers": { "crons": ["23 * * * *", "*/10 * * * *"] },
   "observability": {
     "enabled": true,
     "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },

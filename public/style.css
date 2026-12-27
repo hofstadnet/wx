@@ -992,3 +992,6 @@ a.cam-row:hover { background: var(--surface-3); }
 /* Nivåmerket fra Konto (konto/shell/chip.js) */
 .hn-konto-slot{display:inline-flex;align-items:center}
 .hn-konto-slot[hidden]{display:none}
+:root:not([data-theme="dark"]) .fc-on .grid-layer { mix-blend-mode: multiply; }
+.leaflet-image-layer.grid-layer { image-rendering: auto; }
+#fc-map-note:empty { display: none; }
