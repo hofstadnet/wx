@@ -1,6 +1,6 @@
 # 0010: API og MCP med personlige tokener
 
-- **Status:** Vedtatt (desember 2026)
+- **Status:** Vedtatt (desember 2026). Utvidet 27.12.2026: tokener fra den felles kontoen (`hn_…`) gjelder med nivået, så VIP ser VIP-stasjonene. Stasjoner bare for eieren er fortsatt aldri med.
 
 ## Bakgrunn
 Eieren vil kunne bruke værdataene fra egne programmer og KI-assistenter (MCP), uten at tjenesten kan misbrukes. API-et
