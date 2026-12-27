@@ -17,3 +17,6 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   samlet side tas i bruk.
 - **Videresendinger fra filene:** Cloudflare sender `flyvaer.html` videre til `/flyvaer` med en adresse fra roten. Det
   kan ikke siden styre, så den samlede siden legger stien foran slike `Location` når den sender svaret tilbake.
+- **Innlogging på den samlede siden:** app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en
+  egen Access-app foran `/vaeret/api`. Publiseringen (`ci.yml`) finner den (navnet `app` og en adresse som slutter på
+  `/vaeret/api`) og legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
