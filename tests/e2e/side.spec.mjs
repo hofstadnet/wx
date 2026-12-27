@@ -1284,3 +1284,24 @@ for (const [w, h] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
     expect(h1).toBeGreaterThanOrEqual(Math.min(300, w - 90));
   });
 }
+
+test('kartet kan settes i fullskjerm og fyller da hele vinduet, også uten fullskjerm i nettleseren (iPhone)', async ({ page, api }) => {
+  // Som på iPhone: ingen fullskjerm for andre elementer enn video
+  await page.addInitScript(() => { Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }); });
+  await page.goto('/#/kart');
+  const btn = page.locator('#map-view .map-fs');
+  await expect(btn).toHaveAttribute('aria-label', 'Fullskjerm');
+  await btn.click();
+  await expect(page.locator('#map-view')).toHaveClass(/map-full/);
+  await expect(btn).toHaveAttribute('aria-label', 'Lukk fullskjerm');
+  await expect(btn).toHaveText('✕');
+  const vp = page.viewportSize();
+  const box = await page.locator('#map').boundingBox();
+  expect(Math.round(box.width)).toBe(vp.width);
+  expect(Math.round(box.height)).toBe(vp.height);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#map-view')).not.toHaveClass(/map-full/);
+  await btn.click();
+  await btn.click();
+  await expect(page.locator('#map-view')).not.toHaveClass(/map-full/);
+});
