@@ -111,12 +111,15 @@ export async function accessFor(email, env, { strict = false } = {}) {
   return null;
 }
 
-/** Skriving krever JSON og at nettleseren sier at forespørselen kommer fra samme opprinnelse (eller ikke sier noe). */
-export function sameSiteWrite(req) {
+/** Skriving krever JSON og at nettleseren sier at forespørselen kommer fra samme opprinnelse (eller ikke sier noe).
+ * Den samlede siden (APP_ORIGINS i wrangler.jsonc, beslutning 0002 i hofstadnet/app) viser Været under /vaeret/ over
+ * service binding, så opphavet der godtas også. Andre nettsider kan ikke sette Origin selv. */
+export function sameSiteWrite(req, env = {}) {
   const site = req.headers.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin') return false;
   const origin = req.headers.get('Origin');
-  if (origin && origin !== new URL(req.url).origin) return false;
+  const apps = String(env.APP_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (origin && origin !== new URL(req.url).origin && !apps.includes(origin)) return false;
   if (req.method === 'DELETE') return true;
   return (req.headers.get('Content-Type') || '').toLowerCase().startsWith('application/json');
 }

@@ -248,7 +248,7 @@ jobs:
           HOST: ${{ vars.WX_HOSTNAME }}
         run: |
           set -o pipefail
-          node -e 'const e=process.env; const keys=(j)=>{if(!j)return {};const o=JSON.parse(j);return Object.fromEntries(Object.entries(o).filter(([k,v])=>/^[A-Z][A-Z0-9_]{1,40}$/.test(k)&&typeof v==="string"&&v&&!["ACCESS_TEAM_DOMAIN","ACCESS_AUD","OWNER_EMAIL","ALLOWED_USERS","USER_AGENT","WX_HOSTNAME","ALERT_TO","ALERT_FROM"].includes(k)));}; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL,ALLOWED_USERS:e.ALLOWED_USERS||"-",USER_AGENT:e.USER_AGENT||"wx",...keys(e.FEED_KEYS),WX_HOSTNAME:e.HOST,...(e.ALERT_TO?{ALERT_TO:e.ALERT_TO,ALERT_FROM:e.ALERT_FROM||"varsel@"+e.HOST.split(".").slice(1).join(".")}:{})}))' \
+          node -e 'const e=process.env; const keys=(j)=>{if(!j)return {};const o=JSON.parse(j);return Object.fromEntries(Object.entries(o).filter(([k,v])=>/^[A-Z][A-Z0-9_]{1,40}$/.test(k)&&typeof v==="string"&&v&&!["ACCESS_TEAM_DOMAIN","ACCESS_AUD","OWNER_EMAIL","ALLOWED_USERS","USER_AGENT","WX_HOSTNAME","APP_ORIGINS","ALERT_TO","ALERT_FROM"].includes(k)));}; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL,ALLOWED_USERS:e.ALLOWED_USERS||"-",USER_AGENT:e.USER_AGENT||"wx",...keys(e.FEED_KEYS),WX_HOSTNAME:e.HOST,APP_ORIGINS:"https://"+["app",...e.HOST.split(".").slice(1)].join("."),...(e.ALERT_TO?{ALERT_TO:e.ALERT_TO,ALERT_FROM:e.ALERT_FROM||"varsel@"+e.HOST.split(".").slice(1).join(".")}:{})}))' \
             | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
 
       # Uten innlogging skal Access stoppe alt: en omdirigering til innloggingen eller 403, aldri data.
