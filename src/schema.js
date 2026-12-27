@@ -66,6 +66,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS api_tokens (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, hash TEXT NOT NULL UNIQUE,
     hint TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_used INTEGER, calls_day TEXT, calls INTEGER)`,
   `CREATE INDEX IF NOT EXISTS api_tokens_email ON api_tokens (email)`,
+  // Dagskvoten for tokenene fra den felles kontoen (hn_…, src/tokenapi.js). id er tokenets id hos Konto, ikke tokenet.
+  `CREATE TABLE IF NOT EXISTS konto_token_calls (id TEXT PRIMARY KEY, day TEXT NOT NULL, calls INTEGER NOT NULL) WITHOUT ROWID`,
   // Driftsstatus (src/status.js): svartider og feil i API-et per dag og del, hentingene per format, hvor ferske kildene
   // er (én måling i timen), og størrelsen (én måling per dag)
   `CREATE TABLE IF NOT EXISTS metrics_api (day TEXT NOT NULL, area TEXT NOT NULL, n INTEGER NOT NULL, errors INTEGER NOT NULL,
