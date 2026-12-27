@@ -266,9 +266,14 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect(page.locator('#fc-models button[aria-pressed="true"]')).toHaveText('Modell B');
   await expect(page.locator('.mk').first()).toContainText('11');
   expect(api.state.fcAsked).toContain('modell-b');
+  // Ved bytte av dag beholdes timen hvis den finnes den dagen, ellers timen nærmest kl. 14 (uavhengig av klokka testen kjører)
+  const hourBefore = Number(await page.locator('#fc-hour-out').textContent());
   await page.locator('#fc-days button').nth(1).click();
   await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#fc-hour-out')).toHaveText('14');
+  const r = page.locator('#fc-hour');
+  const [min, max] = [Number(await r.getAttribute('min')), Number(await r.getAttribute('max'))];
+  const want = hourBefore >= min && hourBefore <= max ? hourBefore : Math.min(Math.max(14, min), max);
+  await expect(page.locator('#fc-hour-out')).toHaveText(String(want).padStart(2, '0'));
   // Modell B har kart fra modellfilene: rutenettet for timen hentes og farges her, uten fliser fra karttjenesten
   await expect.poll(() => api.state.gridAsked.length).toBeGreaterThan(0);
   expect(api.state.gridAsked.at(-1)).toMatch(/^\/api\/v1\/overlay\/grid\/modell-b\/\d{4}-\d{2}-\d{2}T\d{2}:00:00Z\.bin$/);
