@@ -429,7 +429,7 @@ const takeoffCache = new Map();
 
 const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${String(km).replace('.', ',')} km`);
 
-/** Lenkene øverst på stasjonssiden. Tom og skjult når det ikke er noe startsted innen 5 km, eller Flylogg ikke svarer. */
+/** Lenkene øverst på stasjonssiden. Tom og skjult når stasjonen ikke står på et startsted (innen 500 m og 150 m i høyde), eller Flylogg ikke svarer. */
 export function renderTakeoffs(nav, list, loc = location) {
   nav.replaceChildren();
   nav.hidden = !list.length;
