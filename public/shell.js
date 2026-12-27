@@ -2,8 +2,8 @@
 // som konto/shell/v1/shell.js over bindingen (src/konto.js). Samme mønster som Status.
 //
 // - Menypunktene er de samme som api/produkt/v1/meny (src/produkt.js) gir den innloggede. Uten innlogging (eller uten
-//   tilgang) gir den ingen punkter. Når siden da viser den åpne forsiden (body.logged-out), får den samme toppfelt og meny
-//   med bare «Logg inn», som Status. Uten nett og med lagret liste vises lista med Værets eget toppfelt som før.
+//   tilgang) gir den ingen punkter. Når siden da viser den åpne forsiden (body.logged-out), får den samme toppfelt med tom
+//   meny (fellespakken har sin egen «Logg inn»-knapp), som Status. Uten nett og med lagret liste vises lista med Værets eget toppfelt som før.
 // - Svarer ikke Konto, får siden en tom fil (eller en mountShell som ikke gjør noe), og det gamle toppfeltet står igjen.
 // - Liste og Kart står i sidemenyen (Stasjoner, Kart), så de gjentas ikke på siden. «Begge» (liste og kart ved siden av
 //   hverandre, bare på PC) og oppdater-knappen flyttes fra toppfeltet til over innholdet, så de virker som før (app.js
@@ -61,7 +61,8 @@ function moveViews(top) {
 
 const OWN_ONLY = new Set(['oppsett', 'drift']);
 
-const LOGIN = [{ id: 'logg-inn', label: 'Logg inn', href: 'api/login', icon: 'konto' }];
+// Uten innlogging viser fellespakken bare toppfeltet, med sin egen «Logg inn»-knapp, så menyen er tom
+const LOGIN = [];
 
 /** Venter til app.js har vist den åpne forsiden (body.logged-out), høyst ms. */
 function loggedOut(ms = 5000) {

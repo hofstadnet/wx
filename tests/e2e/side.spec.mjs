@@ -1267,3 +1267,15 @@ test('under en sti (/vaeret/): siden og API-et nås relativt, og lenker fra unde
   await expect(page.locator('#denied a')).toHaveAttribute('href', /^http:\/\/localhost:4342\/status$/);
   expect(fromRoot).toEqual([]);
 });
+
+test('den åpne forsiden ruller ikke sidelengs på iPad når sidemenyen fra fellespakken står der', async ({ page, api }) => {
+  // Regler som i fellespakken: sidemenyen gir main en venstremarg, og .hn-pub-main er høyst 1100 px bred
+  await page.route('**/konto/shell/v1/shell.css', (r) => r.fulfill({ contentType: 'text/css', body: ':root { --hn-side-w: 248px; } .hn-pub-main { width: min(1100px, 100%); box-sizing: border-box; margin: 0 auto; padding: 20px; } body.hn-shell main { margin-left: var(--hn-side-w); }' }));
+  api.set({ me: 401 });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  await expect(page.locator('body.logged-out')).toBeVisible();
+  await page.evaluate(() => document.body.classList.add('hn-shell'));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
+  expect(await page.evaluate(() => document.querySelector('.hn-pub-main').getBoundingClientRect().right)).toBeLessThanOrEqual(1024);
+});
