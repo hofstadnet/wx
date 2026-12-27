@@ -794,7 +794,8 @@ test('webkamera: tidslinja i det store bildet spoler, blar og spiller av bildene
   const live = await dlg.locator('img.cam-img').getAttribute('src');
   // Forrige: det nyeste lagrede bildet, med klokkeslett
   await dlg.getByRole('button', { name: 'Forrige bilde' }).click();
-  await expect(dlg.locator('.cam-tl-when')).toHaveText(/^kl\. \d\d:\d\d/);
+  // Rett etter midnatt er det nyeste bildet fra i går, og da står «i går» foran klokkeslettet
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/^(i går )?kl\. \d\d:\d\d/);
   await expect.poll(() => dlg.locator('img.cam-img').getAttribute('src')).not.toBe(live);
   expect(api.state.camShots.length).toBeGreaterThan(0);
   // Glidebryteren med tastatur helt til starten, så avspilling fram til nå
