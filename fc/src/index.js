@@ -10,7 +10,7 @@ import { ensureSchema } from './schema.js';
 import { syncPoints, collect, addDays, probeTrain, allModels } from './collect.js';
 import { weightsFor, blendAhead, evaluate, evalTable } from './blend.js';
 import { cloudbase } from './contract.js';
-import { verify } from './verify.js';
+import { verify, recheckNoObs } from './verify.js';
 import { toHours, toVerify, modelName } from './contract.js';
 import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } from './models.js';
 import { ahead } from './ahead.js';
@@ -46,7 +46,7 @@ async function daily(env, now) {
   if (r && r.v === day) return { skipped: true };
   const s = await syncPoints(env, now);
   await db.prepare('UPDATE fc_points SET fails = 0').run();
-  if (new Date(now).getUTCDay() === 1) await db.prepare('UPDATE fc_day SET verified = 0 WHERE verified = 2').run();
+  if (new Date(now).getUTCDay() === 1) await recheckNoObs(db, now);
   await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('daily', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(day).run();
   return s;
 }
