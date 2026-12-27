@@ -1305,3 +1305,55 @@ test('kartet kan settes i fullskjerm og fyller da hele vinduet, også uten fulls
   await btn.click();
   await expect(page.locator('#map-view')).not.toHaveClass(/map-full/);
 });
+
+// Områdevalget på Flyvær: siden henter bare området, starter i fylket med flest favoritter, og ber om posisjon
+// først ved trykk på «Nær meg». Valget huskes, posisjonen ikke.
+const AREAS = new Map([
+  ['feilstasjon', { county: 'Sørfylket', region: 'Sør', municipality: 'Feilby' }],
+  ['testfjell', { county: 'Nordfylket', region: 'Nord', municipality: 'Testby' }],
+  ['nordfjell', { county: 'Nordfylket', region: 'Nord', municipality: 'Mørkby' }],
+]);
+
+test('flyværet: uten valg og favoritter bes brukeren velge område, og bare området hentes', async ({ page, api }) => {
+  api.set({ areas: AREAS });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-status')).toContainText('Velg området');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(0);
+  await page.locator('#ol-area-pick').selectOption('county:Nordfylket');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(2);
+  await expect(page.locator('#ol-list')).not.toContainText('Feilfjellet');
+  await page.reload();
+  await expect(page.locator('#ol-area-pick')).toHaveValue('county:Nordfylket');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(2);
+  expect(api.state.outlookAsked.at(-1)).toContain('area=county%3ANordfylket');
+  await page.locator('#ol-area-pick').selectOption('all');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+});
+
+test('flyværet: starter i fylket der favorittene står', async ({ page, api }) => {
+  api.set({ areas: AREAS });
+  await page.addInitScript(() => localStorage.setItem('wx.favorites', JSON.stringify(['feilstasjon'])));
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-area-pick')).toHaveValue('county:Sørfylket');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(1);
+  await expect(page.locator('#ol-list')).toContainText('Feilfjellet');
+});
+
+test('flyværet: «Nær meg» spør først ved trykk, sender avrundet posisjon og lagrer den ikke', async ({ page, api, context }) => {
+  api.set({ areas: AREAS });
+  let asked = 0;
+  await page.exposeFunction('countAsk', () => { asked++; });
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (ok) => { window.countAsk(); ok({ coords: { latitude: 61.21234, longitude: 9.51234 } }); };
+  });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-status')).toContainText('Velg området');
+  expect(asked).toBe(0);
+  await page.locator('#ol-near').click();
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await expect(page.locator('#ol-list .ol-row').first()).toContainText('1 km');
+  await expect(page.locator('#ol-km')).toBeVisible();
+  expect(api.state.outlookAsked.at(-1)).toContain('near=61.21%2C9.51');
+  const saved = await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'));
+  expect(saved).toBe('{"kind":"near","km":50}');
+});

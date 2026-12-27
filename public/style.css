@@ -1025,3 +1025,11 @@ body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) 
 .takeoff .quiet { font-size: 13px; }
 a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
 #detail.missing > :not(.back):not(.detail-card) { display: none; }
+
+/* Områdevalget på Flyvær */
+.ol-area { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.ol-area select { min-height: 36px; max-width: 100%; }
+.ol-area #ol-area-pick { flex: 1 1 220px; min-width: 0; }
+.ol-area .busy { opacity: .6; }
+.ol-area [aria-pressed="true"] { outline: 2px solid var(--hn-accent, currentColor); }
+.ol-dist { margin-left: 6px; }

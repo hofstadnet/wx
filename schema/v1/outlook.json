@@ -316,6 +316,112 @@
                 }
               }
             }
+          },
+          "distance_km": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Avstand fra posisjonen (bare med ?near=)"
+          }
+        }
+      }
+    },
+    "area": {
+      "type": "object",
+      "description": "Området som er valgt (bare med ?area= eller ?near=). auto: valgt fra favorittene. near gir aldri posisjonen tilbake",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "none",
+            "all",
+            "county",
+            "region",
+            "municipality",
+            "near"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "km": {
+          "type": "number"
+        },
+        "auto": {
+          "type": "boolean"
+        }
+      }
+    },
+    "areas": {
+      "type": "object",
+      "description": "Områdene med startsteder brukeren ser, med antall (bare med ?area= eller ?near=)",
+      "additionalProperties": false,
+      "required": [
+        "counties",
+        "regions",
+        "municipalities"
+      ],
+      "properties": {
+        "counties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "municipalities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         }
       }

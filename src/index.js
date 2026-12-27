@@ -8,6 +8,7 @@
 import { appRedirect } from './redirect.js';
 import { isKontoPath, konto } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
+import { parseArea, outlookForArea, visibleMeta } from './outlookarea.js';
 import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight } from './levels.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
@@ -265,7 +266,14 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     if (req.method === 'GET' && path === '/api/v1/outlook') {
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
-      try { return json(await env.FC.outlook()); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+      const q = url.searchParams;
+      const filtered = q.has('area') || q.has('near');
+      const area = filtered ? parseArea(q) : null;
+      if (filtered && !area) return json({ error: 'Ugyldig område' }, 400);
+      let outlook;
+      try { outlook = await env.FC.outlook(); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+      if (!filtered) return json(outlook);
+      return json(outlookForArea(outlook, await visibleMeta(env.WX_DB, user), area, { lim: limitsOf(user) }));
     }
     // Dager som kan klaffe (en prøve, fc/src/klaff.js). Bygger på sammendraget av klubbturene fra Flylogg, så bare
     // eieren ser det, og det er ikke med i token-API-et eller MCP.

@@ -29,6 +29,14 @@
     <h1 class="page-title">Flyvær de neste dagene</h1>
     <p class="quiet">Hvor stor del av timene med dagslys de neste dagene værmodellene har innenfor faste grenser ved hvert
       startsted. Dette er modeller, ikke målinger, og ikke et klarsignal: se på målingene og vurder selv før du drar.</p>
+    <div class="ol-area" role="group" aria-label="Område">
+      <label for="ol-area-pick">Område</label>
+      <select id="ol-area-pick"></select>
+      <button type="button" id="ol-near" class="hn-btn">Nær meg</button>
+      <select id="ol-km" aria-label="Avstand" hidden>
+        <option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option><option value="200">200 km</option>
+      </select>
+    </div>
     <p id="ol-status" class="quiet">Henter …</p>
     <div class="seg ol-days" role="group" aria-label="Dag"></div>
     <ol id="ol-list" class="ol-list"></ol>

@@ -52,6 +52,7 @@ export function thermalLine(site, day) {
 export function siteRow(site, day) {
   const li = el('li', 'ol-row');
   const a = el('a', 'ol-name', site.name || site.station);
+  if (site.distance_km != null) a.append(el('span', 'quiet ol-dist', `${num(site.distance_km, 0)} km`));
   a.href = `./#/stasjon/${encodeURIComponent(site.station)}`;
   if (day.score == null) {
     li.append(el('div', 'ol-head', null, a, el('span', 'ol-score quiet', '–')), el('p', 'quiet ol-agree', REASON[day.reason] || 'ingen timer å vurdere'));
@@ -108,10 +109,75 @@ export function staleText(d, date, today = osloDate(), now = Date.now()) {
   return '';
 }
 
+// Området som vises. Valget huskes i nettleseren (wx.flyvaerArea), aldri posisjonen: «Nær meg» lagrer bare at det
+// er valgt og avstanden, og posisjonen spørres om igjen ved neste besøk. Uten eget valg velger API-et fylket der
+// flest av favorittene står (area=auto), ellers bes brukeren velge. «Alle startsteder» er et valg, ikke start.
+const AREA_KEY = 'wx.flyvaerArea';
+const KIND_LABEL = { counties: 'Fylke', regions: 'Region', municipalities: 'Kommune' };
+const KIND_OF = { counties: 'county', regions: 'region', municipalities: 'municipality' };
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem(AREA_KEY)) || null; } catch { return null; } },
+  set(v) { try { if (v) localStorage.setItem(AREA_KEY, JSON.stringify(v)); else localStorage.removeItem(AREA_KEY); } catch { /* privat modus */ } },
+};
+const favs = () => { try { return (JSON.parse(localStorage.getItem('wx.favorites')) || []).slice(0, 20); } catch { return []; } };
+let here = null;
+
+/** Spørringen til API-et for et lagret valg. Posisjonen rundes til to desimaler (om lag 1 km) før den sendes. */
+export function areaQuery(choice, pos, favList = []) {
+  const p = new URLSearchParams();
+  if (choice?.kind === 'near' && pos) { p.set('near', `${pos.lat.toFixed(2)},${pos.lon.toFixed(2)}`); p.set('km', String(choice.km || 50)); }
+  else if (choice?.kind === 'all') p.set('area', 'all');
+  else if (['county', 'region', 'municipality'].includes(choice?.kind) && choice.name) p.set('area', `${choice.kind}:${choice.name}`);
+  else { p.set('area', 'auto'); if (favList.length) p.set('fav', favList.join(',')); }
+  return `api/v1/outlook?${p}`;
+}
+
+function fillAreas(d) {
+  const pick = $('#ol-area-pick'), a = d.area || {};
+  const opts = [el('option', null, 'Velg område …'), el('option', null, 'Alle startsteder')];
+  opts[0].value = 'none'; opts[1].value = 'all';
+  if (a.kind === 'near') { const o = el('option', null, `Nær meg (${a.km} km)`); o.value = 'near'; opts.push(o); }
+  for (const k of ['counties', 'regions', 'municipalities']) {
+    const list = d.areas?.[k] || [];
+    if (!list.length) continue;
+    const g = el('optgroup'); g.label = KIND_LABEL[k];
+    for (const x of list) { const o = el('option', null, `${x.name} (${x.count})`); o.value = `${KIND_OF[k]}:${x.name}`; g.append(o); }
+    opts.push(g);
+  }
+  pick.replaceChildren(...opts);
+  pick.value = a.kind === 'near' ? 'near' : a.kind === 'all' || a.kind === 'none' ? a.kind : `${a.kind}:${a.name}`;
+  $('#ol-km').hidden = a.kind !== 'near';
+  if (a.kind === 'near') $('#ol-km').value = String(a.km);
+  $('#ol-near').setAttribute('aria-pressed', String(a.kind === 'near'));
+}
+
+function askPosition(auto = false) {
+  if (!navigator.geolocation) { if (!auto) $('#ol-status').textContent = 'Nettleseren kan ikke gi posisjon.'; return; }
+  $('#ol-near').classList.add('busy');
+  navigator.geolocation.getCurrentPosition((p) => {
+    $('#ol-near').classList.remove('busy');
+    here = { lat: p.coords.latitude, lon: p.coords.longitude };
+    store.set({ kind: 'near', km: Number($('#ol-km').value) || 50 });
+    load();
+  }, () => {
+    $('#ol-near').classList.remove('busy');
+    if (!auto) $('#ol-status').textContent = 'Fikk ikke posisjonen. Sjekk at nettleseren har lov, eller velg et område.';
+    else { store.set(null); load(); }
+  }, { maximumAge: 600e3, timeout: 15e3 });
+}
+
 async function load() {
   try {
-    [data] = await Promise.all([get('api/v1/outlook'), loadModels()]);
+    const choice = store.get();
+    if (choice?.kind === 'near' && !here) { askPosition(true); return; }
+    [data] = await Promise.all([get(areaQuery(choice, here, favs())), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
+    if (data.areas) fillAreas(data);
+    if (data.area?.kind === 'none') {
+      $('#ol-status').textContent = 'Velg området du vil se flyværet for, eller trykk «Nær meg».';
+      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
+      return;
+    }
     render();
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) { loginNote($('#ol-status'), 'flyværet'); return; }
@@ -123,6 +189,17 @@ async function load() {
 if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
   if (TRIAL && !trialOpen()) $('#ol-status').textContent = 'Under utprøving. Rangeringen vises ikke før den er kontrollert mot målinger og offisielle varsler. Se varselet på stasjonssiden i mellomtiden.';
   else {
+    $('#ol-area-pick').addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v === 'near') return;
+      here = null;
+      if (v === 'none') store.set(null);
+      else if (v === 'all') store.set({ kind: 'all' });
+      else { const i = v.indexOf(':'); store.set({ kind: v.slice(0, i), name: v.slice(i + 1) }); }
+      load();
+    });
+    $('#ol-near').addEventListener('click', () => askPosition(false));
+    $('#ol-km').addEventListener('change', () => { if (store.get()?.kind === 'near') { store.set({ kind: 'near', km: Number($('#ol-km').value) }); load(); } });
     load();
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
