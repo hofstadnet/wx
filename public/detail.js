@@ -416,3 +416,47 @@ export async function loadForecast(root, s, isCurrent) {
     if (isCurrent() && fcHave.id !== s.id) box.hidden = true;
   }
 }
+
+// --- Startstedene ved stasjonen (GET api/v1/stations/{id}/takeoffs, fra Flylogg) ---
+
+const takeoffCache = new Map();
+
+/**
+ * Lenken til stedssiden i Flylogg. På den samlede siden (/vaeret/…) er Flylogg på samme adresse under /flylogg/, på
+ * wx.<domene> er den på flights.<domene>, og ellers (lokalt) på flights.hofstad.net.
+ */
+export function takeoffHref(id, loc = location) {
+  const hash = `#/flysted/${encodeURIComponent(id)}?fane=info`;
+  const m = /^(.*\/)vaeret\/$/.exec(loc.pathname.replace(/[^/]*$/, ''));
+  if (m) return `${loc.origin}${m[1]}flylogg/${hash}`;
+  const host = /^wx\./.test(loc.hostname) ? loc.hostname.replace(/^wx\./, 'flights.') : 'flights.hofstad.net';
+  return `https://${host}/${hash}`;
+}
+
+const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${String(km).replace('.', ',')} km`);
+
+/** Lenkene øverst på stasjonssiden. Tom og skjult når det ikke er noe startsted innen 5 km, eller Flylogg ikke svarer. */
+export function renderTakeoffs(nav, list, loc = location) {
+  nav.replaceChildren();
+  nav.hidden = !list.length;
+  if (!list.length) return;
+  nav.append(el('span', 'takeoffs-h', list.length > 1 ? 'Startsteder her' : 'Startsted her'));
+  for (const t of list) {
+    const a = el('a', 'takeoff', null, el('strong', null, t.name), el('span', 'quiet', [kmText(t.distance_km), t.elevation_m != null ? `${t.elevation_m} moh` : null].filter(Boolean).join(' · ')));
+    a.href = takeoffHref(t.id, loc);
+    nav.append(a);
+  }
+}
+
+export async function loadTakeoffs(root, s, isCurrent) {
+  const nav = root.querySelector('#takeoffs');
+  if (!nav) return;
+  if (takeoffCache.has(s.id)) { renderTakeoffs(nav, takeoffCache.get(s.id)); return; }
+  nav.hidden = true;
+  try {
+    const r = await get(`api/v1/stations/${encodeURIComponent(s.id)}/takeoffs`);
+    const list = r && r.available && Array.isArray(r.takeoffs) ? r.takeoffs : [];
+    if (r?.available) takeoffCache.set(s.id, list);
+    if (isCurrent()) renderTakeoffs(nav, list);
+  } catch { /* uten startsteder vises siden som før */ }
+}

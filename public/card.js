@@ -142,7 +142,7 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   const doubt = doubtful(s);
   const level = o && !stale && !doubt ? windLevel(o.wind_ms, o.gust_ms) : null;
   const match = o && !stale && !doubt ? sectorMatch(o.dir_deg, s.sectors) : null;
-  const art = el('article', `card${level ? ' lvl-' + level : ''}${stale || doubt ? ' stale' : ''}${big ? ' big' : ''}${compact ? ' compact' : ''}`);
+  const art = el('article', `card hn-card${level ? ' lvl-' + level : ''}${stale || doubt ? ' stale' : ''}${big ? ' big' : ''}${compact ? ' compact' : ''}`);
   art.dataset.id = s.id;
 
   const head = el('div', 'card-head');
