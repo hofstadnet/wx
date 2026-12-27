@@ -39,6 +39,7 @@ export function toZone(z) {
   for (const k of FIELDS) o[k] = z[k] ?? null;
   o.unconfirmed = z.unconfirmed === true;
   o.check = z.check ? { about: z.check.about, other: z.check.other ?? null, was: Number.isFinite(z.check.was) ? z.check.was : null } : null;
+  o.aip = z.aip && typeof z.aip.edition === 'string' ? { edition: z.aip.edition.slice(0, 200), changed: (Array.isArray(z.aip.changed) ? z.aip.changed : []).filter((c) => typeof c === 'string').slice(0, 10).map((c) => c.slice(0, 40)) } : null;
   return o;
 }
 const credit = (c) => (c ? { label: c.label ?? null, href: c.href ?? null, license: c.license ?? null, license_url: c.licenseHref ?? null } : null);

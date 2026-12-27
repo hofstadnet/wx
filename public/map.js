@@ -455,6 +455,8 @@ export function asTip(z, tag = 'div', { notams = [], src = asSrc } = {}) {
   if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
   else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
   else if (z.check?.about === 'lo') box.append(el('div', 'as-check', 'Kildene er uenige om nedre grense. Den laveste vises. Sjekk AIP.'));
+  else if (z.check?.about === 'aip') box.append(el('div', 'as-check', z.check.other === 'mangler' ? 'Står ikke i AIP. Kan være et tillegg (AIP SUP). Sjekk AIP.' : `Avviker fra AIP${Number.isFinite(z.check.was) ? ` (opptil ${z.check.was} km)` : ''}. Sjekk AIP.`));
+  else if (z.aip?.changed?.length) box.append(el('div', 'as-aip', z.aip.changed.includes('lagt til') ? 'Fra AIP: mangler hos kilden.' : `Rettet etter AIP: ${z.aip.changed.join(', ')}.`));
   const a = srcLink(z.unconfirmed ? src.ctl : src.zones);
   if (a) box.append(a);
   return box;

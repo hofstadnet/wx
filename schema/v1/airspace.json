@@ -42,7 +42,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "type", "typeLabel", "cls", "lower", "upper", "lo", "hi", "loGnd", "hiGnd", "byNotam", "onRequest", "activity", "unconfirmed", "check", "poly"],
+        "required": ["id", "name", "type", "typeLabel", "cls", "lower", "upper", "lo", "hi", "loGnd", "hiGnd", "byNotam", "onRequest", "activity", "unconfirmed", "check", "aip", "poly"],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string", "maxLength": 80 },
@@ -61,10 +61,17 @@
           "unconfirmed": { "type": "boolean", "description": "Sonen finnes bare i kontrollkilden. Vises merket «Ubekreftet, sjekk AIP»." },
           "check": {
             "type": ["object", "null"],
-            "description": "Bare når kontrollen fant at kildene er uenige: om klassen (cls), nedre grense (lo: da gjelder den laveste, og was er den opprinnelige når den er senket), eller at sonen bare finnes i kontrollkilden (only)",
+            "description": "Bare når kontrollen fant at kildene er uenige: om klassen (cls), nedre grense (lo: da gjelder den laveste, og was er den opprinnelige når den er senket), eller at sonen bare finnes i kontrollkilden (only). aip: sonen avviker fra AIP uten at den kunne rettes (other: omriss med was = største avstand i km, deler, eller mangler)",
             "additionalProperties": false,
             "required": ["about", "other", "was"],
-            "properties": { "about": { "enum": ["cls", "lo", "only"] }, "other": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }] }, "was": { "type": ["number", "null"] } }
+            "properties": { "about": { "enum": ["cls", "lo", "only", "aip"] }, "other": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }] }, "was": { "type": ["number", "null"] } }
+          },
+          "aip": {
+            "type": ["object", "null"],
+            "description": "Bare når sonen er sammenlignet med AIP og stemte eller ble rettet: utgaven, og hva som ble rettet (tom når den stemte)",
+            "additionalProperties": false,
+            "required": ["edition", "changed"],
+            "properties": { "edition": { "type": "string", "maxLength": 200 }, "changed": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 40 } } }
           },
           "poly": { "type": "array", "minItems": 3, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }, "description": "[[lon, lat], …], ikke lukket" }
         }
