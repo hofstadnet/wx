@@ -4,7 +4,7 @@
 // Adressen: /termikk.html#<stasjon>, valgfritt ?modell=<id>&dato=2025-06-01, eller et fritt punkt med
 // /termikk.html?lat=68.80&lon=16.40 (GET /api/v1/sounding, rundet til ca. 5 km, bare de neste døgnene).
 
-import { $, el, get, num, svgEl, HttpError } from './lib.js';
+import { $, el, get, num, svgEl, HttpError, loginNote } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 
@@ -333,18 +333,20 @@ function writeUrl() {
 }
 
 function render() {
+  // Timeknappene vises først når det finnes noe å bla i
+  $('.snd-step').hidden = false;
   const d = state.data;
   const back = $('#snd-station');
   if (d.station == null) {
     $('#snd-title').textContent = `Termikk ved ${placeName(d)}`;
-    back.href = `/#/kart`;
+    back.href = `./#/kart`;
     back.textContent = 'Til kartet';
     $('#snd-point').hidden = false;
     $('#snd-point-text').textContent = `Et fritt punkt, rundet til en rute på ca. 5 km. Bakken er satt til ${m0(d.elevation_m)}, som er terrenget i ruta slik modellen ser det, ikke nødvendigvis høyden der du starter.`;
     $('#snd-past-box').hidden = true;
   } else {
     $('#snd-title').textContent = d.name ? `Termikk ved ${d.name}` : 'Termikk';
-    back.href = `/#/stasjon/${encodeURIComponent(d.station)}`;
+    back.href = `./#/stasjon/${encodeURIComponent(d.station)}`;
     back.textContent = d.name ? `Målingene ved ${d.name}` : 'Målingene ved stasjonen';
     $('#snd-point').hidden = true;
     $('#snd-past-box').hidden = false;
@@ -434,7 +436,8 @@ async function loadPoint() {
     state.data = data; state.verify = null;
     render();
   } catch (e) {
-    $('#snd-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se termikken.'
+    if (e instanceof HttpError && e.status === 401) { loginNote($('#snd-status'), 'termikken'); return; }
+    $('#snd-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
       : e instanceof HttpError && e.status === 404 ? 'Punktet er utenfor området vi regner termikk for (Norden).'
         : e instanceof HttpError ? 'Termikken kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
   }
@@ -456,7 +459,8 @@ async function load() {
     $('#snd-date').value = state.date || '';
     render();
   } catch (e) {
-    $('#snd-status').textContent = e instanceof HttpError && (e.status === 401 || e.status === 403) ? 'Logg inn på forsiden for å se termikken.'
+    if (e instanceof HttpError && e.status === 401) { loginNote($('#snd-status'), 'termikken'); return; }
+    $('#snd-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
       : e instanceof HttpError && e.status === 404 ? 'Fant ikke stasjonen, eller den har ikke varsel (private stasjoner har det ikke).'
         : e instanceof HttpError ? 'Termikken kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
   }

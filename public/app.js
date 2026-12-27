@@ -591,6 +591,9 @@ function renderDetail(id, { load = true } = {}) {
   const sec = $('#detail');
   $('.detail-card', sec).replaceChildren(s ? card(view, ctx, { big: true, link: false }) : el('p', null, stations.length ? 'Fant ikke stasjonen.' : 'Henter …'));
   for (const b of sec.querySelectorAll('.ranges button')) b.setAttribute('aria-pressed', String(Number(b.dataset.h) === detailRange.hours));
+  // Ukjent stasjon: grafer, tabell, varsel og startsteder fra forrige stasjon skjules (style.css #detail.missing)
+  sec.classList.toggle('missing', !s);
+  if (!s) document.title = 'Vær';
   if (!s || !load) return;
   document.title = `${s.name} · Vær`;
   const now = Math.floor(Date.now() / 1000);

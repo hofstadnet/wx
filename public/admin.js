@@ -1,6 +1,6 @@
 // Styringssiden for eieren: stasjoner og kilder. Adressene til kildene vises bare her og ligger bare i databasen.
 
-import { $, el, num, fmtTime, ageText, get, send, credit, HttpError } from './lib.js';
+import { $, el, num, fmtTime, ageText, get, send, credit, HttpError, ownSiteOnly } from './lib.js';
 
 const status = (t) => { $('#admin-status').textContent = t; };
 
@@ -153,4 +153,4 @@ async function main() {
   }
 }
 
-main();
+if (!ownSiteOnly($('#denied'), 'stasjoner', 'Oppsettet av stasjoner og kilder')) main();

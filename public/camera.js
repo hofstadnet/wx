@@ -78,9 +78,10 @@ function frame(c, when) {
     img.addEventListener('load', () => box.classList.remove('loading'), { once: true });
     img.src = o.url;
     if (when && o.lm != null) when.textContent = whenText(o.lm);
-  }).catch(() => {
+  }).catch((e) => {
     box.classList.remove('loading'); box.classList.add('failed');
-    box.replaceChildren(el('p', 'cam-fail', 'Fikk ikke hentet bildet nå.'));
+    // 404: kameraet finnes ikke (lenger) for deg. Ellers svarte ikke kameraet.
+    box.replaceChildren(el('p', 'cam-fail', e?.message === '404' ? 'Fant ikke kameraet.' : 'Kameraet svarte ikke med et bilde nå. Prøv igjen om litt.'));
   });
   return box;
 }

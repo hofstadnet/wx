@@ -1221,3 +1221,44 @@ test('stasjonssiden: startstedet innen 5 km står øverst med lenke til stedssid
   await page.goto('/#/stasjon/feilstasjon');
   await expect(page.locator('#takeoffs')).toBeHidden();
 });
+
+test('dager som kan klaffe: startstedet lenker til stedssiden i Flylogg', async ({ page, api }) => {
+  await page.goto('/klaff.html');
+  const a = page.locator('#kl-list a.ol-name').first();
+  await expect(a).toHaveText('Testfjellet');
+  await expect(a).toHaveAttribute('href', /\/#\/flysted\/fl-9001\?fane=info$/);
+});
+
+test('stasjonssiden: bytte til en ukjent stasjon tar bort grafer, varsel og tittel fra den forrige', async ({ page, api }) => {
+  await page.route('**/api/v1/stations/*/takeoffs', (r) => r.fulfill({ json: { available: true, km: 5, takeoffs: [{ id: 'teststart', name: 'Teststarten', elevation_m: 640, distance_km: 0.4 }] } }));
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#charts svg').first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/stasjon/finnes-ikke'; });
+  await expect(page.locator('#detail .detail-card')).toContainText('Fant ikke stasjonen');
+  await expect(page.locator('#charts')).toBeHidden();
+  await expect(page.locator('#fc-box')).toBeHidden();
+  await expect(page.locator('#takeoffs')).toBeHidden();
+  await expect(page).toHaveTitle('Vær');
+});
+
+test('under en sti (/vaeret/): siden og API-et nås relativt, og lenker fra undersidene blir under stien', async ({ page, api }) => {
+  // Som den samlede siden: /vaeret/… sendes til Været uten stien. Et kall fra roten ville gått til skallet (404).
+  const fromRoot = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.host === 'localhost:4342' && !u.pathname.startsWith('/vaeret/') && !u.pathname.startsWith('/cdn-cgi/')) fromRoot.push(u.pathname);
+  });
+  await page.route('**/vaeret/**', (r) => r.fallback({ url: r.request().url().replace('/vaeret/', '/') }));
+  await page.goto('/vaeret/');
+  await expect(page.locator('#overview .row').first()).toBeVisible();
+  await page.goto('/vaeret/#/stasjon/testfjell');
+  await expect(page.locator('#charts svg').first()).toBeVisible();
+  await page.goto('/vaeret/flyvaer');
+  const site = page.locator('#ol-list a[href*="#/stasjon/"]').first();
+  await expect(site).toBeVisible();
+  expect(new URL(await site.evaluate((a) => a.href)).pathname).toBe('/vaeret/');
+  // Oppsettet og driften er stengt under stien: siden lenker til Værets egen adresse
+  await page.goto('/vaeret/status');
+  await expect(page.locator('#denied a')).toHaveAttribute('href', /^http:\/\/localhost:4342\/status$/);
+  expect(fromRoot).toEqual([]);
+});

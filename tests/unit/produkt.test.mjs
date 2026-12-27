@@ -64,6 +64,10 @@ test('menyen følger kontrakten, og bare eieren får administrasjonen', () => {
   assert.ok(!ids(basic).includes('oppsett') && !ids(vip).includes('klaff'));
   // Tokener utstedes bare på wx.hofstad.net (beslutning 0002 i app)
   for (const u of [owner, basic]) assert.ok(menu(u).items.every((i) => !/token/.test(i.href)));
+  // Termikk bare med rettigheten «thermal», og adressene uten .html (Cloudflare sender .html videre)
+  assert.ok(!ids({ ...basic, rights: [] }).includes('termikk'));
+  assert.ok(ids({ ...basic, rights: ['thermal'] }).includes('termikk') && ids(owner).includes('termikk'));
+  assert.ok(menu(owner).items.every((i) => !/\.html\b/.test(i.href)));
 });
 
 test('favorittene fra ?fav= er gyldige id-er, uten like og høyst 20', () => {

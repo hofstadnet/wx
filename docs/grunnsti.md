@@ -25,7 +25,12 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   i søket. Favorittene ligger i nettleseren, så skallet sender `wx.favorites` med som `?fav=`.
 - **Endringer fra den samlede siden:** `sameSiteWrite` i `src/access.js` godtar også opphavene i `APP_ORIGINS`.
   Publiseringen (`ci.yml`) setter den til `app.` på samme domene som `WX_HOSTNAME`, så lagring virker under `/vaeret/`
-  (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden.
+  (beslutning 0002 i hofstadnet/app). Token-API, MCP, mottak og administrasjon stoppes av den samlede siden. Under en
+  sti viser derfor Stasjoner og kilder, Drift og Tokener bare en lenke til Værets egen adresse (`ownSiteOnly` i
+  `public/lib.js`), og menyen har ikke de punktene der (`public/shell.js`).
+- **Lenker til ruter på forsiden** skrives `./#/stasjon/…`, ikke `/#/…`, så de blir under stien. Adresser fra API-et
+  (kamerabildene) gjøres relative i siden (`apiPath` i `public/camera.js`). `tests/unit/basepath.test.mjs` stopper `/#`
+  og `/?`, og nettlesertesten «under en sti (/vaeret/)» åpner siden under en sti og stopper alle kall fra roten.
 - **Felles toppfelt og meny (fellespakken v1 fra Konto):** alle sidene laster `konto/shell/v1/tokens.css`,
   `shell.css` og `public/shell.js`, som henter `api/produkt/v1/meny` og kaller `mountShell` (README i
   hofstadnet/account). Uten innlogging, eller når Konto ikke svarer og `src/konto.js` gir tomme filer, står Værets eget

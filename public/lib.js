@@ -4,6 +4,40 @@ import { traceparent, errorCode } from './trace.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 
+// Været på egen adresse. Under en sti (/vaeret/ på den samlede siden) er administrasjon og tokener stengt
+// (beslutning 0002 i hofstadnet/app), så de sidene lenker hit i stedet.
+/** Værets egen adresse: wx.<domene> når siden står på app.<domene>, ellers samme vert. */
+export const ownSite = (loc = location) => `${loc.protocol}//${loc.host.replace(/^app\./, 'wx.')}/`;
+export const underPath = (base = document.baseURI) => new URL('.', base).pathname !== '/';
+/** Lenken til stedssiden for et startsted i Flylogg: samme samlede side under /vaeret/, ellers Flylogg på samme domene. */
+export function takeoffHref(id, loc = location) {
+  const hash = `#/flysted/${encodeURIComponent(id)}?fane=info`;
+  const m = /^(.*\/)vaeret\/$/.exec(loc.pathname.replace(/[^/]*$/, ''));
+  if (m) return `${loc.origin}${m[1]}flylogg/${hash}`;
+  const host = /^wx\./.test(loc.hostname) ? loc.hostname.replace(/^wx\./, 'flights.') : 'flights.hofstad.net';
+  return `https://${host}/${hash}`;
+}
+
+/** «Logg inn for å se …» med en knapp til innloggingen, i box. */
+export function loginNote(box, what) {
+  const a = document.createElement('a');
+  a.className = 'hn-btn primary';
+  a.href = 'api/login';
+  a.textContent = 'Logg inn';
+  box.replaceChildren(`Logg inn for å se ${what}. `, a);
+}
+
+/** Viser i stedet for siden at den bare brukes på Værets egen adresse. true når siden står under en sti. */
+export function ownSiteOnly(box, page, what) {
+  if (!underPath() || !box) return false;
+  const a = document.createElement('a');
+  a.href = ownSite() + page;
+  a.textContent = `${new URL(a.href).host} ↗`;
+  box.replaceChildren(`${what} brukes på Værets egen adresse: `, a);
+  box.hidden = false;
+  return true;
+}
+
 /** Lager et element med klasse og tekst. Barn kan legges ved som resten av argumentene. */
 export function el(tag, cls, text, ...children) {
   const e = document.createElement(tag);
@@ -82,10 +116,11 @@ export async function get(path, { revalidate = false } = {}) {
   const r = await fetch(path, { credentials: 'same-origin', headers: { traceparent: tp }, cache: revalidate ? 'no-cache' : 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (r.type === 'opaqueredirect' || r.status === 401) throw new HttpError(401, LOGIN_TEXT);
   if (!r.ok) {
-    const body = r.status >= 500 ? await r.json().catch(() => null) : null;
+    const body = r.status >= 500 || r.status === 403 ? await r.json().catch(() => null) : null;
     const code = r.status >= 500 ? errorCode(body, tp) : null;
-    // Tilgangen kunne ikke sjekkes (Flylogg svarer ikke): ikke det samme som at brukeren mangler tilgang
-    const text = r.status === 403 ? 'Du har ikke tilgang til værsiden' : body?.code === 'access_unavailable' ? body.error : `Værtjenesten svarte med en feil (${r.status})`;
+    // Tilgangen kunne ikke sjekkes (Flylogg svarer ikke): ikke det samme som at brukeren mangler tilgang.
+    // 403 med code «level»: tilgang til Været, men ikke til akkurat dette i nivået (for eksempel termikk)
+    const text = r.status === 403 ? (body?.code === 'level' && typeof body.error === 'string' ? body.error : 'Du har ikke tilgang til værsiden') : body?.code === 'access_unavailable' ? body.error : `Værtjenesten svarte med en feil (${r.status})`;
     throw new HttpError(r.status, text, code);
   }
   return r.json();

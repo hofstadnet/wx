@@ -4,6 +4,7 @@
 // - Rettigheten «history:all» (Premium, VIP, Admin): all historikk. Uten den: de siste 7 døgnene.
 // - Rettigheten «forecast:all» (Premium, VIP, Admin): varsel, «samlet» og termikk alle dager. Uten den: i dag og i
 //   morgen, norsk tid.
+// - Rettigheten «thermal» (Premium, VIP, Admin): termikk og sounding (hasRight). Uten den: 403 med code «level».
 // - Eieren, og kall mellom tjenestene (seer gitt som true/false), har ingen grenser.
 
 export const BASIC_HISTORY_DAYS = 7;
@@ -14,6 +15,12 @@ export function limitsOf(u) {
   if (typeof u !== 'object' || !u || u.owner) return { historyAll: true, forecastAll: true };
   const rights = Array.isArray(u.rights) ? u.rights : [];
   return { historyAll: rights.includes('history:all'), forecastAll: rights.includes('forecast:all') };
+}
+
+/** Om brukeren har en rettighet fra Konto (for eksempel «thermal»). Eieren og kall mellom tjenestene har alle. */
+export function hasRight(u, right) {
+  if (typeof u !== 'object' || !u || u.owner) return true;
+  return Array.isArray(u.rights) && u.rights.includes(right);
 }
 
 /** Tidligste tid (unix-sekunder) brukeren kan be om, eller null uten grense. */

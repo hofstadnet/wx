@@ -25,6 +25,16 @@ const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
 const TYPES = /^image\/(jpeg|png|webp)\b/;
+const LOOSE = /^(image\/jpg|image\/pjpeg|application\/octet-stream|binary\/octet-stream)\b|^$/;
+
+/** Bildetypen fra de første bytene, eller null når det ikke er JPEG, PNG eller WebP. */
+export function sniff(buf) {
+  const b = new Uint8Array(buf, 0, Math.min(12, buf.byteLength));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
 export const MODES = ['link', 'image'];
 
 const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
@@ -142,15 +152,18 @@ async function fetchImage(env, c, fetcher) {
   try {
     // no_cache: rett gjennom, uten hurtiglager hos Cloudflare eller i nettleseren
     const how = c.no_cache ? { cache: 'no-store' } : { cf: { cacheTtl: ttl, cacheEverything: true } };
-    r = await fetcher(c.image_url, { headers, redirect: 'manual', ...how, signal: AbortSignal.timeout(10e3) });
+    r = await fetcher(c.image_url, { headers, redirect: 'follow', ...how, signal: AbortSignal.timeout(10e3) });
   } catch { return null; }
-  const type = r.headers.get('Content-Type') || '';
+  const type = (r.headers.get('Content-Type') || '').toLowerCase();
   const len = Number(r.headers.get('Content-Length'));
-  if (!r.ok || !TYPES.test(type) || len > MAX_BYTES) { await r.body?.cancel(); return null; }
+  // Noen kameraer sier image/jpg eller application/octet-stream: da avgjør de første bytene
+  if (!r.ok || !(TYPES.test(type) || LOOSE.test(type)) || len > MAX_BYTES) { await r.body?.cancel(); return null; }
   const body = await r.arrayBuffer();
   if (body.byteLength > MAX_BYTES || !body.byteLength) return null;
+  const real = sniff(body);
+  if (!real) return null;
   const lm = Date.parse(r.headers.get('Last-Modified') || '');
-  return { body, type: type.split(';')[0], lm: Number.isFinite(lm) ? lm : null };
+  return { body, type: real, lm: Number.isFinite(lm) ? lm : null };
 }
 
 // Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller

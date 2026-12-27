@@ -6,7 +6,7 @@
 // - Favorittene ligger bare i nettleseren (wx.favorites). Skallet sender dem med som ?fav=id1,id2.
 // - Ingen kildenavn: radene har bare stasjonens navn, som også vises i Været.
 
-import { dateAllowed, limitsOf, osloDate } from './levels.js';
+import { dateAllowed, limitsOf, osloDate, hasRight } from './levels.js';
 
 export const PRODUKT_VERSION = 1;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -74,14 +74,14 @@ export function menu(user) {
   const items = [
     { id: 'stasjoner', label: 'Stasjoner', href: '#/liste', icon: 'liste', group: 'Nå' },
     { id: 'kart', label: 'Kart', href: '#/kart', icon: 'kart', group: 'Nå' },
-    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer.html', icon: 'sol', group: 'Varsel' },
-    { id: 'termikk', label: 'Termikk', href: 'termikk.html', icon: 'graf', group: 'Varsel' },
+    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer', icon: 'sol', group: 'Varsel' },
   ];
-  if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff.html', icon: 'tid', group: 'Varsel' });
+  if (hasRight(user, 'thermal')) items.push({ id: 'termikk', label: 'Termikk', href: 'termikk', icon: 'graf', group: 'Varsel' });
+  if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff', icon: 'tid', group: 'Varsel' });
   items.push({ id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg', group: 'Om Været' });
   if (user.owner) {
-    items.push({ id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner.html', icon: 'innstillinger', group: 'Drift' },
-      { id: 'drift', label: 'Drift', href: 'status.html', icon: 'status', group: 'Drift' });
+    items.push({ id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner', icon: 'innstillinger', group: 'Drift' },
+      { id: 'drift', label: 'Drift', href: 'status', icon: 'status', group: 'Drift' });
   }
   return { v: PRODUKT_VERSION, items: items.slice(0, 12) };
 }
@@ -107,7 +107,7 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now() }) {
     best.push({ site, day: top, fav: fav.has(site.station) });
   }
   best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
-  const base = { id: 'flyvaer', title: 'Flyvær de neste dagene', priority: 60, href: 'flyvaer.html' };
+  const base = { id: 'flyvaer', title: 'Flyvær de neste dagene', priority: 60, href: 'flyvaer' };
   const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
   if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
   return {

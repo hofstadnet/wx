@@ -7,7 +7,7 @@
 
 import { isKontoPath, konto } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
-import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut } from './levels.js';
+import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight } from './levels.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -42,6 +42,9 @@ import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, h
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
 import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
+
+// Svaret når nivået ikke har termikk (rettigheten «thermal» fra Konto, Premium og opp)
+const THERMAL_DENIED = { error: 'Termikk er med fra nivået Premium. Spør eieren om du vil ha det.', code: 'level' };
 
 // Stasjonslista per visning (eier, VIP, andre, og unntak per person, src/viewer.js) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
 let cacheDb = null, cache = null;
@@ -134,6 +137,8 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Termikk og sounding fra varselmodulen (beslutning 0013): de neste døgnene, eller én dag fra arkivet med ?date
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/))) {
       const id = decodeURIComponent(m[1]), q = url.searchParams;
+      // Termikk krever rettigheten «thermal» fra Konto (Premium og opp)
+      if (!hasRight(user, 'thermal')) return json(THERMAL_DENIED, 403);
       if (!(await stationVisible(env.WX_DB, id, viewerOf(user)))) return json({ error: 'Ikke funnet' }, 404);
       const model = q.get('model'), date = q.get('date');
       if ((model != null && !/^[a-z0-9-]{2,20}$/.test(model)) || (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return json({ error: 'ugyldig model eller date' }, 400);
@@ -164,6 +169,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     // Sounding for et fritt punkt på kartet (?lat=&lon=&model=), rundet til ca. 5 km. Lagres ikke.
     if (req.method === 'GET' && path === '/api/v1/sounding') {
+      if (!hasRight(user, 'thermal')) return json(THERMAL_DENIED, 403);
       const q = url.searchParams, model = q.get('model');
       const lat = Number(q.get('lat')), lon = Number(q.get('lon'));
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || (model != null && !/^[a-z0-9-]{2,20}$/.test(model))) return json({ error: 'ugyldig lat, lon eller model' }, 400);
