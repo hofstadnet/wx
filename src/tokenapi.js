@@ -156,15 +156,20 @@ export async function tokenUser(req, env, cost = 1, now = Date.now(), kind = 'ap
   if (t.startsWith(KONTO_PREFIX)) return kontoTokenUser(t, env, cost, now, kind);
   const row = await env.WX_DB.prepare('SELECT id, email, expires_at FROM api_tokens WHERE hash = ?').bind(hash).first();
   if (!row || !row.expires_at || row.expires_at < now) return { status: 401 };
-  // Tokenet gjelder bare så lenge den som lagde det, har tilgang
-  if (!(await accessFor(row.email, env))) return { status: 401 };
+  // Tokenet gjelder bare så lenge den som lagde det, har tilgang, og med nivået personen har nå
+  const who = await accessFor(row.email, env);
+  if (!who) return { status: 401 };
+  // Med Konto (rights finnes): bare med rettigheten api eller mcp. Uten Konto (bare lokalt og i testene) som før.
+  const konto = Array.isArray(who.rights);
+  if (!who.owner && konto && !who.rights.includes(kind === 'mcp' ? 'mcp' : 'api')) return { status: 401 };
   // Telleren og sjekken i samme skriving, så samtidige kall ikke kommer over dagskvoten
   const day = utcDay(now);
   const r = await env.WX_DB.prepare(`UPDATE api_tokens SET last_used = ?1, calls = CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) + ?3 ELSE ?3 END, calls_day = ?2
       WHERE id = ?4 AND (CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) ELSE 0 END) + ?3 <= ?5`).bind(now, day, cost, row.id, DAILY).run();
   if (!(r.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
-  // Alltid som vanlig bruker, også for eierens token: bare stasjonene for alle, uten grenser i tid
-  return { user: false };
+  // Eierens token er som en vanlig bruker uten grenser: bare stasjonene for alle. De andre får nivået sitt (grenser i
+  // tid, VIP-stasjoner og unntak), som på siden.
+  return { user: who.owner || !konto ? false : { owner: false, level: who.level || null, rights: who.rights, deny: who.deny || [] } };
 }
 
 /** Et token fra den felles kontoen: Konto avgjør, og nivået gjelder. */

@@ -288,3 +288,18 @@ test('tokenet fra Konto: VIP ser VIP-stasjoner, unntak gjelder, og dagskvoten te
   assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW)).status, 429);
   assert.equal((await tokenRoutes(get('/api/token/v1/stations', HN), env, NOW + 864e5)).status, 200, 'ny dag');
 });
+
+test('egne tokener (wxt_…) med Konto: nivået gjelder, og uten API i nivået virker de ikke', async () => {
+  const { db, env } = await setup();
+  let rights = ['api', 'mcp'];
+  env.ACCOUNT = { access: async () => ({ ok: true, allowed: true, level: { id: 'x' }, rights, deny: [] }) };
+  const { clearKontoCache } = await import('../../src/access.js');
+  clearKontoCache();
+  const t = await createToken(db, PILOT, { name: 'x', days: 7 }, NOW);
+  await storeObs(db, 'apen-1', [{ time: S - 20 * 86400, wind_ms: 9 }]);
+  const obs = await (await tokenRoutes(get(`/api/token/v1/stations/apen-1/observations?from=${S - 30 * 86400}&to=${S}`, t.token), env, NOW)).json();
+  assert.ok(!obs.some((o) => o.wind_ms === 9), 'uten history:all bare 7 døgn');
+  rights = [];
+  clearKontoCache();
+  assert.equal((await tokenRoutes(get('/api/token/v1/stations', t.token), env, NOW)).status, 401, 'uten api i nivået');
+});

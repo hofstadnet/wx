@@ -262,6 +262,8 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && path === '/api/me/tokens') return json(await listTokens(env.WX_DB, user.email));
     if (req.method === 'POST' && path === '/api/me/tokens') {
       if (req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
+      // Bare med API eller MCP i nivået (Premium og opp). Eieren kan alltid.
+      if (!user.owner && Array.isArray(user.rights) && !user.rights.some((r) => r === 'api' || r === 'mcp')) return json({ error: 'Nivået ditt har ikke API' }, 403);
       return json(await createToken(env.WX_DB, user.email, await req.json()));
     }
     if (req.method === 'DELETE' && (m = path.match(/^\/api\/me\/tokens\/([^/]+)$/))) return json(await deleteToken(env.WX_DB, m[1], user.email));
