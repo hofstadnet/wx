@@ -1,10 +1,11 @@
 {
-  "$comment": "Kopi. Eies av Flylogg (hofstadnet/flights, contracts/rpc/FlightsAccess.json) og holdes lik der (hofstadnet/operations, contracts.json).",
+  "$comment": "RPC-en Flylogg gir værtjenesten (service binding, entrypoint FlightsAccess i src/worker.js). Eies av Flylogg. Kopien i wx holdes lik (hofstadnet/operations, contracts.json). Aldri data om turer eller piloter: bare ja eller nei for tilgang, og startstedene fra registeret som alt vises på stedssiden. Nye metoder legges inn her og i FlightsAccess i samme pull request.",
   "contract": "rpc/FlightsAccess/1",
   "owner": "hofstadnet/flights",
   "service": "flights",
   "entrypoint": "FlightsAccess",
   "methods": {
-    "hasWeatherAccess": { "args": ["email"], "returns": "true eller false. Ingen data om turer eller piloter" }
+    "hasWeatherAccess": { "args": ["email"], "returns": "true eller false. Ingen data om turer eller piloter" },
+    "launchesNear": { "args": ["lat", "lon", "km"], "returns": "[{ id, name, lat, lon, elevation_m, distance_km }], hovedstartene fra registeret innen km (standard 5, høyst 15), nærmest først, høyst 3" }
   }
 }

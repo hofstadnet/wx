@@ -103,7 +103,7 @@ export function stationTable(list, ctx, { sort, onSort, limit = Infinity, onMore
     body.append(tr);
   }
   table.append(el('thead', null, null, head), body);
-  const wrap = el('div', 'st-table-wrap', null, table);
+  const wrap = el('div', 'st-table-wrap hn-card', null, table);
   const rest = sorted.length - Math.min(limit, sorted.length);
   if (!rest || !onMore) return wrap;
   const more = el('button', 'pill more-btn', `Vis flere (${rest} til)`);

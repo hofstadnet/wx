@@ -6,7 +6,7 @@ import { $, el, clock, get, HttpError, LOGIN_TEXT, mergeRows, sinceLast, credit 
 import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
-import { loadMeasurements, loadForecast } from './detail.js';
+import { loadMeasurements, loadForecast, loadTakeoffs } from './detail.js';
 import { loadModels as loadModelInfo, modelLabel, modelInfo } from './models.js';
 
 const REFRESH_MS = 60e3;
@@ -389,7 +389,7 @@ const cards = (list) => el('div', 'cards', null, ...list.map((s) => card(withMat
  * Rader, én per måler. Gruppert (standard): målere på samme sted står etter hverandre under stedsnavnet.
  */
 function rows(list, opts) {
-  const ul = el('ul', 'rows');
+  const ul = el('ul', 'rows hn-card');
   const items = filter.groupPlaces ? keepPlacesTogether(list) : list;
   for (let i = 0; i < items.length; i++) {
     const s = items[i];
@@ -452,7 +452,7 @@ function nearPrompt() {
   const b = el('button', 'near-cta', 'Vis stasjonene nær meg');
   b.type = 'button';
   b.addEventListener('click', () => askPosition());
-  return el('div', 'near-prompt', null, b, el('p', 'quiet', 'Eller søk på navnet, og trykk på stjerna for å få stasjonen øverst. Posisjonen blir i nettleseren.'));
+  return el('div', 'near-prompt hn-card', null, b, el('p', 'quiet', 'Eller søk på navnet, og trykk på stjerna for å få stasjonen øverst. Posisjonen blir i nettleseren.'));
 }
 
 /** Kort (standard) eller tabell. Valget huskes. */
@@ -600,6 +600,7 @@ function renderDetail(id, { load = true } = {}) {
   const range = detailRange;
   loadMeasurements(sec, s, from, to, () => range === detailRange && route().id === id, { live: range.to == null, hours: range.hours });
   loadForecast(sec, s, () => route().id === id);
+  loadTakeoffs(sec, s, () => route().id === id);
 }
 
 // --- Kartet ---

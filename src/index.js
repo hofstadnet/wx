@@ -40,6 +40,7 @@ import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
+import { takeoffsFor } from './takeoffs.js';
 import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
 
 // Stasjonslista per visning (eier, VIP, andre, og unntak per person, src/viewer.js) i dette isolatet: hurtiglager, endringer og reserve (src/stationcache.js)
@@ -124,6 +125,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       } catch {
         return json({ error: 'Varslene svarer ikke nå' }, 503);
       }
+    }
+    // Startstedene innen 5 km fra stasjonen, fra Flylogg (src/takeoffs.js, schema/v1/takeoffs.json)
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/takeoffs$/))) {
+      const r = await takeoffsFor(env, decodeURIComponent(m[1]), { owner: viewerOf(user) });
+      return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
     }
     // Termikk og sounding fra varselmodulen (beslutning 0013): de neste døgnene, eller én dag fra arkivet med ?date
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/(thermal|thermal-verify)$/))) {

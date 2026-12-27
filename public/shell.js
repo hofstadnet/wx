@@ -38,13 +38,21 @@ function moveViews(top) {
   box.setAttribute('aria-label', 'Visning');
   box.setAttribute('role', 'navigation');
   box.append(...nodes);
-  main.prepend(box);
+  // Overskriften for lista står på samme linje som byttet, som i Flylogg og Status
+  const head = document.createElement('div');
+  head.className = 'page-head';
+  const h1 = document.querySelector('#overview > h1');
+  const h1Text = h1?.textContent;
+  if (h1) { h1.textContent = 'Stasjoner'; h1.className = 'page-title'; head.append(h1); }
+  head.append(box);
+  main.prepend(head);
   // Tilbake i det gamle toppfeltet hvis fellespakken ikke ble lagt inn
   return () => {
     if (both) both.textContent = text;
     const map = old.querySelector('a[data-view="map"]');
     if (map) map.after(...nodes); else old.prepend(...nodes);
-    box.remove();
+    if (h1) { h1.textContent = h1Text; h1.className = 'visually-hidden'; document.querySelector('#overview')?.prepend(h1); }
+    head.remove();
   };
 }
 
