@@ -10,6 +10,7 @@
     "observations": { "args": ["station", "from", "to"], "returns": "[måling] (schema/v1/observation.json)" },
     "hours": { "args": ["stationIds", "from", "to"], "returns": "{ stasjon: [time] } (schema/v1/observation-hour.json)" },
     "stationsNear": { "args": ["lat", "lon", "km"], "returns": "[stasjon med distance_km], nærmest først" },
+    "takeoffSectors": { "args": [], "returns": "[{ id, name, lat, lon, elevation_m, sectors }]: retningene per startsted fra Flylogg, til varselmodulen. [] når Flylogg ikke svarer" },
     "cameraImage": { "args": ["id"], "returns": "{ type, body, at } (body ArrayBuffer, at ms eller null) eller null, bare kameraer alle innloggede ser" },
     "placeOf": { "args": ["lat", "lon"], "returns": "{ country, region, county, municipality, locality } (schema/v1/place.json) eller null" },
     "lapse": { "args": ["lat", "lon", "at"], "returns": "schema/v1/lapse.json" },

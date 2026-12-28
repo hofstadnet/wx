@@ -80,6 +80,27 @@
               "type": "object"
             }
           },
+          "takeoff": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "Startstedet i Flylogg stasjonen står på (innen 500 m og 150 m høyde). Med når det finnes",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
           "days": {
             "type": "array",
             "items": {

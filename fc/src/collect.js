@@ -47,21 +47,60 @@ export function rankPoints(list) {
   return [...list].sort((a, b) => r.get(a.id) - r.get(b.id) || (b.elevation_m ?? -1) - (a.elevation_m ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+// En stasjon står på starten når den er innen 500 m fra hovedstarten og høyst 150 m høyere eller lavere (samme regel
+// som lenkene mellom stasjon og startsted i wx og Flylogg, src/takeoffs.js).
+export const ON_TAKEOFF_KM = 0.5, ON_TAKEOFF_DZ = 150;
+const SECTOR_OK = (x) => x && Number.isFinite(x.from) && Number.isFinite(x.to) && x.from >= 0 && x.from < 360 && x.to >= 0 && x.to < 360
+  && (x.quality === 'good' || x.quality === 'marginal');
+
+/**
+ * Kobler stasjonene til startstedene i Flylogg (FlightsAccess.launchSectors over wx): for hvert startsted den nærmeste
+ * stasjonen på starten, ikke vei. Har en stasjon på starten egne sektorer, beholder den dem. Ellers får den nærmeste
+ * sektorene og navnet til stedet. Gir Map stasjons-id → { id, name, sectors|null }.
+ */
+export function onTakeoff(list, takeoffs) {
+  const out = new Map();
+  for (const t of Array.isArray(takeoffs) ? takeoffs : []) {
+    if (!t || typeof t.id !== 'string' || !Number.isFinite(t.lat) || !Number.isFinite(t.lon)) continue;
+    const sectors = Array.isArray(t.sectors) ? t.sectors.filter(SECTOR_OK).slice(0, 8) : [];
+    const near = list.filter((s) => s.kind !== 'road' && s.site !== 'road' && km(s, t) <= ON_TAKEOFF_KM
+      && !(Number.isFinite(s.elevation_m) && Number.isFinite(t.elevation_m) && Math.abs(s.elevation_m - t.elevation_m) > ON_TAKEOFF_DZ))
+      .sort((a, b) => km(a, t) - km(b, t) || (a.id < b.id ? -1 : 1));
+    if (!near.length) continue;
+    const name = typeof t.name === 'string' ? t.name.slice(0, 80) : null;
+    const own = near.filter((s) => Array.isArray(s.sectors) && s.sectors.length);
+    for (const s of own) if (!out.has(s.id)) out.set(s.id, { id: t.id, name, sectors: null });
+    if (!own.length && sectors.length && !out.has(near[0].id)) out.set(near[0].id, { id: t.id, name, sectors });
+  }
+  return out;
+}
+
+async function takeoffsOf(env) {
+  if (!env.WX?.takeoffSectors) return [];
+  try { const r = await env.WX.takeoffSectors(); return Array.isArray(r) ? r : []; } catch { return []; }
+}
+
 /** Stedene fra wx: nye legges inn, de som er borte, slås av. Gir { added, active }. */
 export async function syncPoints(env, now = Date.now()) {
   const db = env.FC_DB, list = await env.WX.stations();
   const open = (Array.isArray(list) ? list : [])
     .filter((s) => s && typeof s.id === 'string' && Number.isFinite(s.lat) && Number.isFinite(s.lon) && s.visibility !== 'owner');
+  // Stasjoner på et startsted i Flylogg regnes som startsted, og uten egne sektorer får de stedets
+  const tk = onTakeoff(open, await takeoffsOf(env));
+  const marked = open.map((s) => (tk.has(s.id) ? { ...s, site: 'takeoff' } : s));
   // Over MAX_POINTS: de som betyr mest for flyging (rankPoints)
-  const ok = rankPoints(open).slice(0, MAX_POINTS);
+  const ok = rankPoints(marked).slice(0, MAX_POINTS).map((s) => open.find((o) => o.id === s.id));
   const start = addDays(today(now), -FORWARD_D - 1), at = Math.floor(now / 1000);
   // Navn, beliggenhet og sektorer trengs til flyværet (src/outlook.js)
-  const st = ok.map((s) => db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, done_to, back_to, added_at, name, site, sectors)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO UPDATE SET lat = ?2, lon = ?3, elevation_m = ?4, active = 1,
-      name = ?8, site = ?9, sectors = ?10`)
+  const st = ok.map((s) => {
+    const t = tk.get(s.id), sectors = t?.sectors || (Array.isArray(s.sectors) && s.sectors.length ? s.sectors : null);
+    return db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, done_to, back_to, added_at, name, site, sectors, takeoff, takeoff_name)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(id) DO UPDATE SET lat = ?2, lon = ?3, elevation_m = ?4, active = 1,
+      name = ?8, site = ?9, sectors = ?10, takeoff = ?11, takeoff_name = ?12`)
     .bind(s.id, s.lat, s.lon, Number.isFinite(s.elevation_m) ? s.elevation_m : null, start, addDays(start, 1), at,
       typeof s.name === 'string' ? s.name.slice(0, 80) : null, typeof s.site === 'string' ? s.site : null,
-      Array.isArray(s.sectors) && s.sectors.length ? JSON.stringify(s.sectors) : null));
+      sectors ? JSON.stringify(sectors) : null, t?.id ?? null, t?.name ?? null);
+  });
   for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
   const ids = JSON.stringify(ok.map((s) => s.id));
   await db.prepare(`UPDATE fc_points SET active = 0 WHERE kind = 'station' AND id NOT IN (SELECT value FROM json_each(?1))`).bind(ids).run();

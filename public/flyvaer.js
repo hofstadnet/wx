@@ -1,7 +1,7 @@
 // Flyværet de neste dagene per startsted (GET /api/v1/outlook, regnet ut i varselmodulen, fc/src/outlook.js).
 // Viser bare det API-et gir. Grunnlag for egen vurdering, ikke et klarsignal.
 
-import { $, el, get, num, HttpError, loginNote } from './lib.js';
+import { $, el, get, num, HttpError, loginNote, takeoffHref } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
@@ -49,6 +49,14 @@ export function thermalLine(site, day) {
   return [el('p', 'ol-thermal', `${bits.join(' · ')} (${modelLabel(t.model)}) `, link)];
 }
 
+/** Lenke til startstedet i Flylogg når stasjonen står på et. Uten egne sektorer brukes retningene derfra. */
+function takeoffLine(site) {
+  if (!site.takeoff?.id) return [];
+  const a = el('a', null, `${site.takeoff.name || 'Startstedet'} i Flylogg ›`);
+  a.href = takeoffHref(site.takeoff.id);
+  return [el('p', 'quiet ol-takeoff', 'Stasjonen står på starten: ', a)];
+}
+
 /** Én rad: navn, andelen timer innenfor grensene, timene, vind og enighet, eller hva som stopper. Nøytral farge. */
 export function siteRow(site, day) {
   const li = el('li', 'ol-row');
@@ -72,7 +80,8 @@ export function siteRow(site, day) {
   li.append(el('div', 'ol-head', null, a, el('span', 'ol-score', `${day.score} %`)), bar,
     ...thermalLine(site, day),
     el('p', 'ol-facts', facts.join(' · ')),
-    el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med dagslys vurdert${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`));
+    el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med dagslys vurdert${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`),
+    ...takeoffLine(site));
   return li;
 }
 
