@@ -640,3 +640,15 @@ test('navnene i flyværet er uten koden til eieren', async () => {
   assert.equal(placeName('Øvre Testli'), 'Øvre Testli');
   assert.equal(placeName(null), null);
 });
+
+test('rettingen for kjent feil gjør aldri flyværet mer positivt: mer snittvind alene gir ikke 100 % av 0 %', () => {
+  const now = Date.UTC(2026, 6, 1, 4);
+  // 3 m/s og kast 7: 4 over snittet, utenfor. Rettingen gir 4 m/s snitt (3 over snittet), men den strengeste gjelder
+  const hrs = fcHours(now, { wind: 3, gust: 7, model: ['modell-a'] });
+  const plain = rateSite(SITE, hrs, {}, now)[0];
+  const corr = rateSite(SITE, hrs, { 'modell-a': { 0: { wind: -1 } } }, now)[0];
+  assert.equal(plain.score, 0);
+  assert.equal(corr.score, 0);
+  assert.deepEqual(corr.periods, []);
+  assert.equal(corr.corrected, true);
+});

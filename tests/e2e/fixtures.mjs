@@ -232,7 +232,7 @@ export const test = base.extend({
       if (u.pathname.startsWith('/api/v1/overlay/fields/')) { state.fieldTiles.push(u.pathname + u.search); return r.fulfill({ contentType: 'image/png', body: PNG }); }
       if (u.pathname.startsWith('/api/v1/overlay/')) return r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
       if (u.pathname === '/api/v1/fields') {
-        const h0 = Date.now() - (Date.now() % 3600e3);
+        const t = Date.now(), h0 = t - (t % 3600e3);
         const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
         return r.fulfill({ json: { enabled: true, name: 'Testinstituttet', url: 'https://kart.example.invalid/', model: 'Testmodell', model_id: 'modell-a', minZoom: 3, maxZoom: 12,
           from: iso(h0), to: iso(h0 + 54 * 3600e3),
@@ -245,7 +245,7 @@ export const test = base.extend({
       }
       if (u.pathname === '/api/v1/forecast-area') {
         state.fcAsked.push(u.searchParams.get('model'));
-        const model = u.searchParams.get('model') || 'modell-a', h0 = Date.now() - (Date.now() % 3600e3);
+        const model = u.searchParams.get('model') || 'modell-a', h0 = Math.floor(Date.now() / 3600e3) * 3600e3;
         const hours = [];
         for (let t = h0; t <= h0 + 48 * 3600e3; t += 3600e3) hours.push({ valid: new Date(t).toISOString().replace('.000Z', 'Z'), wind_ms: model === 'modell-b' ? 11 : 3, gust_ms: model === 'modell-b' ? 15 : 5, dir_deg: 200, temp_c: 5, cloudbase_m: 1200 });
         return r.fulfill({ json: { model, models: ['modell-a', 'modell-b', 'modell-c', 'modell-d'], issued: new Date(h0).toISOString().replace('.000Z', 'Z'),

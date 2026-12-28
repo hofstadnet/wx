@@ -307,3 +307,15 @@ test('stasjonsnummeret vises og står i adressen; kildens id bare for åpne kild
   assert.equal(sourceStationId({ kind: 'official', source_station_id: 820 }), '820');
   assert.equal(sourceStationId({ kind: 'private', source_station_id: '42' }), null);
 });
+
+test('NOTAM «i dag» slutter ved neste lokale midnatt, også når sommertida slutter', async () => {
+  const { notamWindow } = await import('../../public/map.js');
+  const prev = process.env.TZ;
+  // Norsk tid for testen (Node leser TZ på nytt når den endres)
+  process.env.TZ = 'Europe/Oslo';
+  const now = new Date(2026, 9, 25, 1, 30).getTime(); // natta vintertida begynner (i Norge)
+  const [, end] = notamWindow({ kind: 'today' }, now);
+  const e = new Date(end);
+  assert.deepEqual([e.getDate(), e.getHours(), e.getMinutes()], [26, 0, 0]);
+  if (prev === undefined) delete process.env.TZ; else process.env.TZ = prev;
+});
