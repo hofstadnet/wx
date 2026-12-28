@@ -111,11 +111,21 @@ const dayLabel = (date, today) => {
 const scoreTone = (p) => (p >= 60 ? 'ok' : p >= 30 ? 'warn' : 'calm');
 
 /** Kortet med flyværet: beste dag per startsted, favorittene først. null når varselet mangler. */
-export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), club = null }) {
+export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), club = null, countyOf = () => null }) {
   if (!outlook || !Array.isArray(outlook.sites)) return null;
   const today = osloDate(now), fav = new Set(favs);
+  // Uten klubb: fylket der flest av favorittene står, som standardvalget på Flyvær. Uten det heller: ingen steder langt
+  // unna, bare en oppfordring om å velge område.
+  let county = null;
+  if (!club) {
+    const n = new Map();
+    for (const id of favs) { const c = countyOf(id); if (c) n.set(c, (n.get(c) || 0) + 1); }
+    county = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'nb'))[0]?.[0] || null;
+    if (!county) return { id: 'flyvaer', title: 'Flyvær de neste dagene', priority: 30, href: 'flyvaer', kind: 'status', tone: 'calm', note: 'Velg området ditt på Flyvær, så vises flyværet der her.' };
+  }
   const best = [];
   for (const site of outlook.sites) {
+    if (county && (site.kind === 'takeoff' ? site.place?.county : countyOf(site.station)) !== county) continue;
     // Startsteder uten stasjon (kind «takeoff») ser alle innloggede
     if (!visible.has(site.station) && site.kind !== 'takeoff') continue;
     // Med klubb: bare startstedene rundt hovedstarten, som standardvalget på Flyvær
@@ -126,10 +136,11 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
     best.push({ site, day: top, fav: fav.has(site.station) });
   }
   best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
-  const base = { id: 'flyvaer', title: club ? `Flyvær rundt ${club.name || 'klubben'}` : 'Flyvær de neste dagene', priority: 60, href: 'flyvaer' };
+  const base = { id: 'flyvaer', title: club ? `Flyvær rundt ${club.name || 'klubben'}` : `Flyvær i ${county}`, priority: 60, href: 'flyvaer' };
   const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
   if (club && !best.length) return { ...base, kind: 'status', tone: 'calm', note: `Ingen startsteder med flyvær innen ${CLUB_RADIUS_KM} km fra ${club.name || 'hovedstarten til klubben'}.` };
-  if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: club ? `Ingen dager innenfor grensene innen ${CLUB_RADIUS_KM} km fra ${club.name || 'klubben'} de neste dagene.` : 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
+  if (!club && !best.length) return { ...base, kind: 'status', tone: 'calm', note: `Ingen startsteder med flyvær i ${county}.` };
+  if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: club ? `Ingen dager innenfor grensene innen ${CLUB_RADIUS_KM} km fra ${club.name || 'klubben'} de neste dagene.` : `Ingen dager innenfor grensene i ${county} de neste dagene.` };
   return {
     ...base, kind: 'list',
     rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
@@ -165,7 +176,7 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
   } else {
     out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
   }
-  const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now, club });
+  const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now, club, countyOf: (id) => byId.get(id)?.county || null });
   if (ol) out.push(ol);
   return { v: PRODUKT_VERSION, cards: out.slice(0, 3) };
 }

@@ -207,6 +207,19 @@ export async function addThermal(env, p, days, { now = Date.now(), fetcher } = {
   }
 }
 
+/**
+ * Navnet på et sted i flyværet uten koden til eieren eller klubben: et ord med bare store bokstaver først eller sist
+ * fjernes («KLUBB Toppen» og «Toppen DROP» blir «Toppen»), samme regel som Flylogg bruker for startene. Står
+ * stasjonen på et startsted i Flylogg, brukes navnet derfra i stedet.
+ */
+export function placeName(name) {
+  const t = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  const code = (w) => /^[A-ZÆØÅÄÖ0-9]{2,8}$/u.test(w) && /[A-ZÆØÅÄÖ]/u.test(w);
+  while (t.length > 1 && code(t[0])) t.shift();
+  while (t.length > 1 && code(t.at(-1))) t.pop();
+  return t.join(' ') || null;
+}
+
 /** Regner ut flyværet for alle startstedene og lagrer det (fc_kv «outlook»). Gir { sites }. */
 export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
   const db = env.FC_DB;
@@ -232,7 +245,7 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
     const days = rateSite({ ...p, sectors }, hours, bias, now);
     await addThermal(env, p, days, { now, fetcher });
     if (!days.length) continue;
-    const site = { station: p.id, name: p.takeoff_name || p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days };
+    const site = { station: p.id, name: p.takeoff_name || placeName(p.name) || p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days };
     if (p.takeoff) site.takeoff = { id: p.takeoff, name: p.takeoff_name || p.name };
     if (p.kind === 'takeoff') {
       site.kind = 'takeoff';

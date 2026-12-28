@@ -126,13 +126,16 @@ test('kortene følger kontrakten, med toppkortet bare når en favoritt er flybar
 test('kortene viser aldri stasjoner brukeren ikke ser, eller dager utenfor nivået', async () => {
   const db = await setup();
   const favs = ['st-vip', 'st-eier', 'st-start'];
-  const b = cards(basic, await listFor(db, basic), { favs, outlook: outlookFor(), now: NOW });
+  // Klubben står ved Testtoppen, så kortet viser stedene rundt den
+  const at = (await listFor(db, basic)).find((x) => x.id === 'st-start');
+  const club = { lat: at.lat, lon: at.lon, name: 'Klubbstart' };
+  const b = cards(basic, await listFor(db, basic), { favs, outlook: outlookFor(), now: NOW, club });
   const text = JSON.stringify(b);
   assert.ok(!text.includes('Testtoppen vest') && !text.includes('Eierstasjonen') && !text.includes('st-vip'));
   // Basic ser i dag og i morgen: beste dag for Testtoppen er i morgen (30 %), ikke dagen etter (90 %)
   const ol = b.cards.find((c) => c.id === 'flyvaer');
   assert.deepEqual(ol.rows.map((r) => [r.label, r.value]), [['Testtoppen', 'I morgen 30 %']]);
-  const v = cards(vip, await listFor(db, vip), { favs, outlook: outlookFor(), now: NOW });
+  const v = cards(vip, await listFor(db, vip), { favs, outlook: outlookFor(), now: NOW, club });
   valid('produkt-kort', v);
   assert.equal(v.cards[0].value, 'Testtoppen vest');
   assert.ok(!JSON.stringify(v).includes('Eierstasjonen'));
@@ -256,7 +259,14 @@ test('kortet Flyvær: med klubb bare startstedene rundt hovedstarten', async () 
   const c = outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: [], lim, now, club: { lat: 60, lon: 10, name: 'Klubbstart' } });
   assert.equal(c.title, 'Flyvær rundt Klubbstart');
   assert.deepEqual(c.rows.map((r) => r.label), ['nær']);
-  assert.equal(outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: [], lim, now }).rows.length, 2);
+  // Uten klubb: fylket der flest favoritter står, og uten favoritter ingen steder langt unna
+  const countyOf = (id) => ({ nær: 'Sørfylket', langt: 'Nordfylket' })[id];
+  const f = outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: ['langt'], lim, now, countyOf });
+  assert.equal(f.title, 'Flyvær i Nordfylket');
+  assert.deepEqual(f.rows.map((r) => r.label), ['langt']);
+  const none = outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: [], lim, now, countyOf });
+  assert.equal(none.kind, 'status');
+  assert.match(none.note, /Velg området ditt på Flyvær/);
 });
 
 test('radiusen rundt klubben er den samme på kortet og på Flyvær', async () => {
