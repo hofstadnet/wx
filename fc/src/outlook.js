@@ -213,8 +213,9 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
   await loadModels(db, now);
   // Stasjoner med flybare sektorer: startsteder, og fjell- og kyststasjoner som står på et startsted (de har sektorer
   // bare når de er satt for flyging). Uten fjellstasjonene manglet hele områder, f.eks. der klubben flyr fra en fjelltopp.
-  const { results: pts } = await db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors FROM fc_points
-    WHERE active = 1 AND site IN ('takeoff', 'mountain', 'coast') AND sectors IS NOT NULL ORDER BY id`).all();
+  // Stasjoner som står på et startsted i Flylogg, er med uansett, med sektorene til stedet når de mangler egne.
+  const { results: pts } = await db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors, takeoff, takeoff_name FROM fc_points
+    WHERE active = 1 AND (site IN ('takeoff', 'mountain', 'coast') OR takeoff IS NOT NULL) AND sectors IS NOT NULL ORDER BY id`).all();
   const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
   const sites = [];
   for (const p of pts) {
@@ -229,7 +230,10 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
     for (const [m, x] of Object.entries(raw)) bias[contractName(m)] = x;
     const days = rateSite({ ...p, sectors }, hours, bias, now);
     await addThermal(env, p, days, { now, fetcher });
-    if (days.length) sites.push({ station: p.id, name: p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days });
+    if (!days.length) continue;
+    const site = { station: p.id, name: p.takeoff_name || p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days };
+    if (p.takeoff) site.takeoff = { id: p.takeoff, name: p.takeoff_name || p.name };
+    sites.push(site);
   }
   const data = { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: LIMITS, hours: DAY_HOURS, sites };
   await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('outlook', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(JSON.stringify(data)).run();

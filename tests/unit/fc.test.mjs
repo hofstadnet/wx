@@ -465,16 +465,19 @@ test('flyværet regnes for startsteder med sektorer og følger kontrakten', asyn
     { id: 'test-fjell', name: 'Testfjell', lat: 61.6, lon: 10.5, elevation_m: 900, visibility: 'all', site: 'mountain', sectors: [{ from: 200, to: 280, quality: 'good' }] },
     { id: 'test-vei', name: 'Testvei', lat: 61.7, lon: 10.5, elevation_m: 300, visibility: 'all', site: 'road', sectors: [{ from: 200, to: 280, quality: 'good' }] }];
   const e = await env(st);
+  // «Uten sektor» står på et startsted i Flylogg og får retningene og navnet derfra
+  e.WX.takeoffSectors = async () => [{ id: 'provestart', name: 'Prøvestart', lat: 61.5, lon: 10.5, elevation_m: 620, sectors: [{ from: 200, to: 280, quality: 'good' }] }];
   await syncPoints(e, now);
   const time = [];
   for (let h = -24; h < 72; h++) time.push(new Date(now - (now % 3600e3) + h * 3600e3).toISOString().slice(0, 16));
   const hourly = { time };
   for (const m of M) for (const [v] of VARS) hourly[`${v}_${m}`] = time.map(() => ({ wind_speed_10m: 3, wind_gusts_10m: 5, wind_direction_10m: 230, temperature_2m: 12, dew_point_2m: 4, precipitation: 0 }[v] ?? 10));
   const r = await buildOutlook(e, { now, fetcher: async () => new Response(JSON.stringify({ hourly })) });
-  assert.equal(r.sites, 2);
+  assert.equal(r.sites, 3);
   const o = await readOutlook(e.FC_DB);
   assert.ok(outlookSchema(o), JSON.stringify(outlookSchema.errors));
-  assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell'].sort());
+  assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell', 'Prøvestart'].sort());
+  assert.deepEqual(o.sites.find((x) => x.station === 'start-uten').takeoff, { id: 'provestart', name: 'Prøvestart' });
   assert.equal(o.sites.find((x) => x.name === 'Teststart').days[0].score, 100);
   assert.equal(o.sites[0].days[0].models, 2);
 });
@@ -562,4 +565,40 @@ test('dager uten målinger sjekkes igjen bare de siste ukene, ikke hele arkivet 
   assert.equal(await recheckNoObs(e.FC_DB, now), 1);
   const rows = (await e.FC_DB.prepare('SELECT date, verified FROM fc_day ORDER BY date').all()).results;
   assert.deepEqual(rows.map((r) => [r.date, r.verified]), [['2025-06-01', 2], ['2026-11-01', 2], ['2026-12-20', 0], ['2026-12-21', 1]]);
+});
+
+test('stasjonen på et startsted i Flylogg får retningene derfra, bare den nærmeste, og ikke veistasjoner', async () => {
+  const { onTakeoff } = await import('../../fc/src/collect.js');
+  const sec = [{ from: 67.5, to: 202.5, quality: 'good' }];
+  const list = [
+    { id: 'a', lat: 61, lon: 10, elevation_m: 800 },
+    { id: 'b', lat: 61.001, lon: 10, elevation_m: 800 },
+    { id: 'vei', lat: 61, lon: 10, kind: 'road' },
+    { id: 'eget', lat: 62, lon: 10, sectors: [{ from: 0, to: 90, quality: 'good' }] },
+    { id: 'dal', lat: 63, lon: 10, elevation_m: 100 },
+  ];
+  const tk = onTakeoff(list, [
+    { id: 'provelia', name: 'Prøvelia', lat: 61, lon: 10, elevation_m: 810, sectors: sec },
+    { id: 'egetsted', name: 'Eget sted', lat: 62.001, lon: 10, sectors: sec },
+    { id: 'hoyt', name: 'Høyt', lat: 63, lon: 10, elevation_m: 900, sectors: sec },
+    { id: 'tomt', name: 'Tomt', lat: 61, lon: 10, sectors: [] },
+  ]);
+  assert.deepEqual([...tk.entries()], [
+    ['a', { id: 'provelia', name: 'Prøvelia', sectors: sec }],
+    ['eget', { id: 'egetsted', name: 'Eget sted', sectors: null }],
+  ]);
+  assert.equal(onTakeoff(list, null).size, 0);
+});
+
+test('stedene får sektorene og navnet til startstedet over wx', async () => {
+  const sec = [{ from: 67.5, to: 202.5, quality: 'good' }];
+  const e = await env([{ ...ST[0], site: 'mountain', sectors: undefined }]);
+  e.WX.takeoffSectors = async () => [{ id: 'provelia', name: 'Prøvelia', lat: ST[0].lat, lon: ST[0].lon, elevation_m: null, sectors: sec }];
+  await syncPoints(e, NOW);
+  const p = await e.FC_DB.prepare('SELECT sectors, takeoff, takeoff_name FROM fc_points').first();
+  assert.deepEqual({ ...p, sectors: JSON.parse(p.sectors) }, { sectors: sec, takeoff: 'provelia', takeoff_name: 'Prøvelia' });
+  // Uten svar fra Flylogg som før
+  e.WX.takeoffSectors = async () => { throw new Error('nede'); };
+  await syncPoints(e, NOW);
+  assert.equal((await e.FC_DB.prepare('SELECT takeoff FROM fc_points').first()).takeoff, null);
 });

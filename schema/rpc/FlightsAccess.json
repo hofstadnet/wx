@@ -6,6 +6,7 @@
   "entrypoint": "FlightsAccess",
   "methods": {
     "launchesNear": { "args": ["lat", "lon", "km", "ele"], "returns": "[{ id, name, lat, lon, elevation_m, distance_km }], hovedstartene fra registeret innen km (standard 0,5, høyst 15) og, med ele, høyst 150 m høydeforskjell når høyden er kjent; nærmest først, høyst 3" },
+    "launchSectors": { "args": [], "returns": "[{ id, name, lat, lon, elevation_m, sectors: [{ from, to, quality }] }]: retningene det kan startes i per startsted med hovedstart i registeret, fra teksten om stedet (good/marginal, 45° per retning). Ingen tekst, turer eller piloter" },
     "clubArea": { "args": ["email"], "returns": "{ club, site, name, lat, lon } for personen med e-postadressen: kortnavnet på klubben og hovedstarten i registeret som klubbens delte turer (klubb eller alle) oftest er fløyet fra, minst 3 turer. null uten tilgang (eieren eller ja fra Konto), uten klubb eller uten slike turer. Ingen turer, tall eller andre piloter" }
   }
 }

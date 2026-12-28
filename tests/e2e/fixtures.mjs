@@ -61,7 +61,7 @@ function outlook(now = Date.now()) {
   const th = { ceiling_m: 1650, top_m: 1650, base_m: 1900, at: 15, wstar_ms: 1.8, hours_up: 5, cu_hours: 0, cape_max: 40, wind_ms: 3, dir_deg: 240, model: 'modell-a' };
   const site = (station, name, ...days) => ({ station, name, lat: 61.2, lon: 9.5, elevation_m: 800, sectors: [{ from: 200, to: 280, quality: 'good' }], days });
   return { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: { WIND_MAX: 6, GUST_MAX: 8, GUST_SPREAD: 3, RAIN_MM: 0.2, BASE_MARGIN: 200 }, hours: [10, 18],
-    sites: [site('feilstasjon', 'Feilfjellet', day(0, 20), day(1, 90, { best: [10, 18], periods: [period(1, 9, 12), period(1, 14, 18)] })), site('testfjell', 'Testfjellet', day(0, 80, { thermal: th }), day(1, 30)), site('nordfjell', 'Mørkfjellet', dark(0), dark(1))] };
+    sites: [site('feilstasjon', 'Feilfjellet', day(0, 20), day(1, 90, { best: [10, 18], periods: [period(1, 9, 12), period(1, 14, 18)] })), { ...site('testfjell', 'Testfjellet', day(0, 80, { thermal: th }), day(1, 30)), takeoff: { id: 'testfjell-start', name: 'Testfjellet' } }, site('nordfjell', 'Mørkfjellet', dark(0), dark(1))] };
 }
 
 /** Dager som kan klaffe for ett oppdiktet sted med poeng og ett uten nok historikk. */
