@@ -112,7 +112,18 @@ async function start() {
     undo();
     return;
   }
-  document.querySelector('#app-foot')?.removeAttribute('hidden');
+  const foot = document.querySelector('#app-foot') || subpageFoot();
+  foot.removeAttribute('hidden');
+}
+
+/** Bunnlinja på undersidene (Flyvær, Termikk …): Kilder og lisenser og Personvern, som på forsiden. */
+function subpageFoot() {
+  const f = document.createElement('footer');
+  f.id = 'app-foot'; f.className = 'app-foot';
+  const link = (text, href) => { const a = document.createElement('a'); a.textContent = text; a.href = href; return a; };
+  f.append(link('Kilder og lisenser', './#/kilder'), link('Personvern', `https://${location.hostname.replace(/^(wx|app)\./, '')}/personvern/#vaeret`));
+  document.body.append(f);
+  return f;
 }
 
 start();

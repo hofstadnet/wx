@@ -1406,7 +1406,7 @@ test('flyværet: «Nær meg» spør først ved trykk, sender avrundet posisjon o
   await expect(page.locator('#ol-km')).toBeVisible();
   expect(api.state.outlookAsked.at(-1)).toContain('near=61.21%2C9.51');
   const saved = await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'));
-  expect(saved).toBe('{"kind":"near","km":50}');
+  expect(saved).toBe('{"kind":"near","km":50,"v":2}');
 });
 
 test('API og MCP: tokenene lages i Konto, siden lager ingen og spør ikke etter dem', async ({ page }) => {
@@ -1444,7 +1444,7 @@ test('flyværet: starter rundt klubbens hovedstart, og et fast sted huskes og g�
   await page.reload();
   await expect(page.locator('#ol-area-pick')).toHaveValue('place:testfjell');
   expect(api.state.outlookAsked.at(-1)).toContain('area=place%3Atestfjell');
-  expect(await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'))).toBe('{"kind":"place","station":"testfjell","km":25}');
+  expect(await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'))).toBe('{"kind":"place","station":"testfjell","km":25,"v":2}');
 });
 
 // Favorittene følger personen mellom enheter (public/sync.js): en ny enhet får favorittene fra Konto, og de som alt
@@ -1467,4 +1467,23 @@ test('favoritter uten Konto: stjerna virker og huskes i nettleseren', async ({ p
   await page.reload();
   await expect(page.getByRole('button', { name: 'Fjern Feilfjellet fra favoritter' }).first()).toBeVisible();
   expect(api.state.prefsPut).toEqual([]);
+});
+
+test('flyværet: et valg fra før standarden ble klubben, går ikke foran klubben, og siden sier hvilket område som vises', async ({ page, api }) => {
+  api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
+  await page.addInitScript(() => { if (!sessionStorage.getItem('satt')) { localStorage.setItem('wx.flyvaerArea', JSON.stringify({ kind: 'all' })); sessionStorage.setItem('satt', '1'); } });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-area-pick option:checked')).toHaveText('Rundt klubben (Klubbstarten)');
+  await expect(page.locator('#ol-area-note')).toHaveText('Viser startstedene innen 50 km fra Klubbstarten, der klubben din oftest flyr fra.');
+  // Ingen steder innenfor avstanden: siden sier det, og viser ikke steder lenger unna
+  api.set({ club: { lat: 70, lon: 25, name: 'Langt nord' } });
+  await page.reload();
+  await expect(page.locator('#ol-status')).toContainText('Ingen startsteder med flyvær innenfor avstanden');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(0);
+});
+
+test('kilder og lisenser står i bunnlinja på forsiden og undersidene', async ({ page, api }) => {
+  await page.goto('/');
+  await expect(page.locator('#app-foot a[href="#/kilder"]')).toHaveCount(1);
+  await expect(page.locator('.hn-foot a[href="#/kilder"]')).toHaveCount(1);
 });

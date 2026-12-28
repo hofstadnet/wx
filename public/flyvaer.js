@@ -116,13 +116,15 @@ export function staleText(d, date, today = osloDate(), now = Date.now()) {
 // står, ellers bes brukeren velge. Valget følger personen mellom enheter gjennom Konto (sync.js). «Alle startsteder» er
 // et valg, ikke start.
 const AREA_KEY = 'wx.flyvaerArea';
+const AREA_V = 2;
 const KIND_LABEL = { counties: 'Fylke', regions: 'Region', municipalities: 'Kommune' };
 const KIND_OF = { counties: 'county', regions: 'region', municipalities: 'municipality' };
 const store = {
-  get() { try { return JSON.parse(localStorage.getItem(AREA_KEY)) || null; } catch { return null; } },
+  // Valg uten v: 2 er fra før standarden ble området rundt klubben (28.12.2026), og går ikke lenger foran den
+  get() { try { const v = JSON.parse(localStorage.getItem(AREA_KEY)); return v && v.v === AREA_V ? v : null; } catch { return null; } },
   // local: bare på denne enheten (posisjonen kunne ikke hentes her, valget gjelder fortsatt de andre)
   set(v, { local = false } = {}) {
-    try { if (v) localStorage.setItem(AREA_KEY, JSON.stringify(v)); else localStorage.removeItem(AREA_KEY); } catch { /* privat modus */ }
+    try { if (v) localStorage.setItem(AREA_KEY, JSON.stringify({ ...v, v: AREA_V })); else localStorage.removeItem(AREA_KEY); } catch { /* privat modus */ }
     if (!local) prefChanged('flyvaerArea');
   },
 };
@@ -145,6 +147,17 @@ export function areaQuery(choice, pos, favList = []) {
 }
 
 const RADIUS = new Set(['near', 'club', 'place']);
+const KIND_WORD = { county: 'fylket', region: 'regionen', municipality: 'kommunen' };
+/** Hvilket område som vises, i én setning, så det aldri er tvil om hvorfor et sted er med. */
+export function areaText(a) {
+  if (!a) return '';
+  if (a.kind === 'club') return `Viser startstedene innen ${a.km} km fra ${a.name || 'hovedstarten til klubben din'}, der klubben din oftest flyr fra.`;
+  if (a.kind === 'place') return `Viser startstedene innen ${a.km} km fra ${a.name || 'stedet du har valgt'}.`;
+  if (a.kind === 'near') return `Viser startstedene innen ${a.km} km fra der du er.`;
+  if (a.kind === 'all') return 'Viser alle startstedene.';
+  if (KIND_WORD[a.kind]) return `Viser startstedene i ${a.name}${a.from === 'favorites' ? ', der flest av favorittene dine står' : ''}.`;
+  return '';
+}
 function fillAreas(d) {
   const pick = $('#ol-area-pick'), a = d.area || {};
   const opt = (value, text) => { const o = el('option', null, text); o.value = value; return o; };
@@ -185,8 +198,14 @@ async function load() {
     [data] = await Promise.all([get(areaQuery(choice, here, favs())), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
     if (data.areas) fillAreas(data);
+    $('#ol-area-note').textContent = areaText(data.area);
     if (data.area?.kind === 'none') {
       $('#ol-status').textContent = 'Velg området du vil se flyværet for, eller trykk «Nær meg».';
+      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
+      return;
+    }
+    if (!data.sites.length && RADIUS.has(data.area?.kind)) {
+      $('#ol-status').textContent = 'Ingen startsteder med flyvær innenfor avstanden. Velg en større avstand eller et annet område.';
       $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
       return;
     }

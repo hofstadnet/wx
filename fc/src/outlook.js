@@ -211,8 +211,10 @@ export async function addThermal(env, p, days, { now = Date.now(), fetcher } = {
 export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
   const db = env.FC_DB;
   await loadModels(db, now);
+  // Stasjoner med flybare sektorer: startsteder, og fjell- og kyststasjoner som står på et startsted (de har sektorer
+  // bare når de er satt for flyging). Uten fjellstasjonene manglet hele områder, f.eks. der klubben flyr fra en fjelltopp.
   const { results: pts } = await db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors FROM fc_points
-    WHERE active = 1 AND site = 'takeoff' AND sectors IS NOT NULL ORDER BY id`).all();
+    WHERE active = 1 AND site IN ('takeoff', 'mountain', 'coast') AND sectors IS NOT NULL ORDER BY id`).all();
   const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
   const sites = [];
   for (const p of pts) {

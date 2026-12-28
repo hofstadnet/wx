@@ -214,8 +214,10 @@ test('menyen er gruppert, og hvert punkt har ikon', () => {
     assert.ok(items.length <= 12);
     assert.ok(items.every((i) => i.icon && i.group), JSON.stringify(items));
   }
-  assert.deepEqual([...new Set(menu(owner).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været']);
-  assert.deepEqual([...new Set(menu(basic).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været']);
+  assert.deepEqual([...new Set(menu(owner).items.map((i) => i.group))], ['Nå', 'Varsel']);
+  assert.deepEqual([...new Set(menu(basic).items.map((i) => i.group))], ['Nå', 'Varsel']);
+  // Kilder og lisenser står nederst på sidene, ikke i menyen
+  assert.ok(!menu(owner).items.some((i) => i.id === 'kilder'));
 });
 
 test('startstedene ved en stasjon: fra Flylogg innen 5 km, renset, og bare for den som ser stasjonen', async () => {
@@ -261,4 +263,13 @@ test('radiusen rundt klubben er den samme på kortet og på Flyvær', async () =
   const { NEAR_KM } = await import('../../src/outlookarea.js');
   const src = (await import('node:fs')).readFileSync(new URL('../../src/produkt.js', import.meta.url), 'utf8');
   assert.match(src, new RegExp(`CLUB_RADIUS_KM = ${NEAR_KM.default};`));
+});
+
+test('kortet Flyvær: sier fra når ingen startsteder er innen avstanden fra klubben', async () => {
+  const { outlookCard } = await import('../../src/produkt.js');
+  const now = Date.parse('2026-07-15T10:00:00Z');
+  const ol = { sites: [{ station: 'langt', name: 'Langt', lat: 65, lon: 10, days: [{ date: '2026-07-15', score: 70 }] }] };
+  const c = outlookCard(ol, { visible: new Set(['langt']), favs: [], lim: { historyAll: true, forecastAll: true }, now, club: { lat: 60, lon: 10, name: 'Klubbstart' } });
+  assert.equal(c.kind, 'status');
+  assert.match(c.note, /innen 50 km fra Klubbstart/);
 });
