@@ -283,3 +283,21 @@ test('kortet Flyvær: sier fra når ingen startsteder er innen avstanden fra klu
   assert.equal(c.kind, 'status');
   assert.match(c.note, /innen 50 km fra Klubbstart/);
 });
+
+test('kortet Flyvær: sier fra om mørketid i stedet for at startstedene mangler', async () => {
+  const { outlookCard } = await import('../../src/produkt.js');
+  const now = Date.parse('2026-12-28T10:00:00Z');
+  const lim = { historyAll: true, forecastAll: true };
+  const club = { lat: 60, lon: 10, name: 'Klubbstart' };
+  const dark = (date) => ({ date, score: null, reason: 'dark' });
+  const ol = { sites: [
+    { station: 'to-a', kind: 'takeoff', name: 'A', lat: 60.01, lon: 10, days: [dark('2026-12-28'), dark('2026-12-29')] },
+    { station: 'to-b', kind: 'takeoff', name: 'B', lat: 60.02, lon: 10, days: [dark('2026-12-28')] },
+  ] };
+  const c = outlookCard(ol, { visible: new Set(), favs: [], lim, now, club });
+  assert.equal(c.kind, 'status');
+  assert.equal(c.note, 'Mørketid: ingen timer med dagslys de neste dagene ved de 2 startstedene innen 50 km fra Klubbstart.');
+  ol.sites[0].days.push({ date: '2026-12-30', score: 0 });
+  assert.equal(outlookCard(ol, { visible: new Set(), favs: [], lim, now, club }).note,
+    'Ingen dager innenfor grensene de neste dagene ved de 2 startstedene innen 50 km fra Klubbstart.');
+});
