@@ -69,22 +69,23 @@ export function dueReason(conf, { lat, lon, wind }, now) {
   return 'flyable';
 }
 
-// Svaret modellen skal gi. Feltene er korte koder, så de kan telles og sammenlignes.
+// Svaret modellen skal gi. Feltene er korte koder, så de kan telles og sammenlignes. Grensene (0–100, lengden på
+// tekstene) står ikke i skjemaet, fordi ikke alle tjenester godtar dem der; clean() håndhever dem.
 export const VISION_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['usable', 'sky_cover_pct', 'cumulus', 'base_vs_top', 'lenticular', 'water', 'visibility', 'precip', 'near', 'far', 'note'],
   properties: {
     usable: { type: 'boolean', description: 'Om bildet er lyst og klart nok til å vurdere' },
-    sky_cover_pct: { type: 'integer', minimum: 0, maximum: 100 },
+    sky_cover_pct: { type: 'integer', description: 'Prosent av synlig himmel, 0 til 100' },
     cumulus: { type: 'string', enum: ['none', 'few', 'building', 'towering', 'unknown'] },
     base_vs_top: { type: 'string', enum: ['above', 'at', 'below', 'no_base', 'unknown'] },
     lenticular: { type: 'boolean' },
     water: { type: 'string', enum: ['calm', 'ripples', 'whitecaps', 'many_whitecaps', 'not_visible'] },
     visibility: { type: 'string', enum: ['good', 'moderate', 'poor', 'fog'] },
     precip: { type: 'string', enum: ['none', 'showers_nearby', 'rain', 'snow', 'unknown'] },
-    near: { type: 'string', description: 'Kort om forholdene ved kameraet', maxLength: 120 },
-    far: { type: 'string', description: 'Kort om forholdene lenger unna', maxLength: 120 },
-    note: { type: 'string', maxLength: 160 },
+    near: { type: 'string', description: 'Kort om forholdene ved kameraet' },
+    far: { type: 'string', description: 'Kort om forholdene lenger unna' },
+    note: { type: 'string', description: 'Annet som er viktig for en pilot, eller tomt' },
   },
 };
 const PROMPT = 'Bildet er fra et webkamera ved et startsted for paragliding. Beskriv været slik en pilot vil vite det. '
