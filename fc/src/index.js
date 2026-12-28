@@ -40,7 +40,7 @@ async function runJob(job, fn) {
 }
 
 /** Én gang i døgnet: stedene fra wx, nye forsøk for steder som feilet, og dager uten målinger sjekkes igjen ukentlig. */
-const DAILY_V = 2;
+const DAILY_V = 3;
 async function daily(env, now) {
   // DAILY_V økes når utvalget av steder endres i koden, så det regnes på nytt med en gang etter publisering
   const db = env.FC_DB, day = `${new Date(now).toISOString().slice(0, 10)}:${DAILY_V}`;
