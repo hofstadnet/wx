@@ -1033,3 +1033,10 @@ a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
 .ol-area .busy { opacity: .6; }
 .ol-area [aria-pressed="true"] { outline: 2px solid var(--hn-accent, currentColor); }
 .ol-dist { margin-left: 6px; }
+
+/* iOS zoomer inn når et felt med skrift under 16 px får fokus. På berøringsskjermer har feltene derfor minst 16 px.
+   Zooming sperres ikke (viewport uten maximum-scale), så siden kan fortsatt forstørres. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="color"]),
+  select, textarea { font-size: max(16px, 1em) !important; }
+}

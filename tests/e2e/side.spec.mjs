@@ -1418,3 +1418,15 @@ test('API og MCP: tokenene lages i Konto, siden lager ingen og spør ikke etter 
   await expect(page.locator('form')).toHaveCount(0);
   expect(asked.filter((p) => p.includes('tokens'))).toEqual([]);
 });
+
+// iOS zoomer inn på felt med skrift under 16 px. På berøringsskjerm har alle felt minst 16 px, og zoom er ikke sperret.
+test('ingen innzooming i felt på mobil: minst 16 px, og zoom er ikke sperret', async ({ page, api }) => {
+  const small = () => page.evaluate(() => [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]), select, textarea')]
+    .filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.id || e.name || e.tagName));
+  for (const path of ['/', '/flyvaer.html', '/termikk.html']) {
+    await page.goto(path);
+    await page.waitForLoadState('networkidle');
+    expect(await small(), path).toEqual([]);
+    expect(await page.getAttribute('meta[name=viewport]', 'content'), path).not.toMatch(/maximum-scale|user-scalable/);
+  }
+});
