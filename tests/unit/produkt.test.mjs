@@ -60,7 +60,8 @@ test('menyen følger kontrakten, og bare eieren får administrasjonen', () => {
   assert.deepEqual(menu(null).items, []);
   assert.deepEqual(menu({ unavailable: true }).items, []);
   const ids = (u) => menu(u).items.map((i) => i.id);
-  assert.ok(ids(owner).includes('oppsett') && ids(owner).includes('drift'));
+  // Administrasjonen står i Konto › Admin, ikke i Værets meny
+  assert.ok(!ids(owner).includes('oppsett') && !ids(owner).includes('drift'));
   assert.ok(!ids(basic).includes('oppsett') && !ids(vip).includes('klaff'));
   // Tokener lages i Konto, aldri i menyen her
   for (const u of [owner, basic]) assert.ok(menu(u).items.every((i) => !/token/.test(i.href)));
@@ -200,7 +201,7 @@ test('menyen er gruppert, og hvert punkt har ikon', () => {
     assert.ok(items.length <= 12);
     assert.ok(items.every((i) => i.icon && i.group), JSON.stringify(items));
   }
-  assert.deepEqual([...new Set(menu(owner).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været', 'Drift']);
+  assert.deepEqual([...new Set(menu(owner).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været']);
   assert.deepEqual([...new Set(menu(basic).items.map((i) => i.group))], ['Nå', 'Varsel', 'Om Været']);
 });
 

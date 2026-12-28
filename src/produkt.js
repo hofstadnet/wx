@@ -79,7 +79,7 @@ export function windNow(s, now = Date.now()) {
 
 const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
 
-/** Menyen for Været. Administrasjon og «dager som kan klaffe» bare for eieren. Tokener lages i Konto (Konto › Tokener), aldri her. */
+/** Menyen for Været. «Dager som kan klaffe» bare for eieren. Administrasjonen står i Konto › Admin, og tokener lages i Konto › Innstillinger, aldri her. */
 export function menu(user) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, items: [] };
   // Gruppert etter hva en vil gjøre, med ikon på hvert punkt (app docs/produkt.md, høyst 12)
@@ -91,10 +91,8 @@ export function menu(user) {
   if (hasRight(user, 'thermal')) items.push({ id: 'termikk', label: 'Termikk', href: 'termikk', icon: 'graf', group: 'Varsel' });
   if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff', icon: 'tid', group: 'Varsel' });
   items.push({ id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg', group: 'Om Været' });
-  if (user.owner) {
-    items.push({ id: 'oppsett', label: 'Stasjoner og kilder', href: 'stasjoner', icon: 'innstillinger', group: 'Drift' },
-      { id: 'drift', label: 'Drift', href: 'status', icon: 'status', group: 'Drift' });
-  }
+  // Stasjoner og kilder og Drift (bare eieren) står ikke her: de nås fra Admin i Konto, som samler administrasjonen
+  // for alle delene (konto/admin). Sidene selv er uendret.
   return { v: PRODUKT_VERSION, items: items.slice(0, 12) };
 }
 
