@@ -6,6 +6,7 @@
 import { VARS, AHEAD_DAYS } from './modelapi.js';
 import { loadModels, modelApi, modelApiId, thermalModels, defaultThermal } from './models.js';
 import { cloudbase } from './contract.js';
+import { AHEAD_BUDGET } from './ahead.js';
 
 export const FRESH_S = 3 * 3600;
 export const MAX_POINTS = 60;
@@ -55,12 +56,12 @@ export async function areaAhead(env, bbox, { model = null, now = Date.now(), fet
   if (!id || !thermalModels()[id]) throw new RangeError('ukjent modell');
   const api = modelApiId(id);
   const [w, s, e, n] = bbox;
-  const pts = (await db.prepare(`SELECT id, lat, lon, elevation_m FROM fc_points WHERE active = 1 AND lat BETWEEN ?1 AND ?2
+  const pts = (await db.prepare(`SELECT id, lat, lon, elevation_m FROM fc_points WHERE active = 1 AND kind = 'station' AND lat BETWEEN ?1 AND ?2
     AND lon BETWEEN ?3 AND ?4 ORDER BY id LIMIT ?5`).bind(s, n, w, e, MAX_POINTS).all()).results;
   const t = Math.floor(now / 1000);
   const missing = pts.filter((p) => { const c = cache.get(`${api}|${p.id}`); return !c || t - c.at >= FRESH_S; });
   const base = modelApi().forecast_url;
-  if (missing.length && base && (await spend(db, missing.length, Number(env.FC_AHEAD_BUDGET) || 2000, now))) {
+  if (missing.length && base && (await spend(db, missing.length, Number(env.FC_AHEAD_BUDGET) || AHEAD_BUDGET, now))) {
     const q = new URLSearchParams({
       latitude: missing.map((p) => (+p.lat).toFixed(4)).join(','), longitude: missing.map((p) => (+p.lon).toFixed(4)).join(','),
       hourly: VARS.map(([v]) => v).join(','), models: api, forecast_days: String(AHEAD_DAYS), timezone: 'GMT', wind_speed_unit: 'ms',

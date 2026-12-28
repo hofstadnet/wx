@@ -23,7 +23,7 @@ innsamlingen av målinger.
    den kan legges sammen for alle tidsrom.
 5. Et varsel vurderes bare mot målinger fra timen det gjaldt, og en dag vurderes først når den er to døgn gammel. Ingen
    tall som kom senere, blir brukt som om de fantes da varselet ble laget.
-6. Kvoten er satt lavt, så modellværet i wx har plass: 3500 kall i døgnet til arkivet (`FC_BUDGET`) og 2000 til varselet framover og flyværet (`FC_AHEAD_BUDGET`), av 10 000.
+6. Kvoten er satt lavt, så modellværet i wx har plass: 3500 kall i døgnet til arkivet (`FC_BUDGET`) og 3000 til varselet framover og flyværet (`FC_AHEAD_BUDGET`), av 10 000. Den ble hevet fra 2000 28.12.2026, da flyværet også ble regnet for startstedene uten stasjon.
 
 7. Høyst 400 steder, valgt i fast rekkefølge: startsteder, stasjoner innen 15 km fra et startsted, fjell (over 600 m),
    landing, andre, og veistasjoner sist.

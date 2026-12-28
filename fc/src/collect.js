@@ -75,6 +75,16 @@ export function onTakeoff(list, takeoffs) {
   return out;
 }
 
+// Punktene for startsteder uten stasjon: id «to-<startsted>», høyst MAX_TAKEOFFS
+export const TAKEOFF_PREFIX = 'to-', MAX_TAKEOFFS = 200;
+const TAKEOFF_ID = /^[A-Za-z0-9_-]{1,60}$/;
+const PLACE_KEYS = ['country', 'region', 'county', 'municipality', 'locality'];
+const placeJson = (p) => {
+  if (!p || typeof p !== 'object') return null;
+  const o = Object.fromEntries(PLACE_KEYS.map((k) => [k, typeof p[k] === 'string' && p[k].trim() ? p[k].trim().slice(0, 80) : null]));
+  return Object.values(o).some(Boolean) ? JSON.stringify(o) : null;
+};
+
 async function takeoffsOf(env) {
   if (!env.WX?.takeoffSectors) return [];
   try { const r = await env.WX.takeoffSectors(); return Array.isArray(r) ? r : []; } catch { return []; }
@@ -86,7 +96,8 @@ export async function syncPoints(env, now = Date.now()) {
   const open = (Array.isArray(list) ? list : [])
     .filter((s) => s && typeof s.id === 'string' && Number.isFinite(s.lat) && Number.isFinite(s.lon) && s.visibility !== 'owner');
   // Stasjoner på et startsted i Flylogg regnes som startsted, og uten egne sektorer får de stedets
-  const tk = onTakeoff(open, await takeoffsOf(env));
+  const takeoffs = await takeoffsOf(env);
+  const tk = onTakeoff(open, takeoffs);
   const marked = open.map((s) => (tk.has(s.id) ? { ...s, site: 'takeoff' } : s));
   // Over MAX_POINTS: de som betyr mest for flyging (rankPoints)
   const ok = rankPoints(marked).slice(0, MAX_POINTS).map((s) => open.find((o) => o.id === s.id));
@@ -101,11 +112,28 @@ export async function syncPoints(env, now = Date.now()) {
       typeof s.name === 'string' ? s.name.slice(0, 80) : null, typeof s.site === 'string' ? s.site : null,
       sectors ? JSON.stringify(sectors) : null, t?.id ?? null, t?.name ?? null);
   });
+  // Startsteder med retninger uten noen stasjon på starten: et eget punkt (kind «takeoff») bare til flyværet, med
+  // stedet (fylke, kommune) fra wx. Det hentes ikke arkiv, læring eller kontroll for dem, siden ingen måler står der.
+  const covered = new Set([...tk.values()].filter((t) => ok.some((s) => tk.get(s.id) === t)).map((t) => t.id));
+  const free = takeoffs.filter((t) => t && TAKEOFF_ID.test(String(t.id)) && Number.isFinite(t.lat) && Number.isFinite(t.lon)
+    && !covered.has(t.id) && Array.isArray(t.sectors) && t.sectors.some(SECTOR_OK)).slice(0, MAX_TAKEOFFS);
+  for (const t of free) {
+    const sectors = t.sectors.filter(SECTOR_OK).slice(0, 8), name = typeof t.name === 'string' ? t.name.slice(0, 80) : null;
+    st.push(db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, kind, done_to, back_to, added_at, name, site, sectors, takeoff, takeoff_name, place, train_obs)
+      VALUES (?1, ?2, ?3, ?4, 'takeoff', ?5, ?6, ?7, ?8, 'takeoff', ?9, ?10, ?8, ?11, 0) ON CONFLICT(id) DO UPDATE SET lat = ?2, lon = ?3, elevation_m = ?4,
+      active = 1, name = ?8, sectors = ?9, takeoff = ?10, takeoff_name = ?8, place = ?11`)
+      .bind(`${TAKEOFF_PREFIX}${t.id}`, t.lat, t.lon, Number.isFinite(t.elevation_m) ? t.elevation_m : null, START, START, at, name,
+        JSON.stringify(sectors), t.id, placeJson(t.place)));
+  }
   for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
   const ids = JSON.stringify(ok.map((s) => s.id));
   await db.prepare(`UPDATE fc_points SET active = 0 WHERE kind = 'station' AND id NOT IN (SELECT value FROM json_each(?1))`).bind(ids).run();
+  // Uten svar fra Flylogg beholdes punktene for startstedene som de var
+  if (takeoffs.length) await db.prepare(`UPDATE fc_points SET active = 0 WHERE kind = 'takeoff' AND id NOT IN (SELECT value FROM json_each(?1))`)
+    .bind(JSON.stringify(free.map((t) => `${TAKEOFF_PREFIX}${t.id}`))).run();
   const n = await db.prepare('SELECT COUNT(*) AS n FROM fc_points WHERE active = 1').first();
-  return { stations: ok.length, active: n.n };
+  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('points-at', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(now)).run();
+  return { stations: ok.length, takeoffs: free.length, active: n.n };
 }
 
 // Ekstra modeller til den samlede modellen: modellene i fc_kv «models» med collect: false (eller den eldre lista
@@ -147,7 +175,7 @@ export function trainStep(next, span = SPAN) {
 /** Om wx har målinger ved stedene i sommerhalvåret: én dag per periode, 20 steder per kall. Gir antallet sjekket. */
 export async function probeTrain(env, limit = 100) {
   const db = env.FC_DB;
-  const pts = (await db.prepare('SELECT id FROM fc_points WHERE active = 1 AND train_obs IS NULL LIMIT ?').bind(limit).all()).results.map((r) => r.id);
+  const pts = (await db.prepare("SELECT id FROM fc_points WHERE active = 1 AND kind = 'station' AND train_obs IS NULL LIMIT ?").bind(limit).all()).results.map((r) => r.id);
   for (let i = 0; i < pts.length; i += 20) {
     const part = pts.slice(i, i + 20), has = new Set();
     for (const d of TRAIN_PROBE) {
@@ -175,16 +203,16 @@ export async function used(db, now = Date.now()) {
 export async function plan(db, now, max) {
   const last = addDays(today(now), -1), due = addDays(today(now), -FORWARD_D);
   const fwd = (await db.prepare(`SELECT id, lat, lon, elevation_m, done_to, back_to FROM fc_points
-    WHERE active = 1 AND fails < 5 AND done_to <= ?1 ORDER BY done_to LIMIT ?2`).bind(due, max).all()).results
+    WHERE active = 1 AND kind = 'station' AND fails < 5 AND done_to <= ?1 ORDER BY done_to LIMIT ?2`).bind(due, max).all()).results
     .map((p) => ({ p, dir: 'fwd', from: addDays(p.done_to, 1), to: [last, addDays(p.done_to, SPAN)].sort()[0] }));
   const train = fwd.length >= max ? [] : (await db.prepare(`SELECT id, lat, lon, elevation_m, done_to, back_to, train_next FROM fc_points
-    WHERE active = 1 AND fails < 5 AND train_obs = 1 AND train_next IS NOT NULL AND train_next <> 'done' ORDER BY train_next DESC, id LIMIT ?1`)
+    WHERE active = 1 AND kind = 'station' AND fails < 5 AND train_obs = 1 AND train_next IS NOT NULL AND train_next <> 'done' ORDER BY train_next DESC, id LIMIT ?1`)
     .bind(max - fwd.length).all()).results
     .map((p) => { const st = trainStep(p.train_next); return { p, dir: 'train', from: st.from, to: st.to, after: st.after }; })
     .filter((w) => w.from);
   const used2 = fwd.length + train.length;
   const back = used2 >= max ? [] : (await db.prepare(`SELECT id, lat, lon, elevation_m, done_to, back_to FROM fc_points
-    WHERE active = 1 AND fails < 5 AND back_to > ?1 ORDER BY back_to DESC LIMIT ?2`).bind(START, max - used2).all()).results
+    WHERE active = 1 AND kind = 'station' AND fails < 5 AND back_to > ?1 ORDER BY back_to DESC LIMIT ?2`).bind(START, max - used2).all()).results
     .map((p) => ({ p, dir: 'back', from: [START, addDays(p.back_to, -SPAN)].sort().pop(), to: addDays(p.back_to, -1) }));
   return [...fwd, ...train, ...back].filter((w) => w.from <= w.to);
 }

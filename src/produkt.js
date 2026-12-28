@@ -116,7 +116,8 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
   const today = osloDate(now), fav = new Set(favs);
   const best = [];
   for (const site of outlook.sites) {
-    if (!visible.has(site.station)) continue;
+    // Startsteder uten stasjon (kind «takeoff») ser alle innloggede
+    if (!visible.has(site.station) && site.kind !== 'takeoff') continue;
     // Med klubb: bare startstedene rundt hovedstarten, som standardvalget på Flyvær
     if (club && !(Number.isFinite(site.lat) && distanceKm(club, site) <= CLUB_RADIUS_KM)) continue;
     const days = (site.days || []).filter((d) => d.score != null && d.date >= today && dateAllowed(lim, d.date, now));
@@ -131,7 +132,7 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
   if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: club ? `Ingen dager innenfor grensene innen ${CLUB_RADIUS_KM} km fra ${club.name || 'klubben'} de neste dagene.` : 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
   return {
     ...base, kind: 'list',
-    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: href(site.station) })),
+    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
   };
 }
 

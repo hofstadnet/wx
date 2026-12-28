@@ -56,6 +56,13 @@
           "station": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "station",
+              "takeoff"
+            ],
+            "description": "takeoff: startsted uten stasjon på starten, regnet for selve stedet. station er da «to-<startsted>», og stedet står i place. Mangler for stasjoner"
+          },
           "name": {
             "type": [
               "string",
@@ -94,6 +101,43 @@
                 "pattern": "^[A-Za-z0-9_-]{1,64}$"
               },
               "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "place": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Land, region, fylke, kommune og sted for startsteder uten stasjon",
+            "properties": {
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "region": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "county": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "municipality": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "locality": {
                 "type": [
                   "string",
                   "null"

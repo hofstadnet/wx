@@ -1,5 +1,5 @@
 // Varselet framover for en stasjon: alle modellene, i går til to døgn fram. Hentes når noen åpner stasjonen, og
-// lagres i en time per sted. Har en egen kvote (FC_AHEAD_BUDGET, standard 2000 i døgnet), så sidevisninger aldri spiser
+// lagres i en time per sted. Har en egen kvote (FC_AHEAD_BUDGET, standard AHEAD_BUDGET = 3000 i døgnet), så sidevisninger aldri spiser
 // av innsamlingen bakover, og innsamlingen aldri stopper varselet på siden. Er kvoten brukt, gis siste lagrede varsel.
 
 import { aheadUrl, aheadWeight, parseAhead, VARS } from './modelapi.js';
@@ -7,6 +7,8 @@ import { loadModels, modelName } from './models.js';
 import { allModels, markBad } from './collect.js';
 import { cloudbase } from './contract.js';
 
+// Flyværet regnes fire ganger i døgnet for alle startstedene, også dem uten stasjon (beslutning 0011)
+export const AHEAD_BUDGET = 3000;
 export const FRESH_S = 3600;
 const STALE_S = 6 * 3600; // eldre enn dette vises ikke
 
@@ -50,7 +52,7 @@ export async function ahead(env, station, { now = Date.now(), fetcher = fetch } 
   const url = aheadUrl(p, models);
   const stale = () => (row && t - row.at < STALE_S ? toAheadHours(p, JSON.parse(row.data), row.at) : []);
   if (!url || !models.length) return stale();
-  if (!(await spend(db, aheadWeight(models), Number(env.FC_AHEAD_BUDGET) || 2000, now))) return stale();
+  if (!(await spend(db, aheadWeight(models), Number(env.FC_AHEAD_BUDGET) || AHEAD_BUDGET, now))) return stale();
   try {
     const headers = { Accept: 'application/json' };
     if (env.USER_AGENT) headers['User-Agent'] = env.USER_AGENT;

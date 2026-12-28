@@ -72,7 +72,7 @@ test('svaret blir én rad per modell, dag og ledetid, bare timene som lagres', (
 test('stedene er de åpne stasjonene med posisjon', async () => {
   const e = await env(ST);
   const r = await syncPoints(e, NOW);
-  assert.deepEqual(r, { stations: 2, active: 2 });
+  assert.deepEqual(r, { stations: 2, takeoffs: 0, active: 2 });
   const { results } = await e.FC_DB.prepare('SELECT id FROM fc_points ORDER BY id').all();
   assert.deepEqual(results.map((x) => x.id), ['test-1', 'test-2']);
   e.WX.stations = async () => ST.slice(0, 1);
@@ -466,17 +466,21 @@ test('flyværet regnes for startsteder med sektorer og følger kontrakten', asyn
     { id: 'test-vei', name: 'Testvei', lat: 61.7, lon: 10.5, elevation_m: 300, visibility: 'all', site: 'road', sectors: [{ from: 200, to: 280, quality: 'good' }] }];
   const e = await env(st);
   // «Uten sektor» står på et startsted i Flylogg og får retningene og navnet derfra
-  e.WX.takeoffSectors = async () => [{ id: 'provestart', name: 'Prøvestart', lat: 61.5, lon: 10.5, elevation_m: 620, sectors: [{ from: 200, to: 280, quality: 'good' }] }];
+  e.WX.takeoffSectors = async () => [{ id: 'provestart', name: 'Prøvestart', lat: 61.5, lon: 10.5, elevation_m: 620, sectors: [{ from: 200, to: 280, quality: 'good' }] },
+    { id: 'ensom', name: 'Ensom start', lat: 61.9, lon: 10.9, elevation_m: 700, sectors: [{ from: 200, to: 280, quality: 'good' }], place: { municipality: 'Testkommune' } }];
   await syncPoints(e, now);
   const time = [];
   for (let h = -24; h < 72; h++) time.push(new Date(now - (now % 3600e3) + h * 3600e3).toISOString().slice(0, 16));
   const hourly = { time };
   for (const m of M) for (const [v] of VARS) hourly[`${v}_${m}`] = time.map(() => ({ wind_speed_10m: 3, wind_gusts_10m: 5, wind_direction_10m: 230, temperature_2m: 12, dew_point_2m: 4, precipitation: 0 }[v] ?? 10));
   const r = await buildOutlook(e, { now, fetcher: async () => new Response(JSON.stringify({ hourly })) });
-  assert.equal(r.sites, 3);
+  assert.equal(r.sites, 4);
   const o = await readOutlook(e.FC_DB);
   assert.ok(outlookSchema(o), JSON.stringify(outlookSchema.errors));
-  assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell', 'Prøvestart'].sort());
+  assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell', 'Prøvestart', 'Ensom start'].sort());
+  const ensom = o.sites.find((x) => x.station === 'to-ensom');
+  assert.equal(ensom.kind, 'takeoff');
+  assert.equal(ensom.place.municipality, 'Testkommune');
   assert.deepEqual(o.sites.find((x) => x.station === 'start-uten').takeoff, { id: 'provestart', name: 'Prøvestart' });
   assert.equal(o.sites.find((x) => x.name === 'Teststart').days[0].score, 100);
   assert.equal(o.sites[0].days[0].models, 2);
@@ -601,4 +605,28 @@ test('stedene får sektorene og navnet til startstedet over wx', async () => {
   e.WX.takeoffSectors = async () => { throw new Error('nede'); };
   await syncPoints(e, NOW);
   assert.equal((await e.FC_DB.prepare('SELECT takeoff FROM fc_points').first()).takeoff, null);
+});
+
+test('startsteder uten stasjon på starten blir egne punkter til flyværet, uten arkiv', async () => {
+  const sec = [{ from: 67.5, to: 202.5, quality: 'good' }];
+  const e = await env([{ ...ST[0], site: 'mountain' }]);
+  e.WX.takeoffSectors = async () => [
+    { id: 'provelia', name: 'Prøvelia', lat: ST[0].lat, lon: ST[0].lon, elevation_m: null, sectors: sec },
+    { id: 'fjernt', name: 'Fjernt', lat: 62.5, lon: 11.5, elevation_m: 700, sectors: sec, place: { county: 'Testfylke', municipality: 'Testkommune' } },
+    { id: 'uten', name: 'Uten retninger', lat: 63, lon: 11, sectors: [] },
+  ];
+  const r = await syncPoints(e, NOW);
+  assert.equal(r.takeoffs, 1);
+  const p = await e.FC_DB.prepare("SELECT kind, name, takeoff, place, train_obs, back_to FROM fc_points WHERE id = 'to-fjernt'").first();
+  assert.deepEqual({ ...p, place: JSON.parse(p.place) }, { kind: 'takeoff', name: 'Fjernt', takeoff: 'fjernt', train_obs: 0, back_to: START,
+    place: { country: null, region: null, county: 'Testfylke', municipality: 'Testkommune', locality: null } });
+  // Ingen henting fra arkivet for punktet
+  assert.ok((await plan(e.FC_DB, NOW, 50)).every((w) => w.p.id !== 'to-fjernt'));
+  // Et startsted som forsvinner fra Flylogg, slås av; uten svar fra Flylogg beholdes punktene
+  e.WX.takeoffSectors = async () => { throw new Error('nede'); };
+  await syncPoints(e, NOW);
+  assert.equal((await e.FC_DB.prepare("SELECT active FROM fc_points WHERE id = 'to-fjernt'").first()).active, 1);
+  e.WX.takeoffSectors = async () => [{ id: 'provelia', name: 'Prøvelia', lat: ST[0].lat, lon: ST[0].lon, sectors: sec }];
+  await syncPoints(e, NOW);
+  assert.equal((await e.FC_DB.prepare("SELECT active FROM fc_points WHERE id = 'to-fjernt'").first()).active, 0);
 });
