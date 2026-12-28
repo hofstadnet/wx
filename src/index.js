@@ -406,8 +406,10 @@ async function produktData(part, url, user, env, req) {
     const r = outlookForArea(outlook, await visibleMeta(env.WX_DB, user), area, { lim: limitsOf(user) });
     if (r.area && !r.area.auto && r.area.kind !== 'none') { outlook = r; picked = r.area; }
   }
-  const club = outlook && !picked ? await clubOf(env, user) : null;
-  return produktJson(cards(user, list, { favs: prefs.favs, outlook, club, clubKm, picked }));
+  // Klubben trengs også uten varsel: med klubb er området i «Kom i gang» alt valgt
+  const club = !picked ? await clubOf(env, user) : null;
+  const areaChosen = !!prefs.area && prefs.area.kind !== 'none' && prefs.area.kind !== 'auto';
+  return produktJson(cards(user, list, { favs: prefs.favs, outlook, club, clubKm, picked, areaChosen }));
 }
 
 export default {

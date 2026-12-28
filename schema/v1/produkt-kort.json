@@ -204,6 +204,50 @@
           }
         ]
       }
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Valgfri: stegene i «Kom i gang» på «I dag» (hofstadnet/app docs/produkt.md). Hopp over lagres av skallet i Konto (komigang)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "href",
+          "done"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)"
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      }
     }
   }
 }

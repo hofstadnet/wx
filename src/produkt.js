@@ -196,7 +196,22 @@ function pickedCard(outlook, { visible, fav, lim, now, today, picked }) {
  * Kortene til «I dag»: toppkortet «flybart på favoritt nå» (bare når det gjelder), favorittene nå og flyværet.
  * list: stasjonene brukeren ser. outlook: flyværet fra varselmodulen, eller null.
  */
-export function cards(user, list, { favs = [], outlook = null, now = Date.now(), club = null, clubKm, picked = null } = {}) {
+/**
+ * Stegene i «Kom i gang» på «I dag»: område og favoritter. Bygger bare på valgene i Konto (wx.flyvaerArea og
+ * wx.favorites) og klubben fra Flylogg: med klubb er området alt valgt (radius rundt hovedstarten). Hopp over lagrer
+ * skallet selv i Konto (komigang).
+ */
+export function steps(user, { favs = [], areaChosen = false, club = null } = {}) {
+  if (!user || user.unavailable) return [];
+  return [
+    { id: 'omrade', title: 'Velg området du flyr i', label: 'Velg område', href: 'flyvaer', done: !!(areaChosen || club),
+      note: club ? `Flyvær viser startstedene rundt ${club.name || 'klubben din'}. Du kan velge et annet område.` : 'Flyvær viser startstedene der, så du slipper hele landet.' },
+    { id: 'favoritter', title: 'Legg til favorittstasjoner', label: 'Finn stasjoner', href: '#/liste', done: favs.length > 0,
+      note: 'Trykk på stjerna ved stasjonene du bruker, så ser du vinden der på I dag.' },
+  ];
+}
+
+export function cards(user, list, { favs = [], outlook = null, now = Date.now(), club = null, clubKm, picked = null, areaChosen = false } = {}) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, cards: [] };
   const byId = new Map(list.map((s) => [s.id, s]));
   const mine = favs.map((id) => byId.get(id)).filter(Boolean);
@@ -224,7 +239,7 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
   }
   const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now, club, clubKm, picked, countyOf: (id) => byId.get(id)?.county || null });
   if (ol) out.push(ol);
-  return { v: PRODUKT_VERSION, cards: out.slice(0, 3) };
+  return { v: PRODUKT_VERSION, cards: out.slice(0, 3), steps: steps(user, { favs, areaChosen: areaChosen || !!picked, club }) };
 }
 
 const SITE = { takeoff: 'Startsted', landing: 'Landing', mountain: 'Fjell', valley: 'Dal', coast: 'Kyst', road: 'Vei' };

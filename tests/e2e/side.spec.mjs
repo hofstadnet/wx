@@ -813,6 +813,9 @@ test('NOTAM: en aktivering som begynner mens kartet står i ro, markerer sonen u
   }
   await expect(page.locator('path.as-zone')).toHaveCount(1);
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
+  // Henting av det større området i bakgrunnen kan komme litt etter at sonen er tegnet: tell først når det står stille
+  let prev = -1;
+  await expect.poll(async () => { await page.clock.runFor(500); const n = api.state.airspaceAsked.length, same = n === prev; prev = n; return same; }, { intervals: [200], timeout: 10000 }).toBe(true);
   const asked = api.state.airspaceAsked.length;
   // Kl. 12.01 UTC: aktiveringen har begynt, og kartet viser det uten at noe hentes på nytt
   await page.clock.runFor(3.5 * 60e3);
@@ -906,8 +909,10 @@ test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noe
 test('luftrommet: ukjent dekning sies fra om, og et område som feilet, spørres om igjen', async ({ page, api }) => {
   api.set({ airspace: { ...api.state.airspace, coverage: 'unknown', zones: [] } });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
-  let failNext = true;
-  await page.route('**/api/v1/airspace?*', (r) => { if (failNext) { failNext = false; return r.fulfill({ status: 503, json: { error: 'nede' } }); } return r.fallback(); });
+  // Tjenesten er nede til testen slipper den opp. Bare den første forespørselen feilet før, og hentingen av det større
+  // området i bakgrunnen kunne da komme før eller etter den, så meldingen avhang av rekkefølgen.
+  let down = true;
+  await page.route('**/api/v1/airspace?*', (r) => (down ? r.fulfill({ status: 503, json: { error: 'nede' } }) : r.fallback()));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
   for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler nå'); i++) {
@@ -915,7 +920,8 @@ test('luftrommet: ukjent dekning sies fra om, og et område som feilet, spørres
     await page.waitForTimeout(400);
   }
   await expect(page.locator('#as-note')).toContainText('Luftrommet mangler nå');
-  // Samme utsnitt igjen etter at kartet er flyttet litt fram og tilbake
+  // Tjenesten er tilbake: samme utsnitt igjen etter at kartet er flyttet litt fram og tilbake spørres på nytt
+  down = false;
   await page.getByRole('button', { name: 'Zoom ut' }).click();
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'Zoom inn' }).click();

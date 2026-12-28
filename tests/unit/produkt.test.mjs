@@ -330,3 +330,18 @@ test('kortet Flyvær: et valgt område på Flyvær går foran klubben og favorit
   const wide = outlookCard(ol, { visible, favs: [], lim, now, club: { lat: 60, lon: 10, name: 'Klubbstart' }, clubKm: 600 });
   assert.deepEqual(wide.rows.map((r) => r.label).sort(), ['langt', 'naer']);
 });
+
+test('«Kom i gang»: område og favoritter, ferdige når de er valgt eller klubben gir området', async () => {
+  const db = await setup();
+  const list = await listFor(db, basic);
+  const ny = cards(basic, list, { favs: [], now: NOW });
+  valid('produkt-kort', ny);
+  assert.deepEqual(ny.steps.map((s) => [s.id, s.done]), [['omrade', false], ['favoritter', false]]);
+  const valgt = cards(basic, list, { favs: ['st-start'], areaChosen: true, now: NOW });
+  assert.deepEqual(valgt.steps.map((s) => s.done), [true, true]);
+  const klubb = cards(basic, list, { favs: [], club: { lat: 60, lon: 10, name: 'Prøvestart' }, now: NOW });
+  valid('produkt-kort', klubb);
+  assert.equal(klubb.steps[0].done, true);
+  assert.match(klubb.steps[0].note, /Prøvestart/);
+  assert.equal(cards(null, list).steps, undefined, 'ingen steg uten tilgang');
+});
