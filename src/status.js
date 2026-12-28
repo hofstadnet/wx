@@ -327,6 +327,44 @@ export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
   };
 }
 
+// Henting bakover per del (backfill-tabellen): hvor mange perioder som er ferdige av alle, hvor mange som blir ferdige
+// per døgn, og omtrent hvor mye hver periode legger til, så Status kan regne prognosen for størrelse og kostnad. En
+// periode som er gitt opp (tries >= 5), regnes som ferdig fordi den ikke hentes mer. Ingen kilder eller stasjoner ut.
+const BACKFILL_PARTS = [
+  { id: 'series', label: 'Timeverdier bakover', from: 'elements:', to: 'elements;' },
+  { id: 'archive', label: 'Målinger bakover', from: 'measurements:', to: 'measurements;' },
+];
+const BACKFILL_KV = 'status:backfill';
+/** Tempoet måles mot en lagret telling som byttes ut når den er minst et døgn gammel; før 6 timer brukes forrige tempo. */
+export function backfillPace(prev, done, at) {
+  if (!prev || !Number.isFinite(prev.at)) return { keep: { at, done, per_day: {} }, per_day: {} };
+  const age = at - prev.at;
+  const per = {};
+  for (const [id, n] of Object.entries(done)) {
+    per[id] = age >= 6 * 3600 && Number.isFinite(prev.done?.[id]) ? Math.max(0, Math.round(((n - prev.done[id]) / age) * DAY * 10) / 10) : prev.per_day?.[id] ?? null;
+  }
+  return { keep: age >= DAY ? { at, done, per_day: per } : null, per_day: per };
+}
+
+export async function backfillProgress(db, { at = nowS(), bytesPerRow = null } = {}) {
+  const rows = await Promise.all(BACKFILL_PARTS.map((p) => db.prepare(
+    `SELECT COUNT(*) AS total, SUM(CASE WHEN b.done = 1 OR b.tries >= 5 THEN 1 ELSE 0 END) AS done,
+            AVG(julianday(b.stop) - julianday(b.start)) AS days
+       FROM backfill b JOIN stations s ON s.id = b.station WHERE s.source_ref >= ? AND s.source_ref < ?`).bind(p.from, p.to).first()));
+  const parts = BACKFILL_PARTS.map((p, i) => ({ ...p, total: rows[i]?.total || 0, done: rows[i]?.done || 0, days: rows[i]?.days })).filter((p) => p.total > 0);
+  if (!parts.length) return [];
+  const prevRow = await db.prepare('SELECT v FROM app_kv WHERE k = ?').bind(BACKFILL_KV).first().catch(() => null);
+  let prev = null; try { prev = prevRow ? JSON.parse(prevRow.v) : null; } catch { prev = null; }
+  const { keep, per_day } = backfillPace(prev, Object.fromEntries(parts.map((p) => [p.id, p.done])), at);
+  if (keep) await db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(BACKFILL_KV, JSON.stringify(keep)).run().catch(() => {});
+  return parts.map((p) => {
+    // Hver periode fylles som timeverdier (én rad per time og stasjon)
+    const rowsPer = Number.isFinite(p.days) ? Math.round(p.days * 24) : null;
+    return { id: p.id, label: p.label, done: p.done, total: p.total, per_day: per_day[p.id] ?? null,
+      rows_per_unit: rowsPer, bytes_per_unit: rowsPer != null && bytesPerRow ? Math.round(rowsPer * bytesPerRow) : null, store: 'd1' };
+  });
+}
+
 /** Sammendraget: bare tilstander og tall, aldri navn på kilder eller stasjoner eller adresser. */
 export async function snapshot(db, { version = null, at = nowS(), owner = '' } = {}) {
   const s = await status(db, at);
@@ -348,7 +386,8 @@ export async function snapshot(db, { version = null, at = nowS(), owner = '' } =
     errors: { api: s.errors.api },
     backup: s.backup ? { state: s.backup.state, age_h: Math.round((at - s.backup.started) / 3600) } : null,
     size: d ? { db_bytes: d.dbBytes ?? null, rows: d.obs ?? null } : null,
-    detail: await detail(db, s, { at, owner }),
+    detail: { ...(await detail(db, s, { at, owner })),
+      backfill: await backfillProgress(db, { at, bytesPerRow: d?.dbBytes && d?.obs ? d.dbBytes / d.obs : null }).catch(() => []) },
   };
 }
 
