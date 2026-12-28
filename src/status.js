@@ -364,9 +364,11 @@ export async function snapshot(db, { version = null, at = nowS(), owner = '' } =
 export async function sendStatus(env, { version = null, at = nowS(), timeoutMs = 10e3 } = {}) {
   if (!env.STATUS?.report) return { skipped: 'ingen binding' };
   const snap = await snapshot(env.WX_DB, { version, at, owner: env.OWNER_EMAIL });
-  let timer;
+  let timer, r;
   try {
-    await Promise.race([env.STATUS.report(snap), new Promise((_, no) => { timer = setTimeout(() => no(new Error('tidsavbrudd')), timeoutMs); })]);
+    r = await Promise.race([env.STATUS.report(snap), new Promise((_, no) => { timer = setTimeout(() => no(new Error('tidsavbrudd')), timeoutMs); })]);
   } finally { clearTimeout(timer); }
+  // Bare { ok: true } betyr at Status har godtatt og lagret rapporten. Et avslag eller et tomt svar er en feil i jobben.
+  if (r?.ok !== true) throw new Error(r?.ok === false ? `avvist: ${String(r.error || 'ukjent').slice(0, 80)}` : 'ingen kvittering');
   return { sent: true, state: snap.state };
 }
