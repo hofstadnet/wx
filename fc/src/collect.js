@@ -133,7 +133,7 @@ export async function syncPoints(env, now = Date.now()) {
     .bind(JSON.stringify(free.map((t) => `${TAKEOFF_PREFIX}${t.id}`))).run();
   const n = await db.prepare('SELECT COUNT(*) AS n FROM fc_points WHERE active = 1').first();
   await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('points-at', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(now)).run();
-  return { stations: ok.length, takeoffs: free.length, active: n.n };
+  return { stations: ok.length, takeoffs: free.length, active: n.n, flylogg: takeoffs.length > 0 };
 }
 
 // Ekstra modeller til den samlede modellen: modellene i fc_kv «models» med collect: false (eller den eldre lista

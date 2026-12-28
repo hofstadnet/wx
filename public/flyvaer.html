@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="konto/shell/v1/tokens.css">
   <link rel="stylesheet" href="konto/shell/badges.css">
   <link rel="stylesheet" href="konto/shell/v1/shell.css">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
   <script src="theme.js"></script>
   <script type="module" src="flyvaer.js"></script>
@@ -33,10 +34,16 @@
       <label for="ol-area-pick">Område</label>
       <select id="ol-area-pick"></select>
       <button type="button" id="ol-near" class="hn-btn">Nær meg</button>
+      <button type="button" id="ol-map-btn" class="hn-btn" aria-expanded="false" aria-controls="ol-map-box">Velg på kart</button>
       <select id="ol-km" aria-label="Avstand" hidden>
         <option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option><option value="200">200 km</option>
       </select>
     </div>
+    <div id="ol-map-box" class="ol-map-box" hidden>
+      <div class="ol-map" role="application" aria-label="Kart: trykk på et startsted for å velge det, eller på kartet for å velge et punkt"></div>
+      <p class="map-credit"></p>
+    </div>
+    <p id="ol-map-help" class="quiet ol-map-help" hidden>Trykk på et startsted for å velge det, eller et sted på kartet for å se startstedene rundt. Tallet er beste andel de neste dagene. Et punkt på kartet huskes ikke.</p>
     <p id="ol-area-note" class="quiet ol-area-note"></p>
     <p id="ol-status" class="quiet">Henter …</p>
     <div class="seg ol-days" role="group" aria-label="Dag"></div>

@@ -102,7 +102,11 @@ export function outlookForArea(outlook, meta, area, { lim, now = Date.now(), clu
   const today = osloDate(now);
   const trim = (s) => (lim ? { ...s, days: (s.days || []).filter((d) => d.date < today || dateAllowed(lim, d.date, now)) } : s);
   if (!echo) echo = area.kind === 'near' ? { kind: 'near', km: area.km } : area;
-  areas.places = sites.map((x) => ({ station: x.station, name: x.name || x.station })).sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  // Til valget av fast sted og kartet: posisjonen (tre desimaler) og beste andel de neste dagene (null uten)
+  const best = (x) => { const v = trim(x).days.filter((d) => d.date >= today && d.score != null).map((d) => d.score); return v.length ? Math.max(...v) : null; };
+  const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
+  areas.places = sites.map((x) => ({ station: x.station, name: x.name || x.station, lat: r3(x.lat), lon: r3(x.lon), score: best(x) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'nb'));
   return { ...outlook, sites: chosen.map(trim), area: echo, areas };
 }
 

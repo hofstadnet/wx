@@ -5,6 +5,7 @@ import { $, el, get, num, HttpError, loginNote, takeoffHref } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
+import { showAreaMap, updateAreaMap } from './flyvaer-map.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'ingen timer med dagslys', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -141,6 +142,8 @@ const store = {
 };
 const favs = () => { try { return (JSON.parse(localStorage.getItem('wx.favorites')) || []).slice(0, 20); } catch { return []; } };
 let here = null;
+// Punktet valgt på kartet (avrundet, huskes ikke): vises som «Nær meg» rundt punktet
+let picked = null;
 
 /** Spørringen til API-et for et lagret valg. Posisjonen rundes til to desimaler (om lag 1 km) før den sendes. */
 export function areaQuery(choice, pos, favList = []) {
@@ -164,6 +167,7 @@ export function areaText(a) {
   if (!a) return '';
   if (a.kind === 'club') return `Viser startstedene innen ${a.km} km fra ${a.name || 'hovedstarten til klubben din'}, der klubben din oftest flyr fra.`;
   if (a.kind === 'place') return `Viser startstedene innen ${a.km} km fra ${a.name || 'stedet du har valgt'}.`;
+  if (a.kind === 'near' && a.point) return `Viser startstedene innen ${a.km} km fra punktet du valgte på kartet.`;
   if (a.kind === 'near') return `Viser startstedene innen ${a.km} km fra der du er.`;
   if (a.kind === 'all') return 'Viser alle startstedene.';
   if (KIND_WORD[a.kind]) return `Viser startstedene i ${a.name}${a.from === 'favorites' ? ', der flest av favorittene dine står' : ''}.`;
@@ -175,7 +179,7 @@ function fillAreas(d) {
   const opts = [opt('none', 'Velg område …'),
     opt('auto', a.kind === 'club' ? `Rundt klubben${a.name ? ` (${a.name})` : ''}` : 'Rundt klubben (ellers favorittene)'),
     opt('all', 'Alle startsteder')];
-  if (a.kind === 'near') opts.push(opt('near', 'Nær meg'));
+  if (a.kind === 'near') opts.push(opt('near', a.point ? 'Punkt på kartet' : 'Nær meg'));
   const group = (label, list) => { if (!list.length) return; const g = el('optgroup'); g.label = label; g.append(...list); opts.push(g); };
   group('Fast sted', (d.areas?.places || []).map((x) => opt(`place:${x.station}`, x.name)));
   for (const k of ['counties', 'regions', 'municipalities']) group(KIND_LABEL[k], (d.areas?.[k] || []).map((x) => opt(`${KIND_OF[k]}:${x.name}`, `${x.name} (${x.count})`)));
@@ -184,7 +188,7 @@ function fillAreas(d) {
     : a.kind === 'all' || a.kind === 'none' ? a.kind : `${a.kind}:${a.name}`;
   $('#ol-km').hidden = !RADIUS.has(a.kind);
   if (RADIUS.has(a.kind)) $('#ol-km').value = String(a.km);
-  $('#ol-near').setAttribute('aria-pressed', String(a.kind === 'near'));
+  $('#ol-near').setAttribute('aria-pressed', String(a.kind === 'near' && !a.point));
 }
 
 function askPosition(auto = false) {
@@ -204,12 +208,14 @@ function askPosition(auto = false) {
 
 async function load() {
   try {
-    const choice = store.get();
-    if (choice?.kind === 'near' && !here) { askPosition(true); return; }
-    [data] = await Promise.all([get(areaQuery(choice, here, favs())), loadModels()]);
+    const choice = picked ? { kind: 'near', km: Number($('#ol-km').value) || 50 } : store.get();
+    if (choice?.kind === 'near' && !here && !picked) { askPosition(true); return; }
+    [data] = await Promise.all([get(areaQuery(choice, picked || here, favs())), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
+    if (picked && data.area?.kind === 'near') data.area = { ...data.area, point: true };
     if (data.areas) fillAreas(data);
     $('#ol-area-note').textContent = areaText(data.area);
+    if (!$('#ol-map-box').hidden) updateAreaMap(data, picked);
     if (data.area?.kind === 'none') {
       $('#ol-status').textContent = 'Velg området du vil se flyværet for, eller trykk «Nær meg».';
       $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
@@ -234,7 +240,7 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
     $('#ol-area-pick').addEventListener('change', (e) => {
       const v = e.target.value;
       if (v === 'near') return;
-      here = null;
+      here = null; picked = null;
       const km = Number($('#ol-km').value) || 50;
       if (v === 'none' || v === 'auto') store.set(null);
       else if (v === 'all') store.set({ kind: 'all' });
@@ -242,9 +248,18 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       else { const i = v.indexOf(':'); store.set({ kind: v.slice(0, i), name: v.slice(i + 1) }); }
       load();
     });
-    $('#ol-near').addEventListener('click', () => askPosition(false));
+    $('#ol-near').addEventListener('click', () => { picked = null; askPosition(false); });
+    const mapOn = { onPlace(p) { picked = null; here = null; store.set({ kind: 'place', station: p.station, km: Number($('#ol-km').value) || 50 }); load(); },
+      onPoint(pt) { picked = pt; here = null; load(); } };
+    $('#ol-map-btn').addEventListener('click', async () => {
+      const box = $('#ol-map-box'), open = box.hidden;
+      box.hidden = !open; $('#ol-map-help').hidden = !open;
+      $('#ol-map-btn').setAttribute('aria-expanded', String(open));
+      if (open) await showAreaMap(box, data, picked, mapOn);
+    });
     $('#ol-km').addEventListener('change', () => {
       const km = Number($('#ol-km').value), c = store.get(), shown = data?.area?.kind;
+      if (picked) { load(); return; }
       if (c?.kind === 'near' || c?.kind === 'place') store.set({ ...c, km });
       else if (!c && shown === 'club') store.set({ kind: 'club', km });
       else if (c?.kind === 'club') store.set(km === 50 ? null : { kind: 'club', km });

@@ -841,7 +841,7 @@ export async function showMap(container, stations, { onPick, onPeek, here, focus
 const FS_OPEN = 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5';
 const FS_CLOSE = 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5';
 const ios = (nav = navigator) => /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
-export function fullscreenButton(box, doc = document) {
+export function fullscreenButton(box, doc = document, resize = () => map?.invalidateSize()) {
   const b = el('button', 'icon-btn map-fs');
   b.type = 'button';
   const path = svgEl('path', { d: FS_OPEN });
@@ -859,7 +859,7 @@ export function fullscreenButton(box, doc = document) {
     b.title = on ? 'Avslutt fullskjerm (Esc)' : 'Fullskjerm';
     b.setAttribute('aria-pressed', String(on));
     // Leaflet må måle kartet på nytt når størrelsen endres
-    requestAnimationFrame(() => map?.invalidateSize());
+    requestAnimationFrame(() => resize());
   };
   b.addEventListener('click', async () => {
     if (isOn()) {
@@ -875,6 +875,23 @@ export function fullscreenButton(box, doc = document) {
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.classList.contains('map-full') && !native()) { box.classList.remove('map-full'); sync(); } });
   sync();
   return b;
+}
+
+/**
+ * Et enkelt kart med samme bakgrunnskart, zoom og fullskjerm som kartet på forsiden, til andre sider (Flyvær).
+ * container ligger i en boks med .map-credit. Gir { L, map }.
+ */
+export async function baseMap(container) {
+  const [lf, layers] = await Promise.all([import('./vendor/leaflet/leaflet.js'), basemap || loadBasemap()]);
+  L = L || lf;
+  const m = lf.map(container, { zoomControl: false, attributionControl: false, worldCopyJump: true });
+  topoLayer(layers).addTo(m);
+  for (const c of container.parentElement.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit(layers));
+  const zoom = el('div', 'map-zoom');
+  const btn = (t, label, f) => { const b = el('button', 'icon-btn', t); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', f); return b; };
+  zoom.append(btn('+', 'Zoom inn', () => m.zoomIn()), btn('−', 'Zoom ut', () => m.zoomOut()), fullscreenButton(container.parentElement, document, () => m.invalidateSize()));
+  container.parentElement.append(zoom);
+  return { L: lf, map: m };
 }
 
 async function setup(container, onPick) {

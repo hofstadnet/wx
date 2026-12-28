@@ -46,10 +46,14 @@ async function daily(env, now) {
   const db = env.FC_DB, day = `${new Date(now).toISOString().slice(0, 10)}:${DAILY_V}`;
   const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'daily'").first();
   if (r && r.v === day) return { skipped: true };
+  // Svarte ikke Flylogg med startstedene, prøves stedene igjen etter en time (samme døgn), ikke først i morgen
+  const retry = Number((await db.prepare("SELECT v FROM fc_kv WHERE k = 'daily-retry'").first())?.v) || 0;
+  if (r && r.v === `${day}:uten-startsteder` && now < retry) return { skipped: true };
   const s = await syncPoints(env, now);
+  if (!s.flylogg) await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('daily-retry', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(now + 3600e3)).run();
   await db.prepare('UPDATE fc_points SET fails = 0').run();
   if (new Date(now).getUTCDay() === 1) await recheckNoObs(db, now);
-  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('daily', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(day).run();
+  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('daily', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(s.flylogg ? day : `${day}:uten-startsteder`).run();
   return s;
 }
 

@@ -1041,3 +1041,20 @@ a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
   select, textarea { font-size: max(16px, 1em) !important; }
 }
 .ol-takeoff { margin: 4px 0 0; font-size: 14px; }
+
+/* Velg område på kart i Flyvær (public/flyvaer-map.js). Merkene er store nok for en finger (36 px). */
+.ol-map-box { position: relative; margin: 10px 0 4px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line, rgba(255,255,255,.12)); }
+.ol-map { height: 360px; height: min(55vh, 460px); background: var(--surface-3); touch-action: pan-x pan-y; }
+:root[data-theme="dark"] .ol-map { background: #1E2D38; }
+.ol-map-box.map-full { position: fixed; inset: 0; z-index: 2000; margin: 0; border: 0; border-radius: 0; background: var(--bg, #0b1620); }
+.ol-map-box.map-full .ol-map { height: 100vh; height: 100dvh; }
+.ol-map-box.map-full .map-zoom { top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); }
+.ol-map-help { margin: 4px 0 8px; font-size: 14px; }
+.ol-pin-wrap { background: none; border: 0; }
+.ol-pin { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; box-sizing: border-box; font-size: 12px; font-weight: 700;
+  color: var(--text, #e8eef2); background: var(--surface, #12202b); border: 3px solid var(--calm); opacity: .55; cursor: pointer; }
+.ol-pin.none { border-style: dashed; opacity: .45; }
+.ol-pin.s3, .ol-pin.s4 { opacity: .7; } .ol-pin.s5, .ol-pin.s6 { opacity: .85; }
+.ol-pin.s7, .ol-pin.s8, .ol-pin.s9, .ol-pin.s10 { opacity: 1; background: var(--calm); color: var(--bg, #0b1620); }
+.ol-pin.on { outline: 3px solid var(--text, #e8eef2); outline-offset: 2px; opacity: 1; }
+.ol-ring { stroke: var(--calm); stroke-width: 2; stroke-dasharray: 6 6; fill: var(--calm); fill-opacity: .08; }
