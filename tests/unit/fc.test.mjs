@@ -630,3 +630,13 @@ test('startsteder uten stasjon på starten blir egne punkter til flyværet, uten
   await syncPoints(e, NOW);
   assert.equal((await e.FC_DB.prepare("SELECT active FROM fc_points WHERE id = 'to-fjernt'").first()).active, 0);
 });
+
+test('navnene i flyværet er uten koden til eieren', async () => {
+  const { placeName } = await import('../../fc/src/outlook.js');
+  assert.equal(placeName('KLUBB Testtoppen'), 'Testtoppen');
+  assert.equal(placeName('Teståsen DROP'), 'Teståsen');
+  assert.equal(placeName('Testdalen'), 'Testdalen');
+  assert.equal(placeName('ABC'), 'ABC', 'bare kode: beholdes');
+  assert.equal(placeName('Øvre Testli'), 'Øvre Testli');
+  assert.equal(placeName(null), null);
+});
