@@ -7,7 +7,7 @@ import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
 import { showAreaMap, updateAreaMap } from './flyvaer-map.js';
 
-const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'ingen timer med dagslys', past: 'timene med dagslys har vært' };
+const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
   const d = new Date(`${date}T12:00:00Z`);
   if (today === date) return 'I dag';
@@ -83,7 +83,7 @@ export function siteRow(site, day) {
   li.append(el('div', 'ol-head', null, a, el('span', 'ol-score', `${day.score} %`)), bar,
     ...thermalLine(site, day),
     el('p', 'ol-facts', facts.join(' · ')),
-    el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med dagslys vurdert${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`),
+    el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med lys vurdert${day.twilight ? ' (med skumring)' : ''}${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`),
     ...takeoffLine(site));
   return li;
 }

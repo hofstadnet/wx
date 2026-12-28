@@ -28,7 +28,7 @@ innsamlingen av målinger.
 7. Høyst 400 steder, valgt i fast rekkefølge: startsteder, stasjoner innen 15 km fra et startsted, fjell (over 600 m),
    landing, andre, og veistasjoner sist.
 8. Flyværet per startsted bruker sektorene og høyden til startstedet og faste grenser (`LIMITS` i `fc/src/outlook.js`):
-   hele timen i dagslys (soloppgang og solnedgang regnes ut per sted og dato), vind fra flybar sektor også i svak vind,
+   hele timen med lys nok til å fly (sola over −6°, borgerlig tussmørke, regnet ut per sted og dato; endret 28.12.2026 fordi det flys midt på dagen i mørketida), vind fra flybar sektor også i svak vind,
    høyst 6 m/s, kast høyst 8 m/s og høyst 3 over snittet, under 0,2 mm nedbør i timen (`LIMITS.RAIN_MM` i `fc/src/outlook.js`, samme tall i forklaringen på siden), skybase minst 200 m over startstedet. Mangler
    varselet et av feltene, teller timen som utenfor. Rettingen for kjent feil gjør bare varselet strengere (legger til
    når modellen har varslet for lite ved stedet), aldri mildere. Siden bruker nøytral farge og ordene «innenfor
