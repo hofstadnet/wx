@@ -1,6 +1,21 @@
 // Feil som er funnet i drift eller i vurderingene, så de ikke kommer tilbake. Bare oppdiktede data (fixtures.mjs).
 import { test, expect, stations } from './fixtures.mjs';
 
+/** Zoomer inn til luftrommet er tegnet, og venter til det står stille. Kartet tegner sonene på nytt 250 ms etter at det
+ *  har stoppet (moveend), og kan hente igjen, så et omriss målt for tidlig kan være byttet ut når testen trykker. */
+async function zoomToZones(page) {
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  let last = null;
+  await expect.poll(async () => {
+    const b = await page.locator('path.as-zone').first().boundingBox(), k = JSON.stringify(b), same = !!b && k === last;
+    last = k;
+    return same;
+  }, { intervals: [400], timeout: 10000 }).toBe(true);
+}
+
 test('mørk visning er standard fra første maling, og bryteren husker lys', async ({ page, api }) => {
   let first = null;
   page.on('domcontentloaded', async () => { first = await page.evaluate(() => document.documentElement.dataset.theme).catch(() => null); });
@@ -578,10 +593,7 @@ test('luftrommet: av som standard, fra zoom 7, med kreditering, merknad og hva d
   await page.locator('#as-btn').click();
   await page.locator('#lp-close').click();
   await expect(page.locator('#as-note')).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   await expect(page.locator('path.as-zone')).toHaveCount(5);
   await expect(page.locator('path.as-zone.as-notam')).toHaveCount(2);
   await expect(page.locator('path.as-zone.as-unconfirmed')).toHaveCount(1);
@@ -642,10 +654,7 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   const layers = page.locator('#as-layers');
   await expect(layers).toBeHidden();
   // Valgene for luftrommet ligger i panelet «Lag og filtre»
@@ -696,10 +705,7 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await page.locator('#as-layers button[data-layer="zones"]').click();
   await page.locator('#as-layers button[data-layer="notam"]').click();
   await page.keyboard.press('Escape');
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   await expect(page.locator('path.as-ntm')).toHaveCount(0);
   await expect(page.locator('#as-note .notam-part')).toHaveCount(0);
   await expect(page.locator('#as-note .as-off')).toContainText('øvingsområdene og NOTAM');
@@ -723,10 +729,7 @@ test('NOTAM med nye grenser: området tegnes fra teksten, sonen følger det, og 
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   // NOTAM-en er tegnet som område (ikke sirkel) i fargen for luftrom
   await expect(page.locator('path.as-ntm.as-ntm-r')).toHaveCount(1);
   await expect(page.locator('.as-ntm-tag.as-ntm-r')).toHaveCount(1);
@@ -753,10 +756,7 @@ test('NOTAM: kart, liste og infoboks er enige om når en aktivering gjelder', as
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   await page.locator('#lp-btn').click();
   // Neste 48 timer: står i lista uten «Aktiv nå», og sonen er ikke markert som aktiv
   await expect(page.locator('.notam-list > summary')).toContainText('1 NOTAM');
@@ -782,10 +782,7 @@ test('NOTAM: kart, liste og infoboks er enige om når en aktivering gjelder', as
   api.set({ notams: { ...api.state.notams, notams: [{ ...base, schedule: 'MON-FRI 0800-1600' }] } });
   await page.reload();
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToZones(page);
   await page.locator('#lp-btn').click();
   await expect(page.locator('.notam-list .as-tag-check')).toHaveText('Sjekk tidsplanen');
   await expect(page.locator('.notam-list .as-tag-now')).toHaveCount(0);
@@ -813,7 +810,11 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   const pair = () => api.state.airspaceAsked.slice(-2).map((k) => k.split(',').map(Number));
   // Kartet kan få full bredde først etter det første kallet (et smalt utsnitt på 8 grader). Da hentes det på nytt når
   // størrelsen endres, så vent på paret der også det første kallet dekker den store skjermen.
-  await expect.poll(() => { const p = pair(); return p.length === 2 && p[0][2] - p[0][0] > 8 && p[1][2] - p[1][0] > p[0][2] - p[0][0]; }).toBe(true);
+  // Feiler den, står kallene i meldingen, så årsaken kan leses av loggen i CI
+  await expect(() => {
+    const p = pair();
+    expect(p.length === 2 && p[0][2] - p[0][0] > 8 && p[1][2] - p[1][0] > p[0][2] - p[0][0], `kallene: ${JSON.stringify(api.state.airspaceAsked)}`).toBe(true);
+  }).toPass({ timeout: 10000 });
   // Det første kallet dekker hele bredden, ikke bare 8 grader rundt midten, og det neste er større
   const [first, wide] = pair();
   expect(first[2] - first[0]).toBeGreaterThan(8);

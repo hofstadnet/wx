@@ -86,7 +86,7 @@ så en kilde kan alltid se hvilket domene hentingen kommer fra. Mange åpne kild
 
 - **Jobbene** (`scheduled` i `src/index.js`): innsamleren hvert minutt, timeverdiene 2 over hver time, kontrollen 13
   over, nye åpne stasjoner hvert femte minutt, historikk bakover (`backfill` hvert andre minutt og `backfill-archive` hvert femte, etter `app_kv` `backfill`), tynning én gang i døgnet og
-  sikkerhetskopien ukentlig.
+  sikkerhetskopien ukentlig, og med en gang når tabellene som kopieres (`PLAN` i `src/backup.js`) er endret.
 - **Driftsstatus** på `/status.html` og den åpne helsesjekken `/health` ([docs/status.md](docs/status.md), [beslutning 0012](docs/decisions/0012-driftsstatus.md)).
 - **Varsler** på stasjonene og `/api/admin/health` ([beslutning 0007](docs/decisions/0007-kontroll-og-sikkerhetskopi.md)).
 - **Sikkerhet:** alt under `/api/` krever innlogging, unntatt `/api/token/v1/` og `/api/mcp`, som bare godtar token. Skriving krever JSON og stoppes når nettleseren sier at den
