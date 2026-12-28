@@ -15,7 +15,7 @@ test('sidene sendes videre til samme sti på den samlede siden', () => {
 });
 
 test('API, token-API, MCP, mottak, helsesjekk og innlogging blir på egen adresse', () => {
-  for (const p of ['/stasjoner', '/tokener.html', '/status', '/app.js', '/style.css', '/vendor/leaflet/leaflet.js', '/icon.svg', '/api/v1/stations', '/api/token/v1/stations', '/api/mcp', '/api/login', '/ingest/abc', '/health', '/cdn-cgi/access/logout']) {
+  for (const p of ['/stasjoner', '/tokener.html', '/status', '/konto/admin', '/konto/tokener', '/app.js', '/style.css', '/vendor/leaflet/leaflet.js', '/icon.svg', '/api/v1/stations', '/api/token/v1/stations', '/api/mcp', '/api/login', '/ingest/abc', '/health', '/cdn-cgi/access/logout']) {
     assert.equal(appRedirect(req(p), env), null, p);
   }
   assert.equal(appRedirect(req('/', { method: 'POST' }), env), null);
