@@ -3,7 +3,7 @@
 // Konto lagrer dem per person (api/konto/prefs, hofstadnet/account). Nettleseren har alltid en kopi i localStorage,
 // så siden virker som før uten nett og når Konto er nede. Endringer sendes straks, og på nytt når nettet er tilbake.
 // - Første gang en enhet logger inn, slås lista i nettleseren sammen med den i Konto, så ingen favoritter forsvinner.
-// - Etter det gjelder siste endring (klokka hos Konto).
+// - Etter det gjelder siste endring (klokka hos Konto). Sendingene går én om gangen per nøkkel, så rekkefølgen holder.
 // - Logger en annen person inn på samme enhet, tar enheten den personens valg og slår ikke sammen.
 // Posisjonen lagres aldri: «Nær meg» i Flyvær er bare valget og avstanden (public/flyvaer.js).
 
@@ -51,12 +51,21 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
     return r.json();
   }
 
-  async function push(key, m) {
-    const v = clean(key, read(KEYS[key]));
-    const got = await call('PUT', `${URL_BASE}/${key}`, { v });
-    if (!got?.ok) return false;
-    m.keys[key] = { at: got.at, dirty: false };
-    return true;
+  // Én sending om gangen per nøkkel, i rekkefølge, så en eldre verdi aldri kommer fram etter en nyere. Verdien leses
+  // når det er dens tur, og nøkkelen regnes som sendt bare når det som står i nettleseren fortsatt er det som ble sendt.
+  const queue = {};
+  function push(key) {
+    const job = (queue[key] || Promise.resolve()).then(async () => {
+      const v = clean(key, read(KEYS[key]));
+      const got = await call('PUT', `${URL_BASE}/${key}`, { v });
+      if (!got?.ok) return false;
+      const m = meta();
+      m.keys[key] = { at: got.at, dirty: !same(clean(key, read(KEYS[key])), v) };
+      saveMeta(m);
+      return true;
+    }).catch(() => false);
+    queue[key] = job;
+    return job;
   }
 
   async function run() {
@@ -68,7 +77,7 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
     const fresh = !m.id || other;
     if (other) m.keys = {};
     m.id = got.id || m.id;
-    const changed = [];
+    const changed = [], send = [];
     for (const key of Object.keys(KEYS)) {
       const remote = got.prefs?.[key];
       const local = read(KEYS[key]);
@@ -81,9 +90,9 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
       } else if (fresh || !st) {
         const v = merge(key, local, remote?.v);
         if (!same(v, clean(key, local))) { write(KEYS[key], v); changed.push(key); }
-        if (!same(v, clean(key, remote?.v))) { m.keys[key] = { at: 0, dirty: true }; await push(key, m); } else m.keys[key] = { at: remote?.at || 0, dirty: false };
+        if (!same(v, clean(key, remote?.v))) { m.keys[key] = { at: 0, dirty: true }; send.push(key); } else m.keys[key] = { at: remote?.at || 0, dirty: false };
       } else if (st.dirty) {
-        await push(key, m);
+        send.push(key);
       } else if (remote && remote.at > (st.at || 0)) {
         const v = clean(key, remote.v);
         if (!same(v, local)) { write(KEYS[key], v); changed.push(key); }
@@ -95,6 +104,7 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
       }
     }
     saveMeta(m);
+    await Promise.all(send.map((k) => push(k)));
     if (changed.length) onChange(changed);
   }
 
@@ -114,7 +124,7 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
     m.keys[key] = { ...(m.keys[key] || { at: 0 }), dirty: true };
     saveMeta(m);
     if (off || !m.id) { pull({ force: true }); return; }
-    try { const mm = meta(); if (await push(key, mm)) saveMeta(mm); } catch { /* sendes ved neste henting */ }
+    await push(key); // feiler den, står nøkkelen som ikke sendt og sendes ved neste henting
   }
 
   return { pull, changed };

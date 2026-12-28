@@ -24,7 +24,7 @@ test('ny temperatur gjør ikke gammel vind fersk: gruppene får hver sin tid', (
     wind: { wind_speed: v(4, 'm/s', at - 3 * 3600), wind_gust: v(6, 'm/s', at - 3 * 3600), wind_direction: v(225, 'º', at - 3 * 3600) } }));
   assert.deepEqual(rows, [
     { time: at - 3 * 3600, wind_ms: 4, gust_ms: 6, dir_deg: 225 },
-    { time: at - 60, temp_c: 2.1, dewpoint_c: null, rh_pct: 70 },
+    { time: at - 60, temp_c: 2.1, rh_pct: 70 },
   ]);
   // Små forskjeller (innen ti minutter) er samme måling, med vindens tid
   const [one, ...rest] = parseRealtime(doc({ outdoor: { temperature: v(2.1, '℃', at - 60) }, wind: { wind_speed: v(4, 'm/s', at - 300) } }));
@@ -35,4 +35,15 @@ test('nedbøren den siste timen lagres for seg og ikke som nedbør siden forrige
   const [m] = parseRealtime(doc({ outdoor: { temperature: v(1, '℃') }, rainfall: { hourly: v(1.2, 'mm') } }));
   assert.equal(m.precip_mm, undefined);
   assert.equal(m.precip_1h_mm, 1.2);
+});
+
+test('ny vindretning gjør ikke gammel vindstyrke og gamle kast ferske, i alle enheter', () => {
+  for (const unit of ['m/s', 'km/h', 'knots']) {
+    const rows = parseRealtime(doc({ wind: { wind_speed: v(3, unit, at - 7200), wind_gust: v(4, unit, at - 7200), wind_direction: v(120, 'º', at) } }));
+    assert.equal(rows.length, 2, unit);
+    assert.deepEqual(Object.keys(rows[1]).sort(), ['dir_deg', 'time'], 'den ferske målingen har bare retningen');
+    assert.equal(rows[1].time, at);
+    assert.equal(rows[0].time, at - 7200);
+    assert.ok(rows[0].wind_ms > 0 && rows[0].gust_ms > 0);
+  }
 });

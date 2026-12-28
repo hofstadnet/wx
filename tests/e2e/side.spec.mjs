@@ -773,6 +773,8 @@ test('NOTAM: kart, liste og infoboks er enige om når en aktivering gjelder', as
   await page.keyboard.press('Escape');
   await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"], path.as-ntm')) e.style.display = 'none'; });
   await expect(page.locator('path.as-zone')).toBeVisible();
+  // Kartet kan fortsatt bevege seg etter zoom og panelet: vent til omrisset står stille før trykket
+  await expect.poll(async () => { const a = await page.locator('path.as-zone').boundingBox(); await page.waitForTimeout(150); const b = await page.locator('path.as-zone').boundingBox(); return !!a && !!b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1; }).toBe(true);
   const zb = await page.locator('path.as-zone').boundingBox();
   await page.mouse.click(zb.x + zb.width / 2, zb.y + zb.height / 2);
   const li = page.locator('.as-list li:not(.notam)', { hasText: 'XX-D901 PRØVEFELT A' });
@@ -790,6 +792,35 @@ test('NOTAM: kart, liste og infoboks er enige om når en aktivering gjelder', as
   await expect(page.locator('.notam-list .as-tag-check')).toHaveText('Sjekk tidsplanen');
   await expect(page.locator('.notam-list .as-tag-now')).toHaveCount(0);
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
+});
+
+// Uavhengig gjennomgang 28.12. (F06): kartet tegnet ikke på nytt når en aktivering begynte, så lenge utsnittet og det
+// som var hentet, var det samme. Nå tegnes det på nytt når tiden endrer hva som gjelder, uten å hente.
+test('NOTAM: en aktivering som begynner mens kartet står i ro, markerer sonen uten ny henting', async ({ page, api }) => {
+  const t0 = Date.UTC(2026, 6, 15, 11, 58);
+  await page.clock.install({ time: t0 });
+  const base = api.state.notams.notams.find((n) => n.id === 'n2');
+  const day = new Date(t0).toISOString().slice(0, 10);
+  const act = { ...base, starts: `${day}T06:00:00Z`, ends: `${day}T20:00:00Z`, schedule: '1200-1600' };
+  const zones = api.state.airspace.zones.filter((z) => z.id === 'z4');
+  api.set({ airspace: { ...api.state.airspace, zones }, notams: { ...api.state.notams, notams: [act] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.clock.runFor(400);
+  }
+  await expect(page.locator('path.as-zone')).toHaveCount(1);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
+  const asked = api.state.airspaceAsked.length;
+  // Kl. 12.01 UTC: aktiveringen har begynt, og kartet viser det uten at noe hentes på nytt
+  await page.clock.runFor(3.5 * 60e3);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
+  expect(api.state.airspaceAsked.length).toBe(asked);
+  // Kl. 16.01: over igjen
+  await page.clock.runFor(4 * 3600e3);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
 });
 
 // Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.

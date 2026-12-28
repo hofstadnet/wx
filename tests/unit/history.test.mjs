@@ -53,6 +53,10 @@ test('nedbøren den siste timen telles én gang: siste måling i timen, eller uk
   const db0 = await memoryD1();
   await putStation(db0, 'st-t', { name: 'Testtime', kind: 'official', masl: 100, lat: 68, lon: 16 });
   await storeObs(db0, 'st-t', [0, 600, 1200, 1800, 2400, 3600].map((d, i) => ({ time: H + d, temp_c: 1, precip_1h_mm: i === 5 ? 2.4 : 0.5 })));
+  // Utregningen som slutter akkurat på timeskiftet, gir det samme som en som slutter rett etter, og lager ingen ny time
+  await rollupHours(db0, H, H + 3600);
+  assert.equal((await db0.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind('st-t', H).first()).precip_mm, 2.4);
+  assert.equal(await db0.prepare('SELECT 1 FROM obs_hour WHERE station = ? AND hour = ?').bind('st-t', H + 3600).first(), null);
   await rollupHours(db0, H, H + 3601);
   assert.equal((await db0.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind('st-t', H).first()).precip_mm, 2.4);
   // Hele kjeden: parser og timeberegning sammen

@@ -8,7 +8,7 @@
 import { appRedirect } from './redirect.js';
 import { isKontoPath, konto, SITE as KONTO_SITE } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
-import { parseArea, outlookForArea, visibleMeta, clubOf } from './outlookarea.js';
+import { parseArea, outlookForArea, visibleMeta, clubOf, areaFromChoice } from './outlookarea.js';
 import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight } from './levels.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
@@ -359,15 +359,17 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   }
 }
 
-/** Favorittene til personen i Konto (api/konto/prefs), med JWT-en fra forespørselen. Tom liste ved feil. */
-async function kontoFavs(req, env, user) {
-  if (!env.ACCOUNT?.handle || !user?.email || !req) return [];
+/** Valgene til personen i Konto (api/konto/prefs), med JWT-en fra forespørselen: favorittene og området på Flyvær. Tomt ved feil. */
+async function kontoPrefs(req, env, user) {
+  const none = { favs: [], area: null };
+  if (!env.ACCOUNT?.handle || !user?.email || !req) return none;
   try {
     const r = await env.ACCOUNT.handle(new Request(new URL('/api/konto/prefs', req.url), { headers: req.headers }), { email: user.email, site: KONTO_SITE });
-    if (!r.ok) return [];
-    const v = (await r.json())?.prefs?.favorites?.v;
-    return Array.isArray(v) ? favList(v.map(String).join(',')) : [];
-  } catch { return []; }
+    if (!r.ok) return none;
+    const prefs = (await r.json())?.prefs;
+    const v = prefs?.favorites?.v;
+    return { favs: Array.isArray(v) ? favList(v.map(String).join(',')) : [], area: prefs?.flyvaerArea?.v ?? null };
+  } catch { return none; }
 }
 
 // Meny, kort og søk til den samlede siden (hofstadnet/app docs/produkt.md). Svarene er per bruker, så bare privat
@@ -395,10 +397,17 @@ async function produktData(part, url, user, env, req) {
   if (part === 'sok') return produktJson(search(user, list, String(url.searchParams.get('q') ?? '').slice(0, 60)));
   let outlook = null;
   if (env.FC) { try { outlook = await env.FC.outlook(); } catch { /* kortene kommer uten flyværet */ } }
-  const club = outlook ? await clubOf(env, user) : null;
-  // Uten ?fav (en enhet som ikke har åpnet Været ennå): favorittene som følger personen, fra Konto (public/sync.js)
-  const favs = url.searchParams.has('fav') ? favList(url.searchParams.get('fav')) : await kontoFavs(req, env, user);
-  return produktJson(cards(user, list, { favs, outlook, club }));
+  // Favorittene og området er alltid de som følger personen i Konto (public/sync.js), aldri det som ligger i nettleseren:
+  // på en delt PC kan det være en annen pilot sitt. ?fav fra eldre skall brukes ikke.
+  const prefs = await kontoPrefs(req, env, user);
+  const { area, clubKm } = areaFromChoice(prefs.area);
+  let picked = null;
+  if (outlook && area) {
+    const r = outlookForArea(outlook, await visibleMeta(env.WX_DB, user), area, { lim: limitsOf(user) });
+    if (r.area && !r.area.auto && r.area.kind !== 'none') { outlook = r; picked = r.area; }
+  }
+  const club = outlook && !picked ? await clubOf(env, user) : null;
+  return produktJson(cards(user, list, { favs: prefs.favs, outlook, club, clubKm, picked }));
 }
 
 export default {

@@ -101,14 +101,18 @@ export async function rollupHours(db, from, to, { only = null } = {}) {
   const h0 = Math.floor(from / 3600) * 3600;
   // only: en fast SQL-betingelse på stasjonen (s.id), for å regne ut timene for noen stasjoner på nytt
   const { results } = await db.prepare(
-    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?${only ? ` AND ${only}` : ''}
+    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time <= ?${only ? ` AND ${only}` : ''}
        ORDER BY o.station, o.time`)
     .bind(h0, to).all();
   const groups = new Map(), ends = new Map();
+  // Målingen akkurat ved slutten (to) hentes bare for nedbøren den siste timen i timen før, og lager ingen time selv,
+  // så samme time får samme nedbør enten utregningen slutter på timeskiftet eller rett etter
   for (const r of results) {
     const key = `${r.station}|${Math.floor(r.time / 3600) * 3600}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
+    if (r.time < to) {
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
     // En måling av nedbøren den siste timen kl. HH:00 hører til timen før
     if (r.precip_1h_mm != null && r.time % 3600 === 0) {
       const prev = `${r.station}|${r.time - 3600}`;
