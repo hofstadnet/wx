@@ -13,7 +13,8 @@
 // - Sola står minst sun_min_deg over horisonten ved kameraet, og vinden ved nærmeste stasjon siste halvtime er innenfor
 //   wind_max_ms (snitt) og gust_max_ms (kast). Ved sterkere vind er det ikke flybart, og bildet trengs ikke.
 // - I tillegg ett bilde ved noon_hour lokal tid hver dag uansett vær, så de dårlige dagene også er med.
-// - Høyst max_month vurderinger i måneden til sammen, så prisen har et tak.
+// - Høyst max_month vurderinger i måneden til sammen (reservert før hvert kall, også de som feiler), så prisen har et
+//   tak. Et bilde som alt er vurdert, sendes ikke på nytt.
 import { kvConf, httpsUrl } from './kvconf.js';
 import { authSpecs, authSpec } from './auth.js';
 import { tzOffsetMs } from './time.js';
@@ -161,34 +162,79 @@ async function latestShot(env, id, now) {
   return best;
 }
 
-async function usedThisMonth(db, now) {
-  const d = new Date(now);
-  const from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-  return (await db.prepare('SELECT count(*) n FROM vision_obs WHERE checked >= ?').bind(from).first())?.n || 0;
+// Forbruket føres for seg (tabellen vision_usage, én rad per måned), ikke ved å telle svarene: hvert kall reserverer
+// en plass før det sendes, med én SQL-setning som bare øker når taket ikke er nådd. Da holder taket også ved gjentatte
+// og samtidige kjøringer, og kall som feiler, teller med.
+const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
+
+/** Reserverer én vurdering i måneden. Gir true når det var plass. */
+export async function reserve(db, conf, now) {
+  const m = monthOf(now);
+  await db.prepare('INSERT OR IGNORE INTO vision_usage (month) VALUES (?)').bind(m).run();
+  const r = await db.prepare('UPDATE vision_usage SET reserved = reserved + 1 WHERE month = ?1 AND reserved < ?2').bind(m, conf.max_month).run();
+  return (r.meta?.changes || 0) === 1;
+}
+async function settle(db, now, ok, tokens = 0) {
+  await db.prepare(`UPDATE vision_usage SET ${ok ? 'done = done + 1, tokens = tokens + ?2' : 'failed = failed + 1'} WHERE month = ?1`)
+    .bind(...(ok ? [monthOf(now), tokens] : [monthOf(now)])).run();
+}
+/** Forbruket i måneden: { month, reserved, done, failed, tokens }. */
+export async function usage(db, now = Date.now()) {
+  const m = monthOf(now);
+  return (await db.prepare('SELECT month, reserved, done, failed, tokens FROM vision_usage WHERE month = ?').bind(m).first())
+    || { month: m, reserved: 0, done: 0, failed: 0, tokens: 0 };
 }
 
-/** Vurderer ett lagret bilde og lagrer svaret. Brukes av jobben og av prøven. */
-export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, specs, now = Date.now() } = {}) {
+/**
+ * Vurderer ett lagret bilde og lagrer svaret. Brukes av jobben og av prøven. Et bilde som alt er vurdert, sendes ikke
+ * på nytt uten force. Gir svaret, 'done' når det fantes, null når bildet mangler, eller 'cap' når taket er nådd.
+ */
+export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, specs, now = Date.now(), force = false } = {}) {
+  if (!force && await env.WX_DB.prepare('SELECT 1 FROM vision_obs WHERE camera = ? AND at = ?').bind(c.id, at).first()) return 'done';
   const o = await env.RAW.get(`${SHOTS}${c.id}/${String(at).padStart(13, '0')}`);
   if (!o) return null;
-  const { result, tokens } = await assess(env, conf, await o.arrayBuffer(), o.httpMetadata?.contentType || 'image/jpeg', { fetcher, specs });
+  const image = await o.arrayBuffer();
+  if (!await reserve(env.WX_DB, conf, now)) return 'cap';
+  let got;
+  try { got = await assess(env, conf, image, o.httpMetadata?.contentType || 'image/jpeg', { fetcher, specs }); } catch (e) { await settle(env.WX_DB, now, false); throw e; }
+  await settle(env.WX_DB, now, true, got.tokens);
   await env.WX_DB.prepare(`INSERT INTO vision_obs (camera, at, reason, model, data, tokens, checked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
     ON CONFLICT(camera, at) DO UPDATE SET reason = excluded.reason, model = excluded.model, data = excluded.data, tokens = excluded.tokens, checked = excluded.checked`)
-    .bind(c.id, at, reason, conf.model, JSON.stringify(result), tokens, now).run();
-  return result;
+    .bind(c.id, at, reason, conf.model, JSON.stringify(got.result), got.tokens, now).run();
+  return got.result;
+}
+
+/**
+ * En bestilt prøve (app_kv 'vision_trial', JSON { camera, from, to, every_h, limit }, eller en liste med høyst seks
+ * slike) kjøres av jobben én gang og
+ * slettes, så prøven kan settes i gang fra databasen uten innlogging. Gir svaret fra visionTrial, eller null.
+ */
+async function queuedTrial(env, fetcher, now) {
+  const row = await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first().catch(() => null);
+  if (!row) return null;
+  await env.WX_DB.prepare("DELETE FROM app_kv WHERE k = 'vision_trial'").run();
+  let list = [];
+  try { list = [].concat(JSON.parse(row.v) || []).slice(0, 6); } catch { list = []; }
+  let trial = 0, trialFailed = 0, error;
+  for (const b of list) {
+    const r = await visionTrial(env, { camera: b?.camera, from: b?.from, to: b?.to, every_h: b?.every_h, limit: b?.limit, force: b?.force === true, fetcher, now });
+    if (r.error) { error = r.error; continue; }
+    trial += r.results.filter((x) => !x.error && !x.skipped).length; trialFailed += r.results.filter((x) => x.error).length;
+  }
+  return { trial, trial_failed: trialFailed, ...(error ? { error } : {}) };
 }
 
 /** Jobben, én gang i timen: for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det. */
 export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {}) {
   const conf = await visionConf(env.WX_DB);
   if (!conf || !env.RAW || !env[conf.auth]) return { assessed: 0, off: true };
-  let left = conf.max_month - await usedThisMonth(env.WX_DB, now);
+  const trial = await queuedTrial(env, fetcher, now);
   const { results } = await env.WX_DB.prepare(
     'SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0').all();
   const specs = await authSpecs(env.WX_DB);
-  let assessed = 0, skipped = 0, failed = 0;
+  let assessed = 0, skipped = 0, failed = 0, capped = false;
   for (const c of results) {
-    if (left <= 0) break;
+    if (capped) break;
     if (!ID.test(String(c.id)) || toCamera(c).mode !== 'image') continue;
     const st = await stationsOf(env.WX_DB, c);
     const pos = st.find((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon)) || {};
@@ -196,19 +242,24 @@ export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {})
     if (!reason) { skipped++; continue; }
     const at = await latestShot(env, c.id, now);
     if (!at) { skipped++; continue; }
-    try { if (await assessShot(env, conf, c, at, reason, { fetcher, specs, now })) { assessed++; left--; } } catch { failed++; }
+    let r;
+    try { r = await assessShot(env, conf, c, at, reason, { fetcher, specs, now }); } catch { failed++; continue; }
+    if (r === 'cap') capped = true;
+    else if (r && r !== 'done') assessed++;
+    else skipped++;
   }
-  return { assessed, skipped, failed };
+  const out = { assessed, skipped, failed, ...(capped ? { capped } : {}) };
+  return trial ? { ...out, ...trial } : out;
 }
 
 /** Prøven: vurderer opptil limit lagrede bilder i tidsrommet, uten grensene for vær og dagslys. Bare eieren. */
-export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 10, fetcher = fetch, now = Date.now() } = {}) {
+export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 10, force = false, fetcher = fetch, now = Date.now() } = {}) {
   const conf = await visionConf(env.WX_DB);
   if (!conf || !env.RAW || !env[conf.auth]) return { error: 'Bildevurderingen er ikke satt opp' };
   const c = await env.WX_DB.prepare('SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE id = ? AND enabled = 1').bind(String(camera)).first();
   if (!c || !ID.test(c.id)) return { error: 'Ukjent kamera' };
   const n = Math.max(1, Math.min(48, Number(limit) || 10));
-  if (await usedThisMonth(env.WX_DB, now) + n > conf.max_month) return { error: 'Taket for måneden er nådd' };
+  if ((await usage(env.WX_DB, now)).reserved >= conf.max_month) return { error: 'Taket for måneden er nådd' };
   const page = await env.RAW.list({ prefix: `${SHOTS}${c.id}/`, startAfter: `${SHOTS}${c.id}/${String(Number(from) || 0).padStart(13, '0')}` });
   const end = Number(to) || now;
   const step = Math.max(0.5, Number(every_h) || 3) * HOUR;
@@ -220,7 +271,11 @@ export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 
   const specs = await authSpecs(env.WX_DB);
   const out = [];
   for (const at of picked) {
-    try { out.push({ at: new Date(at).toISOString(), ...(await assessShot(env, conf, c, at, 'trial', { fetcher, specs, now })) }); } catch (e) { out.push({ at: new Date(at).toISOString(), error: String(e.message).slice(0, 60) }); }
+    const when = new Date(at).toISOString();
+    let r;
+    try { r = await assessShot(env, conf, c, at, 'trial', { fetcher, specs, now, force: force === true }); } catch (e) { out.push({ at: when, error: String(e.message).slice(0, 60) }); continue; }
+    if (r === 'cap') { out.push({ at: when, error: 'Taket for måneden er nådd' }); break; }
+    out.push(r === 'done' ? { at: when, skipped: 'vurdert før' } : r ? { at: when, ...r } : { at: when, error: 'Bildet finnes ikke' });
   }
   return { camera: c.id, model: conf.model, results: out };
 }
