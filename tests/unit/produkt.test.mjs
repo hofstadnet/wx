@@ -181,6 +181,10 @@ test('endepunktene gjennom Workeren: privat mellomlagring, ukjent del 404, Konto
   const m = await get('meny');
   assert.equal(m.headers.get('Cache-Control'), 'private, max-age=60');
   valid('produkt-meny', await m.json());
+  // Favorittene hentes alltid fra Konto. ?fav (det som lå i nettleseren, kanskje en annen pilot sitt) brukes ikke.
+  const asked = [];
+  let favs = ['st-start', '<x>'];
+  env.ACCOUNT.handle = async (req, who) => { asked.push([new URL(req.url).pathname, who.site]); return new Response(JSON.stringify({ ok: true, prefs: { favorites: { v: favs, at: 1 } } })); };
   const k = await get('kort?fav=st-start,st-vip');
   assert.equal(k.status, 200);
   const kort = await k.json();
@@ -188,16 +192,11 @@ test('endepunktene gjennom Workeren: privat mellomlagring, ukjent del 404, Konto
   assert.equal(fcCalls, 1);
   assert.ok(!kort.cards.some((c) => c.id === 'flyvaer'), 'uten varselmodulen kommer kortene uten flyværet');
   assert.ok(!JSON.stringify(kort).includes('st-vip'));
-  // Uten ?fav hentes favorittene fra Konto (en ny enhet som ikke har åpnet Været ennå)
-  const asked = [];
-  env.ACCOUNT.handle = async (req, who) => { asked.push([new URL(req.url).pathname, who.site]); return new Response(JSON.stringify({ ok: true, prefs: { favorites: { v: ['st-start', '<x>'], at: 1 } } })); };
-  const fromKonto = await (await get('kort')).json();
-  valid('produkt-kort', fromKonto);
   assert.deepEqual(asked, [['/api/konto/prefs', 'vaeret']]);
-  assert.ok(fromKonto.cards.some((c) => c.id === 'favoritter' && c.kind === 'list'), JSON.stringify(fromKonto.cards));
-  // Med ?fav spørres ikke Konto, og svarer ikke Konto, blir det som uten favoritter
-  await get('kort?fav=st-start');
-  assert.equal(asked.length, 1);
+  assert.ok(kort.cards.some((c) => c.id === 'favoritter' && c.kind === 'list'), JSON.stringify(kort.cards));
+  favs = [];
+  const other = await (await get('kort?fav=st-start')).json();
+  assert.ok(other.cards.some((c) => c.id === 'favoritter' && c.kind === 'status'), 'favorittene i nettleseren brukes ikke');
   env.ACCOUNT.handle = async () => { throw new Error('nede'); };
   assert.equal((await get('kort')).status, 200);
   delete env.ACCOUNT.handle;
@@ -282,4 +281,34 @@ test('kortet Flyvær: sier fra når ingen startsteder er innen avstanden fra klu
   const c = outlookCard(ol, { visible: new Set(['langt']), favs: [], lim: { historyAll: true, forecastAll: true }, now, club: { lat: 60, lon: 10, name: 'Klubbstart' } });
   assert.equal(c.kind, 'status');
   assert.match(c.note, /innen 50 km fra Klubbstart/);
+});
+
+test('kortet Flyvær: et valgt område på Flyvær går foran klubben og favorittene', async () => {
+  const { outlookCard } = await import('../../src/produkt.js');
+  const { outlookForArea, areaFromChoice } = await import('../../src/outlookarea.js');
+  const now = Date.parse('2026-07-15T10:00:00Z');
+  const d = new Date(now).toISOString().slice(0, 10);
+  const site = (station, lat) => ({ station, name: station, lat, lon: 10, days: [{ date: d, score: 70 }] });
+  const ol = { sites: [site('naer', 60.1), site('langt', 65)] };
+  const meta = new Map([['naer', { county: 'Sørfylket', lat: 60.1, lon: 10 }], ['langt', { county: 'Nordfylket', lat: 65, lon: 10 }]]);
+  const lim = { historyAll: true, forecastAll: true };
+  const visible = new Set(['naer', 'langt']);
+  const pick = (choice) => { const { area } = areaFromChoice(choice); const r = outlookForArea(ol, meta, area, { lim, now }); return outlookCard(r, { visible, favs: [], lim, now, picked: r.area }); };
+  const c = pick({ kind: 'county', name: 'Nordfylket', v: 2 });
+  assert.equal(c.title, 'Flyvær i Nordfylket');
+  assert.deepEqual(c.rows.map((r) => r.label), ['langt']);
+  const p = pick({ kind: 'place', station: 'naer', km: 30, v: 2 });
+  assert.equal(p.title, 'Flyvær rundt naer');
+  assert.deepEqual(p.rows.map((r) => r.label), ['naer']);
+  assert.deepEqual(pick({ kind: 'all', v: 2 }).rows.map((r) => r.label).sort(), ['langt', 'naer']);
+  // Standarden, «Nær meg» (trenger posisjonen) og gamle valg gir ikke noe område her
+  assert.equal(areaFromChoice({ kind: 'near', km: 50, v: 2 }).area, null);
+  assert.equal(areaFromChoice({ kind: 'county', name: 'Nordfylket' }).area, null);
+  assert.equal(areaFromChoice(null).area, null);
+  assert.equal(areaFromChoice({ kind: 'place', station: '<x>', v: 2 }).area, null);
+  // Klubben med egen avstand
+  assert.equal(areaFromChoice({ kind: 'club', km: 100, v: 2 }).clubKm, 100);
+  assert.equal(areaFromChoice({ kind: 'club', km: 5000, v: 2 }).clubKm, 50);
+  const wide = outlookCard(ol, { visible, favs: [], lim, now, club: { lat: 60, lon: 10, name: 'Klubbstart' }, clubKm: 600 });
+  assert.deepEqual(wide.rows.map((r) => r.label).sort(), ['langt', 'naer']);
 });

@@ -50,6 +50,20 @@ export function parseArea(q) {
   return m ? { kind: m[1], name: m[2] } : null;
 }
 
+/**
+ * Området fra valget på Flyvær slik det står i Konto (wx.flyvaerArea, public/flyvaer.js). { area, clubKm }: area som
+ * parseArea gir, eller null når valget er standarden (klubben, ellers favorittene) eller «Nær meg», som trenger
+ * posisjonen og derfor ikke kan brukes uten siden. Valg fra før v: 2 gjelder ikke, som på siden.
+ */
+export function areaFromChoice(c) {
+  const km = (v) => (Number.isFinite(v) && v >= NEAR_KM.min && v <= NEAR_KM.max ? v : NEAR_KM.default);
+  if (!c || typeof c !== 'object' || c.v !== 2) return { area: null, clubKm: NEAR_KM.default };
+  if (KINDS.includes(c.kind) && typeof c.name === 'string' && c.name && c.name.length <= 80) return { area: { kind: c.kind, name: c.name }, clubKm: NEAR_KM.default };
+  if (c.kind === 'all') return { area: { kind: 'all' }, clubKm: NEAR_KM.default };
+  if (c.kind === 'place' && typeof c.station === 'string' && /^[\w.:-]{1,64}$/.test(c.station)) return { area: { kind: 'place', station: c.station, km: km(c.km) }, clubKm: NEAR_KM.default };
+  return { area: null, clubKm: c.kind === 'club' ? km(c.km) : NEAR_KM.default };
+}
+
 const facet = (rows, key) => {
   const n = new Map();
   for (const r of rows) if (r[key]) n.set(r[key], (n.get(r[key]) || 0) + 1);

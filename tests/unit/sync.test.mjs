@@ -23,7 +23,7 @@ function fakeKonto() {
   };
   return k;
 }
-const device = (konto, init) => { const storage = memStore(init); const seen = []; const s = createSync({ storage, fetcher: konto.fetch, onChange: (keys) => seen.push(...keys) }); return { storage, s, seen }; };
+const device = (konto, init) => { const storage = memStore(init); const seen = []; const s = createSync({ storage, fetcher: (...a) => konto.fetch(...a), onChange: (keys) => seen.push(...keys) }); return { storage, s, seen }; };
 
 test('første gang slås favorittene sammen, så ingenting forsvinner', async () => {
   const konto = fakeKonto();
@@ -98,4 +98,31 @@ test('bare gyldige verdier lagres og slås sammen', () => {
   assert.equal(clean('flyvaerArea', ['x']), null);
   assert.deepEqual(merge('flyvaerArea', null, { kind: 'all' }), { kind: 'all' });
   assert.deepEqual(merge('flyvaerArea', { kind: 'near', km: 30 }, { kind: 'all' }), { kind: 'near', km: 30 });
+});
+
+test('to raske endringer: sendes i rekkefølge, og den siste står igjen i Konto', async () => {
+  const konto = fakeKonto();
+  const pc = device(konto, { 'wx.favorites': ['a'] });
+  await pc.s.pull({ force: true });
+  // Første sending er treg: uten kø ville den komme fram etter den andre og skrive over
+  const fast = konto.fetch;
+  let first = true;
+  konto.fetch = async (path, init) => {
+    if (init?.method === 'PUT' && first) { first = false; await new Promise((ok) => setTimeout(ok, 30)); }
+    return fast(path, init);
+  };
+  pc.storage.setItem('wx.favorites', JSON.stringify(['a', 'b']));
+  const one = pc.s.changed('favorites');
+  pc.storage.setItem('wx.favorites', JSON.stringify(['a', 'b', 'c']));
+  const two = pc.s.changed('favorites');
+  await Promise.all([one, two]);
+  assert.deepEqual(konto.data.p1.favorites.v, ['a', 'b', 'c']);
+  assert.equal(pc.storage.json('wx.sync').keys.favorites.dirty, false);
+  // En endring mens sendingen pågår, regnes ikke som sendt
+  konto.fetch = async (path, init) => { const r = await fast(path, init); if (init?.method === 'PUT') pc.storage.setItem('wx.favorites', JSON.stringify(['z'])); return r; };
+  await pc.s.changed('favorites');
+  assert.equal(pc.storage.json('wx.sync').keys.favorites.dirty, true);
+  konto.fetch = fast;
+  await pc.s.pull({ force: true });
+  assert.deepEqual(konto.data.p1.favorites.v, ['z']);
 });
