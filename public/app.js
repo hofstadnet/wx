@@ -391,7 +391,7 @@ const cards = (list) => el('div', 'cards', null, ...list.map((s) => card(withMat
  * Rader, én per måler. Gruppert (standard): målere på samme sted står etter hverandre under stedsnavnet.
  */
 function rows(list, opts) {
-  const ul = el('ul', 'rows hn-card');
+  const ul = el('ul', 'rows hn-card hn-glow');
   const items = filter.groupPlaces ? keepPlacesTogether(list) : list;
   for (let i = 0; i < items.length; i++) {
     const s = items[i];

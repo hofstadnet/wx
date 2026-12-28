@@ -167,6 +167,9 @@ svg { flex: none; }
 .card:hover { box-shadow: var(--shadow-hi); }
 @media (prefers-reduced-motion: no-preference) { .card:has(a.card-title):hover { transform: translateY(-1px); } }
 :root[data-theme="dark"] .card { background: linear-gradient(180deg, #15232D, var(--surface)); }
+/* Stasjonslistene og -kortene har den blå gløden fra fellespakken (hn-glow), også i lys visning. Stasjonssiden (big) har
+   webkamera og blir som før. */
+:root .card.hn-glow, :root .rows.hn-glow { background: var(--hn-glow, var(--surface)); }
 .card.stale .wind-now, .card.stale .gust, .card.stale .wind-now .v, .card.stale .gust strong { color: var(--soft); }
 .card.stale .dial { opacity: .45; }
 .card-head { display: flex; align-items: flex-start; gap: 6px; }
