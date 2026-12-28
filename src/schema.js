@@ -78,6 +78,10 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS cameras (id TEXT PRIMARY KEY, station TEXT, place TEXT, name TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'link', page_url TEXT, image_url TEXT, credit TEXT, credit_url TEXT, refresh_s INTEGER,
     enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`,
+  // Bildevurderingen (src/vision.js): ett svar per kamera og bilde, felt som JSON, hvorfor bildet ble vurdert
+  // (flyable, noon, trial) og hvor mange tegn (tokens) det kostet. Bildene selv ligger i R2 og slettes som før.
+  `CREATE TABLE IF NOT EXISTS vision_obs (camera TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT, model TEXT,
+    data TEXT NOT NULL, tokens INTEGER, checked INTEGER, PRIMARY KEY (camera, at)) WITHOUT ROWID`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
 ];

@@ -153,7 +153,7 @@ export async function measure(db, at = nowS()) {
 // Hvor mange timer det kan gå mellom to vellykkede kjøringer før noe er galt. Takten står i src/index.js (scheduled).
 export const JOBS = {
   harvest: 0.25, model: 2, rollup: 2, health: 2, fresh: 2, backup: 1, backfill: 1, 'backfill-archive': 1, discover: 1,
-  elevation: 2, thin: 26, measure: 26, report: 1, cameras: 2, 'camera-archive': 1,
+  elevation: 2, thin: 26, measure: 26, report: 1, cameras: 2, 'camera-archive': 1, vision: 2,
 };
 // Jobber som ikke gjør wx usunn når de feiler: sendingen til den felles statussiden er nede når den siden er nede
 export const OUTSIDE_HEALTH = new Set(['report']);

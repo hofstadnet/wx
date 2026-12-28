@@ -22,6 +22,7 @@ import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
+import { visionJob, visionTrial, visionResults } from './vision.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -297,6 +298,17 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Endringer krever samme opprinnelse, så en annen side ikke kan sende dem i brukerens navn
     if (req.method !== 'GET' && req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
     if (req.method !== 'GET') stationCache(env).invalidate();
+    // Bildevurderingen (src/vision.js), en prøve: svarene og en kjøring på lagrede bilder. Bare eieren.
+    if (req.method === 'GET' && path === '/api/admin/vision') {
+      const p = url.searchParams;
+      return json(await visionResults(env.WX_DB, p.get('camera'), p.get('from'), p.get('to')));
+    }
+    if (req.method === 'POST' && path === '/api/admin/vision/trial') {
+      let b = {};
+      try { b = await req.json(); } catch { b = {}; }
+      const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit });
+      return json(r, r.error ? 400 : 200);
+    }
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
     if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
@@ -463,6 +475,8 @@ export default {
     if (min === 23) ctx.waitUntil(runJob(env, 'cameras', () => cameraJob(env)));
     // Tidslinja for webkameraene: hvert femte minutt, nye bilder lagres og gamle slettes (src/cameras.js)
     if (min % 5 === 2) ctx.waitUntil(runJob(env, 'camera-archive', () => cameraArchiveJob(env)));
+    // Bildevurderingen én gang i timen, rett etter at bildene er lagret (av uten oppsett og nøkkel)
+    if (min === 8) ctx.waitUntil(runJob(env, 'vision', () => visionJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
     if (min === 51 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'measure', () => measure(env.WX_DB)));

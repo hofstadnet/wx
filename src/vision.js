@@ -1,0 +1,232 @@
+// Vurdering av kamerabildene med en bildemodell (en prøve). Modellen ser på det siste lagrede bildet og svarer med
+// faste felt: skydekke, cumulus, skybasen mot toppen, bølgeskyer, vind på vannet, sikt og nedbør. Svarene lagres i
+// tabellen vision_obs, ett per kamera og time, så de kan sammenlignes med målingene og varslene. Bildene lagres ikke
+// på nytt, og ingenting her vises på siden ennå.
+//
+// Oppsettet står bare i databasen (app_kv 'vision', JSON):
+//   { url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz }
+// headers er faste hoder uten hemmeligheter (for eksempel versjonen av API-et).
+// url er adressen til tjenesten (https), auth navnet på nøkkelen i auth_keys (mode 'header'), og nøkkelen selv ligger
+// i hemmeligheten med samme navn. Uten oppsett, nøkkel eller oppsett for nøkkelen er det av.
+//
+// Når et bilde vurderes (vision.js:dueReason):
+// - Sola står minst sun_min_deg over horisonten ved kameraet, og vinden ved nærmeste stasjon siste halvtime er innenfor
+//   wind_max_ms (snitt) og gust_max_ms (kast). Ved sterkere vind er det ikke flybart, og bildet trengs ikke.
+// - I tillegg ett bilde ved noon_hour lokal tid hver dag uansett vær, så de dårlige dagene også er med.
+// - Høyst max_month vurderinger i måneden til sammen, så prisen har et tak.
+import { kvConf, httpsUrl } from './kvconf.js';
+import { authSpecs, authSpec } from './auth.js';
+import { tzOffsetMs } from './time.js';
+import { toCamera } from './cameras.js';
+
+export const VISION_FIELDS = ['sky_cover_pct', 'cumulus', 'base_vs_top', 'lenticular', 'water', 'visibility', 'precip'];
+const HOUR = 3600e3;
+const SHOTS = 'cam/';
+const ID = /^[a-z0-9][a-z0-9_-]{0,40}$/;
+
+const num = (v, lo, hi, d) => (Number.isFinite(v) && v >= lo && v <= hi ? v : d);
+export function checkVisionConf(c) {
+  if (!c || typeof c !== 'object' || !httpsUrl(c.url) || typeof c.model !== 'string' || !/^[a-z0-9._-]{2,60}$/i.test(c.model)) return null;
+  if (typeof c.auth !== 'string' || !/^[A-Z][A-Z0-9_]{1,40}$/.test(c.auth)) return null;
+  return {
+    url: c.url, model: c.model, auth: c.auth,
+    headers: Object.fromEntries(Object.entries(c.headers && typeof c.headers === 'object' ? c.headers : {})
+      .filter(([k, v]) => /^[a-z][a-z0-9-]{1,40}$/.test(k) && typeof v === 'string' && /^[\w.,-]{1,40}$/.test(v)).slice(0, 4)),
+    effort: ['low', 'medium', 'high'].includes(c.effort) ? c.effort : 'low',
+    max_month: num(c.max_month, 0, 20000, 600),
+    sun_min_deg: num(c.sun_min_deg, -18, 30, 5),
+    wind_max_ms: num(c.wind_max_ms, 0, 40, 8),
+    gust_max_ms: num(c.gust_max_ms, 0, 50, 11),
+    noon_hour: Number.isInteger(c.noon_hour) && c.noon_hour >= 0 && c.noon_hour <= 23 ? c.noon_hour : 12,
+    tz: typeof c.tz === 'string' && /^[A-Za-z_]+\/[A-Za-z_]+$/.test(c.tz) ? c.tz : 'Europe/Oslo',
+  };
+}
+export const visionConf = (db) => kvConf(db, 'vision', checkVisionConf);
+
+/** Solhøyden i grader ved posisjonen og tidspunktet (forenklet, nøyaktig til omtrent en halv grad). */
+export function sunElevation(lat, lon, ms) {
+  const rad = Math.PI / 180;
+  const d = ms / 86400e3 - 10957.5; // dager siden J2000
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * d) * rad;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const ha = ((gmst * 15 + lon) * rad - ra);
+  const el = Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha));
+  return el / rad;
+}
+
+/** Hvorfor et bilde skal vurderes nå: 'flyable', 'noon' eller null. wind = { wind, gust } siste halvtime eller null. */
+export function dueReason(conf, { lat, lon, wind }, now) {
+  const local = new Date(now + tzOffsetMs(now, conf.tz));
+  if (local.getUTCHours() === conf.noon_hour) return 'noon';
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || sunElevation(lat, lon, now) < conf.sun_min_deg) return null;
+  if (!wind || !Number.isFinite(wind.wind)) return null;
+  if (wind.wind > conf.wind_max_ms || (Number.isFinite(wind.gust) && wind.gust > conf.gust_max_ms)) return null;
+  return 'flyable';
+}
+
+// Svaret modellen skal gi. Feltene er korte koder, så de kan telles og sammenlignes.
+export const VISION_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['usable', 'sky_cover_pct', 'cumulus', 'base_vs_top', 'lenticular', 'water', 'visibility', 'precip', 'near', 'far', 'note'],
+  properties: {
+    usable: { type: 'boolean', description: 'Om bildet er lyst og klart nok til å vurdere' },
+    sky_cover_pct: { type: 'integer', minimum: 0, maximum: 100 },
+    cumulus: { type: 'string', enum: ['none', 'few', 'building', 'towering', 'unknown'] },
+    base_vs_top: { type: 'string', enum: ['above', 'at', 'below', 'no_base', 'unknown'] },
+    lenticular: { type: 'boolean' },
+    water: { type: 'string', enum: ['calm', 'ripples', 'whitecaps', 'many_whitecaps', 'not_visible'] },
+    visibility: { type: 'string', enum: ['good', 'moderate', 'poor', 'fog'] },
+    precip: { type: 'string', enum: ['none', 'showers_nearby', 'rain', 'snow', 'unknown'] },
+    near: { type: 'string', description: 'Kort om forholdene ved kameraet', maxLength: 120 },
+    far: { type: 'string', description: 'Kort om forholdene lenger unna', maxLength: 120 },
+    note: { type: 'string', maxLength: 160 },
+  },
+};
+const PROMPT = 'Bildet er fra et webkamera ved et startsted for paragliding. Beskriv været slik en pilot vil vite det. '
+  + 'Skydekke i prosent av synlig himmel. Cumulus: none, few, building (vokser), towering (store, mulige byger). '
+  + 'base_vs_top: om skybasen ligger over, ved eller under toppen kameraet står på (at = toppen i skyen). '
+  + 'lenticular: linseformede skyer eller rotorskyer som tyder på bølger. '
+  + 'water: hvordan vannflaten ser ut, hvis den synes (whitecaps = skumskavler). '
+  + 'Svar unknown eller not_visible når det ikke kan sees, og usable=false når bildet er for mørkt eller uskarpt. '
+  + 'near og far: én kort setning på norsk hver. Ikke beskriv personer, kjøretøy eller bygninger.';
+
+/** Ber modellen vurdere ett bilde. Gir { result, tokens } eller kaster med en kort feil uten adresse eller nøkkel. */
+export async function assess(env, conf, image, type, { fetcher = fetch, specs } = {}) {
+  const s = authSpec(specs || await authSpecs(env.WX_DB), conf.auth);
+  const key = env[conf.auth];
+  if (!s || s.mode !== 'header' || !key) throw new Error('mangler nøkkel');
+  const u = new URL(conf.url);
+  if (u.hostname !== s.host || u.protocol !== 'https:') throw new Error('nøkkelen hører til en annen vert');
+  let b64 = '';
+  const bytes = new Uint8Array(image);
+  for (let i = 0; i < bytes.length; i += 0x8000) b64 += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  b64 = btoa(b64);
+  const body = {
+    model: conf.model, max_tokens: 4000,
+    output_config: { effort: conf.effort, format: { type: 'json_schema', schema: VISION_SCHEMA } },
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: /png/.test(type) ? 'image/png' : 'image/jpeg', data: b64 } },
+      { type: 'text', text: PROMPT },
+    ] }],
+  };
+  const r = await fetcher(conf.url, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { ...conf.headers, 'content-type': 'application/json', [s.param]: key },
+  });
+  if (!r.ok) throw new Error(`svar ${r.status}`);
+  const j = await r.json();
+  if (j.stop_reason !== 'end_turn') throw new Error(`stopp ${String(j.stop_reason).slice(0, 30)}`);
+  const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  let result;
+  try { result = JSON.parse(text); } catch { throw new Error('ugyldig svar'); }
+  return { result: clean(result), tokens: (j.usage?.input_tokens || 0) + (j.usage?.output_tokens || 0) };
+}
+
+const ENUMS = Object.fromEntries(Object.entries(VISION_SCHEMA.properties).filter(([, p]) => p.enum).map(([k, p]) => [k, p.enum]));
+/** Bare feltene i skjemaet, med gyldige verdier, og korte tekster. */
+export function clean(r) {
+  const out = { usable: r?.usable === true, lenticular: r?.lenticular === true };
+  out.sky_cover_pct = Number.isInteger(r?.sky_cover_pct) && r.sky_cover_pct >= 0 && r.sky_cover_pct <= 100 ? r.sky_cover_pct : null;
+  for (const [k, vals] of Object.entries(ENUMS)) out[k] = vals.includes(r?.[k]) ? r[k] : null;
+  for (const [k, n] of [['near', 120], ['far', 120], ['note', 160]]) out[k] = typeof r?.[k] === 'string' ? r[k].replace(/[\u0000-\u001f<>]/g, ' ').slice(0, n) : '';
+  return out;
+}
+
+/** Snitt og høyeste kast siste halvtime ved stasjonene, eller null. */
+async function windAt(db, stations, now) {
+  if (!stations.length) return null;
+  const since = Math.floor(now / 1000) - 1800;
+  const q = `SELECT avg(wind_ms) w, max(gust_ms) g, count(wind_ms) n FROM obs WHERE station IN (${stations.map(() => '?').join(',')}) AND time >= ?`;
+  const r = await db.prepare(q).bind(...stations, since).first();
+  return r && r.n > 0 ? { wind: r.w, gust: r.g } : null;
+}
+
+/** Stasjonene et kamera hører til (egen stasjon eller samme sted), med posisjon. */
+async function stationsOf(db, c) {
+  if (c.station) return (await db.prepare('SELECT id, lat, lon FROM stations WHERE id = ?').bind(c.station).all()).results;
+  if (c.place) return (await db.prepare('SELECT id, lat, lon FROM stations WHERE place = ?').bind(c.place).all()).results;
+  return [];
+}
+
+async function latestShot(env, id, now) {
+  const page = await env.RAW.list({ prefix: `${SHOTS}${id}/`, startAfter: `${SHOTS}${id}/${String(now - HOUR).padStart(13, '0')}` });
+  let best = null;
+  for (const o of page.objects) { const at = Number(o.key.split('/')[2]); if (Number.isFinite(at) && at <= now && (!best || at > best)) best = at; }
+  return best;
+}
+
+async function usedThisMonth(db, now) {
+  const d = new Date(now);
+  const from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  return (await db.prepare('SELECT count(*) n FROM vision_obs WHERE checked >= ?').bind(from).first())?.n || 0;
+}
+
+/** Vurderer ett lagret bilde og lagrer svaret. Brukes av jobben og av prøven. */
+export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, specs, now = Date.now() } = {}) {
+  const o = await env.RAW.get(`${SHOTS}${c.id}/${String(at).padStart(13, '0')}`);
+  if (!o) return null;
+  const { result, tokens } = await assess(env, conf, await o.arrayBuffer(), o.httpMetadata?.contentType || 'image/jpeg', { fetcher, specs });
+  await env.WX_DB.prepare(`INSERT INTO vision_obs (camera, at, reason, model, data, tokens, checked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    ON CONFLICT(camera, at) DO UPDATE SET reason = excluded.reason, model = excluded.model, data = excluded.data, tokens = excluded.tokens, checked = excluded.checked`)
+    .bind(c.id, at, reason, conf.model, JSON.stringify(result), tokens, now).run();
+  return result;
+}
+
+/** Jobben, én gang i timen: for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det. */
+export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {}) {
+  const conf = await visionConf(env.WX_DB);
+  if (!conf || !env.RAW || !env[conf.auth]) return { assessed: 0, off: true };
+  let left = conf.max_month - await usedThisMonth(env.WX_DB, now);
+  const { results } = await env.WX_DB.prepare(
+    'SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0').all();
+  const specs = await authSpecs(env.WX_DB);
+  let assessed = 0, skipped = 0, failed = 0;
+  for (const c of results) {
+    if (left <= 0) break;
+    if (!ID.test(String(c.id)) || toCamera(c).mode !== 'image') continue;
+    const st = await stationsOf(env.WX_DB, c);
+    const pos = st.find((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon)) || {};
+    const reason = dueReason(conf, { lat: pos.lat, lon: pos.lon, wind: await windAt(env.WX_DB, st.map((s) => s.id), now) }, now);
+    if (!reason) { skipped++; continue; }
+    const at = await latestShot(env, c.id, now);
+    if (!at) { skipped++; continue; }
+    try { if (await assessShot(env, conf, c, at, reason, { fetcher, specs, now })) { assessed++; left--; } } catch { failed++; }
+  }
+  return { assessed, skipped, failed };
+}
+
+/** Prøven: vurderer opptil limit lagrede bilder i tidsrommet, uten grensene for vær og dagslys. Bare eieren. */
+export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 10, fetcher = fetch, now = Date.now() } = {}) {
+  const conf = await visionConf(env.WX_DB);
+  if (!conf || !env.RAW || !env[conf.auth]) return { error: 'Bildevurderingen er ikke satt opp' };
+  const c = await env.WX_DB.prepare('SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE id = ? AND enabled = 1').bind(String(camera)).first();
+  if (!c || !ID.test(c.id)) return { error: 'Ukjent kamera' };
+  const n = Math.max(1, Math.min(48, Number(limit) || 10));
+  if (await usedThisMonth(env.WX_DB, now) + n > conf.max_month) return { error: 'Taket for måneden er nådd' };
+  const page = await env.RAW.list({ prefix: `${SHOTS}${c.id}/`, startAfter: `${SHOTS}${c.id}/${String(Number(from) || 0).padStart(13, '0')}` });
+  const end = Number(to) || now;
+  const step = Math.max(0.5, Number(every_h) || 3) * HOUR;
+  const picked = [];
+  for (const at of page.objects.map((o) => Number(o.key.split('/')[2])).filter(Number.isFinite).sort((a, b) => a - b)) {
+    if (at > end || picked.length >= n) break;
+    if (!picked.length || at - picked[picked.length - 1] >= step) picked.push(at);
+  }
+  const specs = await authSpecs(env.WX_DB);
+  const out = [];
+  for (const at of picked) {
+    try { out.push({ at: new Date(at).toISOString(), ...(await assessShot(env, conf, c, at, 'trial', { fetcher, specs, now })) }); } catch (e) { out.push({ at: new Date(at).toISOString(), error: String(e.message).slice(0, 60) }); }
+  }
+  return { camera: c.id, model: conf.model, results: out };
+}
+
+/** Svarene for et kamera i tidsrommet, eldste først. Bare eieren. */
+export async function visionResults(db, camera, from, to) {
+  const { results } = await db.prepare('SELECT at, reason, model, data, tokens FROM vision_obs WHERE camera = ?1 AND at >= ?2 AND at <= ?3 ORDER BY at LIMIT 500')
+    .bind(String(camera), Number(from) || 0, Number(to) || Date.now()).all();
+  return results.map((r) => { let d = {}; try { d = JSON.parse(r.data); } catch { d = {}; } return { at: new Date(r.at).toISOString(), reason: r.reason, model: r.model, tokens: r.tokens, ...d }; });
+}
