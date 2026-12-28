@@ -66,9 +66,11 @@ export const doubtfulWind = (s) => DOUBT_ALERT.test(s?.alert || '') || !!s?.stat
 export function windNow(s, now = Date.now()) {
   const o = s.latest;
   const age = o?.time ? (now - Date.parse(o.time)) / 1000 : Infinity;
-  if (!o || o.wind_ms == null || !(age <= FRESH_S)) return { value: 'Ingen ferske målinger', tone: 'calm', flyable: false };
+  if (!o || o.wind_ms == null || !(age <= FRESH_S)) return { value: 'Ingen ferske målinger', short: 'ingen ferske', tone: 'calm', flyable: false };
   const w = o.wind_ms, g = o.gust_ms;
   const value = `${round(w)}${g != null ? ` (${round(g)})` : ''} m/s${o.dir_deg != null ? ` ${compass(o.dir_deg)}` : ''}`;
+  // Kort form til radene på «I dag»: alltid vind (kast) retning, med – når kast mangler, og m/s i notatet på kortet
+  const short = `${round(w)} (${g != null ? round(g) : '–'})${o.dir_deg != null ? ` ${compass(o.dir_deg)}` : ''}`;
   let strength = 'ok';
   if (w > LIMITS.WIND_BAD || (g != null && g > LIMITS.GUST_BAD)) strength = 'bad';
   else if (w > LIMITS.WIND_MAX || (g != null && (g > LIMITS.GUST_MAX || g - w > LIMITS.GUST_SPREAD))) strength = 'warn';
@@ -77,9 +79,9 @@ export function windNow(s, now = Date.now()) {
   if (strength === 'ok') tone = fit == null ? 'calm' : fit === 1 ? 'ok' : fit === 0.5 ? 'warn' : 'bad';
   const dry = !(o.precip_mm > 0) && !(o.precip_1h_mm > 0);
   const doubt = doubtfulWind(s);
-  // En tvilsom måling vises aldri som grønn
-  if (doubt && tone === 'ok') tone = 'warn';
-  return { value: doubt ? `${value} (usikker måling)` : value, tone, flyable: strength === 'ok' && fit === 1 && g != null && dry && !doubt && age <= HERO_FRESH_S };
+  // En tvilsom måling vises nøytralt: verken grønn eller rød, siden vi ikke vet hva vinden er
+  if (doubt) tone = 'calm';
+  return { value: doubt ? `${value} (usikker måling)` : value, short: doubt ? `~${short}` : short, tone, flyable: strength === 'ok' && fit === 1 && g != null && dry && !doubt && age <= HERO_FRESH_S };
 }
 
 const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
@@ -160,7 +162,8 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
   if (mine.length) {
     out.push({
       id: 'favoritter', title: 'Favoritter nå', priority: 80, kind: 'list', href: '#/liste',
-      rows: winds.slice(0, 5).map(({ s, w }) => ({ label: nameOf(s), value: w.value, tone: w.tone, href: href(s.id) })),
+      rows: winds.slice(0, 5).map(({ s, w }) => ({ label: nameOf(s), value: w.short, tone: w.tone, href: href(s.id) })),
+      note: `Vind (kast) i m/s.${winds.slice(0, 5).some(({ w }) => w.short.startsWith('~')) ? ' ~ betyr usikker måling.' : ''}`,
     });
   } else {
     out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
