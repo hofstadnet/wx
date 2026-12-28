@@ -95,6 +95,11 @@ export function biasOf(rows) {
   return out;
 }
 
+/** Den strengeste av to vurderinger av samme time: laveste ok, og alle grunnene. */
+export function strictest(a, b) {
+  return { ok: Math.min(a.ok, b.ok), why: [...new Set([...a.why, ...b.why])] };
+}
+
 /** Rettingen gjør bare varselet strengere: bare når modellen har varslet for lite (negativ skjevhet). */
 export const harsher = (v, bias) => (v == null ? null : v + Math.max(0, -(bias || 0)));
 
@@ -149,7 +154,9 @@ export function rateSite(p, hours, bias, now = Date.now()) {
       if (t < now) continue; // timer som har vært, er ute
       const b = bias?.[h.model]?.[Math.min(lead, 3)] || {};
       const c = { ...h, wind_ms: harsher(h.wind_ms, b.wind), gust_ms: harsher(h.gust_ms, b.gust) };
-      const f = hourFit(c, { sectors: p.sectors, elevation: p.elevation_m });
+      // Rettingen skal bare gjøre vurderingen strengere. Mer snittvind alene kan gi mindre forskjell mot kastene, så
+      // timen vurderes både med og uten rettingen, og den strengeste gjelder
+      const f = strictest(hourFit(c, { sectors: p.sectors, elevation: p.elevation_m }), hourFit(h, { sectors: p.sectors, elevation: p.elevation_m }));
       const m = byModel.get(h.model) || { model: h.model, n: 0, ok: 0, hours: [], why: {}, w: [], g: [], d: [], corrected: false };
       m.n++; m.ok += f.ok;
       if (c.wind_ms !== h.wind_ms || c.gust_ms !== h.gust_ms) m.corrected = true;

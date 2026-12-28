@@ -29,7 +29,7 @@ innsamlingen av målinger.
    landing, andre, og veistasjoner sist.
 8. Flyværet per startsted bruker sektorene og høyden til startstedet og faste grenser (`LIMITS` i `fc/src/outlook.js`):
    hele timen i dagslys (soloppgang og solnedgang regnes ut per sted og dato), vind fra flybar sektor også i svak vind,
-   høyst 6 m/s, kast høyst 8 m/s og høyst 3 over snittet, ikke nedbør, skybase minst 200 m over startstedet. Mangler
+   høyst 6 m/s, kast høyst 8 m/s og høyst 3 over snittet, under 0,2 mm nedbør i timen (`LIMITS.RAIN_MM` i `fc/src/outlook.js`, samme tall i forklaringen på siden), skybase minst 200 m over startstedet. Mangler
    varselet et av feltene, teller timen som utenfor. Rettingen for kjent feil gjør bare varselet strengere (legger til
    når modellen har varslet for lite ved stedet), aldri mildere. Siden bruker nøytral farge og ordene «innenfor
    grensene», sier at det er modeller og ikke et klarsignal, og hva som ikke er med (vind i høyden, byger, ustabilitet,

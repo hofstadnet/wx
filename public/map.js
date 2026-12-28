@@ -579,7 +579,8 @@ export function notamWindow(w = {}, now = Date.now()) {
   if (kind === 'now') return [now, now];
   if (kind === '48h') return [now, now + 48 * H];
   if (kind === '7d') return [now, now + 7 * 24 * H];
-  if (kind === 'today') return [now, dayStart(now) + 24 * H];
+  // Slutten av dagen er neste midnatt i lokal tid, ikke + 24 timer (dagene ved sommertid er 23 og 25 timer)
+  if (kind === 'today') return [now, dayStart(dayStart(now) + 36 * H)];
   if (kind === 'tomorrow') { const s0 = dayStart(dayStart(now) + 36 * H); return [s0, dayStart(s0 + 36 * H)]; }
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date || '');
   if (!m) return [now, now + 48 * H];
@@ -671,7 +672,8 @@ export function asNote(r) {
 // bakgrunnen (halvparten så mye til hver side på PC, en firedel på mobil). Flyttes kartet innenfor det, hentes ingenting
 // før det er 10 minutter gammelt. Ett kall for luftrom og ett for NOTAM per område, så fartsgrensen i sonen holder.
 // Workeren deler området i biter mot tjenesten (src/airspace.js), høyst AS_SPAN grader.
-const AS_SPAN = [48, 24], AS_TTL = 10 * 60e3;
+const AS_SPAN = [48, 24], AS_TTL = 10 * 60e3, AS_RETRY = 60e3;
+let asFailed = '', asFailedAt = 0;
 let asWide = null, asGen = 0; // { box, t, r, notam }: det store området som er hentet
 const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
 function capBox(b, c) {
@@ -713,12 +715,16 @@ async function asDraw() {
   }
   const key = box.join(',');
   if (key === asKey) return;
+  // Et utsnitt som nettopp feilet, spørres ikke om igjen før kartet er flyttet (eller etter AS_RETRY), så en ny tegning
+  // av siden (nye målinger) ikke erstatter feilmeldingen med en gang
+  if (key === asFailed && Date.now() - asFailedAt < AS_RETRY) return;
   asKey = key;
   const gen = ++asGen;
   const d = await asFetch(box);
   if (!asOn || gen !== asGen) return;
   // Det som feilet, spørres om igjen neste gang kartet flyttes
-  if (d.r.missing || d.notam.missing) { asKey = ''; asPut(d, clipped); return; }
+  if (d.r.missing || d.notam.missing) { asKey = ''; asFailed = key; asFailedAt = Date.now(); asPut(d, clipped); return; }
+  asFailed = '';
   asPut(d, clipped);
   // Så et større område i bakgrunnen
   const w = box[2] - box[0], h = box[3] - box[1], f = matchMedia('(pointer: fine)').matches ? 0.5 : 0.25;
@@ -732,9 +738,28 @@ async function asDraw() {
     asPut(big, clipped);
   }, 400);
 }
+// Hva tiden gjør med det som er tegnet: tilstanden og tidsrommet for hver NOTAM. Endrer det seg (en aktivering
+// begynner eller slutter, tidsrommet flyttes), tegnes kartet og lista på nytt uten å hente, også når utsnittet og
+// valgene er de samme og det som er hentet, fortsatt brukes (AS_TTL).
+let asTimeKey = '';
+function timeKey(now = Date.now()) {
+  const all = asLast?.notam?.available ? asLast.notam.notams || [] : [];
+  const win = notamWindow(ntWhen, now);
+  return all.map((n) => `${n.id}:${notamState(n, now)[0]}${notamIn(n, win) ? 1 : 0}`).join(',');
+}
+/** Tegner på nytt når tiden har endret hva som gjelder. Kalles hvert 30. sekund mens luftrommet er på. */
+export function asTick(now = Date.now()) {
+  if (!asOn || !asLast || !asLayer) return false;
+  if (timeKey(now) === asTimeKey) return false;
+  asPaint();
+  return true;
+}
+// unref: i Node (enhetstestene) holder ikke tidtakeren prosessen i live
+setInterval(() => asTick(), 30e3)?.unref?.();
 // Tegner det som er hentet, etter valgene (soner, øvingsområder, NOTAM), uten å hente på nytt
 function asPaint() {
   if (!asLast || !asLayer) return;
+  asTimeKey = timeKey();
   const r = asLast, notam = r.notam;
   asLayer.clearLayers(); asHl = null;
   asSrc = { zones: r.credit || null, ctl: r.control_credit || null, notam: notam?.credit || null };
@@ -815,7 +840,7 @@ export async function setAirspace(on, onNote) {
   if (!asOn) { mapSrc.airspace = null; mapSrc.notam = null; }
   if (!asLayer) {
     asLayer = L.layerGroup();
-    map.on('moveend', () => { clearTimeout(asTimer); asTimer = setTimeout(asDraw, 250); });
+    map.on('moveend', () => { asFailed = ''; clearTimeout(asTimer); asTimer = setTimeout(asDraw, 250); });
     map.on('click', asPick);
     map.on('popupclose', () => asMark(null));
   }
