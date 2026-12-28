@@ -55,6 +55,10 @@ adresser eller feiltekst.
   tid, type, handling og om det var eieren, en bruker eller systemet; aldri navn, e-post eller innhold). wx sender
   jobber som feiler (`job.<id>`) og 5xx i API-et (`api.<del>`). Tokenene lages i Konto, så wx sender ikke `token.create`.
   Bare `id` og `state` er påkrevd i `jobs`, så nye tjenester kan begynne enkelt.
+- `detail.backfill` (wx) er hentingen bakover per del (`series` og `archive`, fra backfill-tabellen): perioder ferdige av
+  alle (gitt opp etter 5 forsøk regnes som ferdig), `per_day` målt mot en telling i `app_kv` `status:backfill` som byttes
+  hvert døgn, og omtrent rader og byte per periode (dager × 24 timeverdier, byte per rad fra databasen). Status bruker
+  det i prognosen for størrelse og kostnad. Ingen stasjoner eller kilder.
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations
   (`contracts.json`) melder fra når de ikke er like. Eksemplene i skjemaet sjekkes her og mot mottaket i statussiden.
