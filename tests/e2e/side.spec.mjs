@@ -1446,3 +1446,25 @@ test('flyværet: starter rundt klubbens hovedstart, og et fast sted huskes og g�
   expect(api.state.outlookAsked.at(-1)).toContain('area=place%3Atestfjell');
   expect(await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'))).toBe('{"kind":"place","station":"testfjell","km":25}');
 });
+
+// Favorittene følger personen mellom enheter (public/sync.js): en ny enhet får favorittene fra Konto, og de som alt
+// lå i nettleseren, blir med. Uten Konto virker stjerna som før.
+test('favoritter mellom enheter: slås sammen første gang, og en ny stjerne sendes til Konto', async ({ page, api }) => {
+  api.state.prefs = { favorites: { v: ['off-1'], at: 1 } };
+  await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('wx.favorites', JSON.stringify(['testfjell'])); } });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('wx.favorites')))).toEqual(['testfjell', 'off-1']);
+  await expect.poll(() => api.state.prefs.favorites.v).toEqual(['testfjell', 'off-1']);
+  await expect(page.getByRole('button', { name: 'Fjern Målestasjon Øst fra favoritter' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Legg Feilfjellet til favoritter' }).first().click();
+  await expect.poll(() => api.state.prefs.favorites.v).toEqual(['testfjell', 'off-1', 'feilstasjon']);
+});
+
+test('favoritter uten Konto: stjerna virker og huskes i nettleseren', async ({ page, api }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Legg Feilfjellet til favoritter' }).first().click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.favorites')))).toEqual(['feilstasjon']);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Fjern Feilfjellet fra favoritter' }).first()).toBeVisible();
+  expect(api.state.prefsPut).toEqual([]);
+});

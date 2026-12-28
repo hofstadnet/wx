@@ -3,7 +3,8 @@
 //
 // - Svarene bygger på stasjonslista for den som spør (synlighet og unntak per person, src/viewer.js) og grensene i
 //   nivået (src/levels.js), så de aldri viser mer enn Været selv gjør.
-// - Favorittene ligger bare i nettleseren (wx.favorites). Skallet sender dem med som ?fav=id1,id2.
+// - Favorittene ligger i nettleseren (wx.favorites) og i Konto (public/sync.js). Skallet sender dem med som ?fav=id1,id2;
+//   uten ?fav hentes de fra Konto (src/index.js kontoFavs).
 // - Ingen kildenavn: radene har bare stasjonens navn, som også vises i Været.
 
 import { dateAllowed, limitsOf, osloDate, hasRight } from './levels.js';
