@@ -22,7 +22,7 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   `/vaeret/api`) og legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
 - **Meny, kort og søk til den samlede siden:** `api/produkt/v1/meny`, `kort` og `sok` (`src/produkt.js`, kontrakten i
   hofstadnet/app `docs/produkt.md` og tabellen i [kontrakt.md](kontrakt.md)). Skallet viser dem i menyen, i «I dag» og
-  i søket. Skallet sender `wx.favorites` med som `?fav=`. Uten `?fav` henter `kort` favorittene fra Konto.
+  i søket. `kort` henter favorittene og området på Flyvær fra Konto, aldri fra nettleseren.
 - **Overgangen fra wx.hofstad.net:** med `APP_REDIRECT` i `wrangler.jsonc` sender Workeren sidene på egen adresse
   videre til `app.hofstad.net/vaeret/` + samme sti (`src/redirect.js`). API-et, token-API, MCP, mottak, helsesjekken,
   filene og sidene som bare brukes her (Stasjoner og kilder, Tokener, Drift, og Admin og Tokener i Konto) blir.
