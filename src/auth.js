@@ -8,14 +8,16 @@
 // - query: nøkkelen som parameteren param på adressen
 // - query-pair: verdien er «<a>:<b>», og de to delene blir parameterne param og param2
 // - body: nøkkelen legges i kroppen av formatet selv (formatets request), aldri i adressen
+// - header: nøkkelen i hodet param (bildevurderingen, src/vision.js)
 // extra (JSON, valgfritt): { "header": "<navn>", "secret": "<hemmelighet>" } sender en hemmelighet til i et hode.
 
 const CACHE_MS = 5 * 60e3;
-const MODES = new Set(['basic-user', 'query', 'query-pair', 'body']);
+const MODES = new Set(['basic-user', 'query', 'query-pair', 'body', 'header']);
 let cache = { at: 0, db: null, map: null };
 
 function specOf(r) {
   if (!r || !MODES.has(r.mode) || !/^[a-z0-9.-]+$/i.test(r.host || '')) return undefined;
+  if (r.mode === 'header' && !/^[a-z][a-z0-9-]{1,40}$/i.test(r.param || '')) return undefined;
   if ((r.mode === 'query' && !r.param) || (r.mode === 'query-pair' && !(r.param && r.param2))) return undefined;
   let extra = null;
   try { extra = r.extra ? JSON.parse(r.extra) : null; } catch { return undefined; }

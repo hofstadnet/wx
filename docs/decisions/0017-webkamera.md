@@ -40,3 +40,10 @@ steder. Bildene kan også vise folk, biler og hus.
   Siden viser 24 t som standard, og 7 d og 30 d når bildene finnes.
 - Senere kan tall regnet ut fra bildene (skydekke, sikt, om toppen er synlig) lagres per time ved siden av målingene
   og brukes i varslene. Da lagres tallene, ikke bildene, og bare for kameraer med lagring.
+
+## Tillegg: vurdering av bildene med en bildemodell (prøve, 28.12.2026)
+
+Kamerabildene kan vurderes av en bildemodell for å få tall om skyer, bølgeskyer og vinden på vannet ved siden av
+målingene. Det gjøres bare når det er dagslys og vinden er innenfor grensene for flyging, og én gang midt på dagen, med et
+tak per måned. Bildene sendes til tjenesten i oppsettet, men lagres ikke på nytt; bare svarene lagres. Personer,
+kjøretøy og bygninger skal ikke beskrives. Tjenesten, modellen og grensene står i databasen, nøkkelen i en hemmelighet.

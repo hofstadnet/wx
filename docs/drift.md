@@ -148,6 +148,7 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
 | `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, `lat`/`lon` med `near_m` (åpne kameraer vises også ved stasjonene innenfor så mange meter, standard 1500), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 720 (30 dager); bare med ja fra eieren eller vilkår som tillater det; R2 sletter `cam/` etter 31 dager uansett), `audience` (`station` = følger stasjonen, standard; `all` = alle innloggede, bare etter ja fra eieren), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
 | `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
+| `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
 | `app_kv` `camera_map` | Lenken «Webkameraer i nærheten»: `{ url (med {lat} og {lon}), label, credit, credit_url }` |
 | `app_kv` `camera_sweep` | Markøren til feiingen i tidslinja (`cam/` i R2), skrives av jobben `camera-archive`. Tom = start på nytt |
 | `app_kv` `format-alias` | Bare under et bytte: eldre format-id → ny, så kilder virker mens `feeds.format` endres |
@@ -194,3 +195,18 @@ byttet. Krediteringen for stedsnavn og grenser står i `app_kv` `datasets` og vi
 Jobben `numbers` (hvert tiende minutt) gir stasjoner uten nummer et fast nummer fra 10001 og oppover, i rekkefølge etter
 id. Det høyeste som er delt ut, står i `app_kv` `station_number`, så et nummer aldri brukes igjen etter at en stasjon er
 slettet. Endre aldri et nummer som er delt ut: det står i lenker.
+
+## Bildevurdering av kamerabildene
+
+En prøve (`src/vision.js`): én gang i timen (minutt 8) sendes det siste lagrede bildet fra hvert kamera med tidslinje
+til en bildemodell, som svarer med faste felt (skydekke, cumulus, skybasen mot toppen, bølgeskyer, vannflaten, sikt,
+nedbør og to korte setninger). Svaret lagres i `vision_obs`, ett per kamera og bilde. Bildet vurderes bare når sola står
+minst `sun_min_deg` over horisonten og vinden ved stasjonene på samme sted siste halvtime er innenfor `wind_max_ms` og
+`gust_max_ms`, og i tillegg én gang ved `noon_hour` lokal tid hver dag. `max_month` er taket for antall vurderinger i
+måneden. Av uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `VISION_KEY`.
+
+- Svarene: `GET /api/admin/vision?camera=<id>&from=<ms>&to=<ms>` (bare eieren).
+- Prøve på lagrede bilder uten grensene for vær og dagslys: `POST /api/admin/vision/trial` med
+  `{ camera, from, to, every_h, limit }` (høyst 48, teller mot taket).
+- Nøkkelen legges inn med `gh secret set VISION_KEY --repo hofstadnet/wx --env production` (verdien vises ikke), og
+  kommer med ved neste publisering.
