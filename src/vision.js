@@ -95,7 +95,7 @@ const PROMPT = 'Bildet er fra et webkamera ved et startsted for paragliding. Bes
   + 'lenticular: linseformede skyer eller rotorskyer som tyder på bølger. '
   + 'water: hvordan vannflaten ser ut, hvis den synes (whitecaps = skumskavler). '
   + 'Svar unknown eller not_visible når det ikke kan sees, og usable=false når bildet er for mørkt eller uskarpt. '
-  + 'near og far: én kort setning på norsk hver. Ikke beskriv personer, kjøretøy eller bygninger.';
+  + 'near og far: én kort setning på norsk hver, høyst 150 tegn. note: høyst to korte setninger, høyst 250 tegn. Ikke beskriv personer, kjøretøy eller bygninger.';
 
 /** Ber modellen vurdere ett bilde. Gir { result, tokens } eller kaster med en kort feil uten adresse eller nøkkel. */
 export async function assess(env, conf, image, type, { fetcher = fetch, specs } = {}) {
@@ -135,7 +135,7 @@ export function clean(r) {
   const out = { usable: r?.usable === true, lenticular: r?.lenticular === true };
   out.sky_cover_pct = Number.isInteger(r?.sky_cover_pct) && r.sky_cover_pct >= 0 && r.sky_cover_pct <= 100 ? r.sky_cover_pct : null;
   for (const [k, vals] of Object.entries(ENUMS)) out[k] = vals.includes(r?.[k]) ? r[k] : null;
-  for (const [k, n] of [['near', 120], ['far', 120], ['note', 160]]) out[k] = typeof r?.[k] === 'string' ? r[k].replace(/[\u0000-\u001f<>]/g, ' ').slice(0, n) : '';
+  for (const [k, n] of [['near', 200], ['far', 200], ['note', 300]]) out[k] = typeof r?.[k] === 'string' ? r[k].replace(/[\u0000-\u001f<>]/g, ' ').slice(0, n) : '';
   return out;
 }
 

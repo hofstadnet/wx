@@ -201,7 +201,8 @@ slettet. Endre aldri et nummer som er delt ut: det står i lenker.
 En prøve (`src/vision.js`): én gang i timen (minutt 8) sendes det siste lagrede bildet fra hvert kamera med tidslinje
 til en bildemodell, som svarer med faste felt (skydekke, cumulus, skybasen mot toppen, bølgeskyer, vannflaten, sikt,
 nedbør og to korte setninger). Svaret lagres i `vision_obs`, ett per kamera og bilde. Bildet vurderes bare når sola står
-minst `sun_min_deg` over horisonten og vinden ved stasjonene på samme sted siste halvtime er innenfor `wind_max_ms` og
+minst `sun_min_deg` over horisonten (−6 = borgerlig tussmørke, så det også gjelder midt på dagen i mørketida; prøven
+28.12.2026 ga brukbare svar på 23 av 24 bilder med sola mellom −6° og −2°) og vinden ved stasjonene på samme sted siste halvtime er innenfor `wind_max_ms` og
 `gust_max_ms`, og i tillegg én gang ved `noon_hour` lokal tid hver dag. `max_month` er taket for antall vurderinger i
 måneden: hvert kall reserverer en plass i `vision_usage` (én rad per måned) før det sendes, også de som feiler, så
 taket holder ved gjentatte og samtidige kjøringer. Et bilde som alt er vurdert, sendes ikke på nytt uten `force`. Av
