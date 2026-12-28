@@ -68,6 +68,14 @@ test('sikkerhetskopien lages i biter over flere kjøringer og kan leses tilbake'
   const man = JSON.parse(new TextDecoder().decode(env.RAW.m.get(`backup/${r.date}/manifest.json`)));
   assert.equal(man.rows.obs, CHUNK * 2 + 7);
   assert.equal((await backupJob(env, at + 3600)).done, true, 'ingen ny kopi før det har gått en uke');
+  // En kopi tatt med en annen liste over tabeller (eldre kode uten tables i tilstanden) gir en ny kopi straks
+  const st = JSON.parse((await db.prepare(`SELECT v FROM app_kv WHERE k = 'backup'`).first()).v);
+  await db.prepare(`UPDATE app_kv SET v = ? WHERE k = 'backup'`).bind(JSON.stringify({ ...st, tables: undefined })).run();
+  const again = await backupJob(env, at + 7200);
+  assert.equal(again.parts > 0, true, 'ny kopi startet fordi tabellene er endret');
+  let r2 = again, n2 = 0;
+  while (!r2.done && n2++ < 20) r2 = await backupJob(env, at + 7200);
+  assert.equal((await backupJob(env, at + 9000)).done, true, 'og så ingen ny før det har gått en uke');
   assert.deepEqual((await listBackups(env)).map((b) => b.date), [r.date]);
   assert.deepEqual(await listBackups({ BACKUP: memoryR2() }), [], 'egen bøtte for kopier brukes når den finnes');
   // Gjenoppretting til en tom database

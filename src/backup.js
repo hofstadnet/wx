@@ -79,14 +79,17 @@ async function getState(db) {
 const setState = (db, s) => db.prepare(`INSERT INTO app_kv (k, v) VALUES ('backup', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
   .bind(JSON.stringify(s)).run();
 
-/** Én kjøring: starter en ny kopi når det er en uke siden sist, ellers skrives høyst PER_RUN biter av den som pågår. */
+/** Én kjøring: starter en ny kopi når det er en uke siden sist, eller når listen over tabeller (TABLES) er endret siden
+ *  forrige kopi startet, så en ny tabell kommer med straks og ikke først neste uke. Ellers skrives høyst PER_RUN biter av
+ *  den som pågår. En kopi som pågår med en annen liste, startes på nytt, fordi `table` er plassen i listen. */
 export async function backupJob(env, at = now()) {
   const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
   if (!bucket) return { skipped: 'mangler bøtte' };
   await ensureSchema(db);
   let s = await getState(db);
-  if (!s || (s.done && at - s.started >= 7 * 86400)) {
-    s = { date: new Date(at * 1000).toISOString().slice(0, 10), started: at, table: 0, after: null, part: 0, rows: {}, parts: [], done: false };
+  const changed = s && JSON.stringify(s.tables || []) !== JSON.stringify(TABLES);
+  if (!s || changed || (s.done && at - s.started >= 7 * 86400)) {
+    s = { date: new Date(at * 1000).toISOString().slice(0, 10), started: at, tables: TABLES, table: 0, after: null, part: 0, rows: {}, parts: [], done: false };
   }
   if (s.done) return { done: true, date: s.date };
   let parts = 0;
