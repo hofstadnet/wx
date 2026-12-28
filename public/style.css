@@ -374,8 +374,6 @@ body.hn-shell.split #map-view.map-full, body.split #map-view.map-full { position
 .key.wind::before { border-color: var(--wind); } .key.gust::before { border-color: var(--gust); border-top-style: dashed; }
 .key.minw::before { border-color: var(--minw); border-top-style: dotted; } .key.temp::before { border-color: var(--temp); }
 .key.dew::before { border-color: var(--dew); border-top-style: dashed; }
-.table-box { margin-top: 14px; padding: 0; }
-.table-box summary { min-height: 52px; display: flex; align-items: center; padding: 0 16px; cursor: pointer; font-weight: 700; color: var(--ink); }
 .table-wrap { overflow-x: auto; }
 .table-wrap td, .table-wrap th { white-space: nowrap; }
 
@@ -708,7 +706,6 @@ body.split #map { height: 100%; }
 .snd-table td.warn { color: var(--warn); font-weight: 600; }
 .sounding-page .snd-hour { min-width: 36px; min-height: 36px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 13px var(--mono); cursor: pointer; }
 .sounding-page .snd-hour[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-.snd-past, .snd-how { margin: 12px 0; }
 .snd-past label { display: inline-flex; gap: 8px; align-items: center; margin-right: 12px; }
 .ol-thermal { margin: 4px 0 0; font-size: 14px; }
 
