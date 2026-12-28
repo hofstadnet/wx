@@ -179,17 +179,23 @@ export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, sp
 }
 
 /**
- * En bestilt prøve (app_kv 'vision_trial', JSON { camera, from, to, every_h, limit }) kjøres av jobben én gang og
+ * En bestilt prøve (app_kv 'vision_trial', JSON { camera, from, to, every_h, limit }, eller en liste med høyst seks
+ * slike) kjøres av jobben én gang og
  * slettes, så prøven kan settes i gang fra databasen uten innlogging. Gir svaret fra visionTrial, eller null.
  */
 async function queuedTrial(env, fetcher, now) {
   const row = await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first().catch(() => null);
   if (!row) return null;
   await env.WX_DB.prepare("DELETE FROM app_kv WHERE k = 'vision_trial'").run();
-  let b = {};
-  try { b = JSON.parse(row.v) || {}; } catch { b = {}; }
-  const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, fetcher, now });
-  return r.error ? { error: r.error } : { trial: r.results.length, failed: r.results.filter((x) => x.error).length };
+  let list = [];
+  try { list = [].concat(JSON.parse(row.v) || []).slice(0, 6); } catch { list = []; }
+  let trial = 0, trialFailed = 0, error;
+  for (const b of list) {
+    const r = await visionTrial(env, { camera: b?.camera, from: b?.from, to: b?.to, every_h: b?.every_h, limit: b?.limit, fetcher, now });
+    if (r.error) { error = r.error; continue; }
+    trial += r.results.length; trialFailed += r.results.filter((x) => x.error).length;
+  }
+  return { trial, trial_failed: trialFailed, ...(error ? { error } : {}) };
 }
 
 /** Jobben, én gang i timen: for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det. */

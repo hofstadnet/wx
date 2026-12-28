@@ -130,4 +130,7 @@ test('en bestilt prøve i databasen kjøres én gang av jobben og slettes', asyn
   assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first(), null);
   assert.equal((await visionJob(env, { fetcher, now })).trial, undefined);
   assert.equal(calls.length, 3);
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('vision_trial', ?)").bind(JSON.stringify([{ camera: 'kam-1', limit: 1, from: 0, to: now }, { camera: 'ukjent' }])).run();
+  const r2 = await visionJob(env, { fetcher, now });
+  assert.equal(r2.trial, 1); assert.equal(r2.error, 'Ukjent kamera');
 });
