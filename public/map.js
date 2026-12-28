@@ -4,6 +4,7 @@
 
 import { el, svgEl, num, get, credit } from './lib.js';
 import { windLevel, freshness, siteRank, doubtful, compareSensors, isLocal, mapTag } from './wind.js';
+import { notamState, notamInWindow, nextStart } from './notamtime.js';
 
 let L = null;
 let map = null;
@@ -482,13 +483,13 @@ export function asNotamsFor(z, notams) {
 // Det andre (deaktivert, i bruk, …) sies bare som «nevnt».
 /** En sone med nye sidegrenser fra en NOTAM som har trådt i kraft (CH med hjørner i teksten), får omrisset fra NOTAM-en. */
 export function withNotamLimits(z, notams, now = Date.now()) {
-  const n = asNotamsFor(z, notams).find((x) => notamKind(x) === 'chg' && x.area && Date.parse(x.starts) <= now && (!x.ends || Date.parse(x.ends) > now));
+  const n = asNotamsFor(z, notams).find((x) => notamKind(x) === 'chg' && x.area && notamState(x, now) === 'active');
   return n ? { ...z, poly: n.area, polyFrom: n.number || n.id } : z;
 }
 export const notamKind = (n) => { const k = String(n.qcode || '').slice(3); return k === 'CA' ? 'act' : k === 'CH' ? 'chg' : 'other'; };
 const nums = (list) => list.map((n) => n.number || n.id).join(', ');
 /** Én sone: typen som merkelapp, navnet, gulv og tak tydelig, og det andre dempet (bygd som elementer). */
-export function asTip(z, tag = 'div', { notams = [], src = asSrc } = {}) {
+export function asTip(z, tag = 'div', { notams = [], src = asSrc, now = Date.now() } = {}) {
   const box = el(tag, `as-tip ${asGroup(z)}`);
   const head = el('div', 'as-head');
   head.append(el('span', 'as-tag', z.type || '?'), el('strong', 'as-name', z.name));
@@ -497,12 +498,17 @@ export function asTip(z, tag = 'div', { notams = [], src = asSrc } = {}) {
   box.append(head);
   box.append(el('div', 'as-limits', `${asLimit(z.lower, z.loGnd)} – ${asLimit(z.upper, z.hiGnd)}`));
   box.append(el('div', 'quiet', [z.typeLabel || null, z.cls ? `klasse ${z.cls}` : null].filter(Boolean).join(', ')));
-  if (act.length) box.append(el('div', 'as-active', `Aktivert ved NOTAM ${nums(act)}`));
+  // Samme tidsvurdering som lista og kartet (public/notamtime.js): aktivert nå, senere, eller tidsplan som må sjekkes
+  const st = (n) => notamState(n, now);
+  const actNow = act.filter((n) => st(n) === 'active'), actUnknown = act.filter((n) => st(n) === 'unknown'), actLater = act.filter((n) => st(n) === 'upcoming');
+  if (actNow.length) box.append(el('div', 'as-active', `Aktivert ved NOTAM ${nums(actNow)}`));
+  if (actUnknown.length) box.append(el('div', 'as-active', `Aktiveres ved NOTAM ${nums(actUnknown)} i perioder. Sjekk tidsplanen i NOTAM-en.`));
+  for (const n of actLater) { const t = nextStart(n, now); box.append(el('div', 'quiet', `Aktiveres ved NOTAM ${nums([n])}${t ? ` fra ${when(new Date(t).toISOString())}` : ' senere'}`)); }
   if (z.polyFrom) box.append(el('div', 'as-active', `Nye grenser ved NOTAM ${z.polyFrom}: omrisset på kartet er fra NOTAM-en. Høydene står i NOTAM-teksten.`));
   else if (chg.length) box.append(el('div', 'as-active', `Endret ved NOTAM ${nums(chg)}. Det som står i NOTAM-en, gjelder. Omrisset her kan være det gamle.`));
   if (oth.length) box.append(el('div', 'quiet', `Nevnt i NOTAM ${nums(oth)}`));
   if (asIsMil(z)) box.append(el('div', 'quiet', 'Militært treningsområde. Bruken planlegges daglig (AUP/UUP), ikke med NOTAM, så vi vet ikke om det er aktivt nå. Lufttrafikktjenesten vet. Det kan også være aktivitet under området.'));
-  const extra = [z.byNotam && !act.length ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
+  const extra = [z.byNotam && !actNow.length && !actUnknown.length && !actLater.length ? 'Aktiveres ved NOTAM' : null, z.onRequest ? 'Etter avtale' : null, z.activity || null].filter(Boolean);
   if (extra.length) box.append(el('div', 'quiet', extra.join(' · ')));
   if (z.unconfirmed) box.append(el('div', 'as-check', 'Ubekreftet: finnes bare i den andre kilden. Sjekk AIP.'));
   else if (z.check?.about === 'cls') box.append(el('div', 'as-check', `Den andre kilden sier klasse ${z.check.other}. Sjekk AIP.`));
@@ -581,9 +587,10 @@ export function notamWindow(w = {}, now = Date.now()) {
   return [Math.max(s0, now), dayStart(s0 + 36 * H)];
 }
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
-/** Om NOTAM-en gjelder noe av tidsrommet (uten start regnes den som gjeldende). */
-export const notamIn = (n, win) => !win || ((!Number.isFinite(ms(n.starts)) || ms(n.starts) <= win[1]) && (!n.ends || ms(n.ends) >= win[0]));
-export const notamActive = (n, now = Date.now()) => notamIn(n, [now, now]);
+/** Om NOTAM-en gjelder noe av tidsrommet, med tidsplanen (uten start regnes den som gjeldende). */
+export const notamIn = (n, win) => notamInWindow(n, win);
+/** Gjelder nå, etter gyldigheten og tidsplanen. Ukjent tidsplan er ikke «aktiv nå», men «sjekk tidsplanen». */
+export const notamActive = (n, now = Date.now()) => notamState(n, now) === 'active';
 let ntWhen = { kind: '48h', date: null };
 export function whenLabel(w = ntWhen) {
   if (w.kind !== 'date') return NOTAM_WHEN[w.kind] || NOTAM_WHEN['48h'];
@@ -594,7 +601,9 @@ function notamItem(x, tip = false) {
   const li = el('li', tip ? 'notam as-tip as-n' : 'notam');
   const head = el('div', 'as-head');
   head.append(el('span', 'as-tag as-tag-notam', 'NOTAM'), el('strong', 'as-name', [x.number, x.loc].filter(Boolean).join(' ')));
-  if (notamActive(x)) head.append(el('span', 'as-tag as-tag-now', 'Aktiv nå'));
+  const state = notamState(x);
+  if (state === 'active') head.append(el('span', 'as-tag as-tag-now', 'Aktiv nå'));
+  else if (state === 'unknown') head.append(el('span', 'as-tag as-tag-check', 'Sjekk tidsplanen'));
   li.append(head);
   const period = `${x.starts ? when(x.starts) : '?'} til ${x.ends ? when(x.ends) + (x.estimated ? ' (anslått)' : '') : 'permanent'}`;
   li.append(el('div', 'quiet', period + (x.schedule ? ` · ${x.schedule}` : '') + (x.lower || x.upper ? ` · ${x.lower ?? '?'}–${x.upper ?? '?'}` : '')));
@@ -731,11 +740,14 @@ function asPaint() {
   asSrc = { zones: r.credit || null, ctl: r.control_credit || null, notam: notam?.credit || null };
   const all = notam?.available ? notam.notams || [] : [];
   const win = notamWindow(ntWhen);
-  asNotams = asShow.notam ? all.filter((x) => notamRelevant(x) && notamIn(x, win)) : [];
-  asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones)).map((z) => withNotamLimits(z, all));
+  // Sonene følger samme tidsrom som lista: en aktivering utenfor tidsrommet markerer ikke sonen
+  const inWin = all.filter((x) => notamIn(x, win)), now = Date.now();
+  asNotams = asShow.notam ? inWin.filter(notamRelevant) : [];
+  asZones = (r.zones || []).filter((z) => (asIsMil(z) ? asShow.mil : asShow.zones)).map((z) => withNotamLimits(z, inWin, now));
   // Sonene tar ikke imot klikk selv: kartet finner alle sonene i punktet (asPick), så de store ikke skjuler de små
   for (const z of asZones) {
-    const active = asNotamsFor(z, all).some((n) => notamKind(n) !== 'other');
+    // Markert som aktiv bare når aktiveringen eller endringen gjelder nå, eller tidsplanen ikke kan leses sikkert
+    const active = asNotamsFor(z, inWin).some((n) => notamKind(n) !== 'other' && ['active', 'unknown'].includes(notamState(n, now)));
     L.polygon(z.poly.map(([lon, lat]) => [lat, lon]), { className: `as-zone ${asGroup(z)}${z.byNotam ? ' as-notam' : ''}${active ? ' as-active' : ''}${z.unconfirmed ? ' as-unconfirmed' : ''}`, weight: 1.5, fillOpacity: asIsMil(z) ? 0.04 : 0.12, interactive: false }).addTo(asLayer);
   }
   // NOTAM med sted eller område (sirkelen fra Q-linjen) tegnes med merkelappen «NOTAM». De som gjelder hele regionen,
@@ -777,7 +789,8 @@ function asPick(e) {
   const here = asZonesAt(asZones, lng, lat), nHere = notamsAt(asNotams, lng, lat);
   if (!here.length && !nHere.length) { asMark(null); return; }
   asMark(here[0] || null);
-  const all = asLast?.notam?.available ? asLast.notam.notams || [] : [];
+  const win = notamWindow(ntWhen);
+  const all = (asLast?.notam?.available ? asLast.notam.notams || [] : []).filter((x) => notamIn(x, win));
   hidePeek();
   L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark, { notams: nHere, all })).openOn(map);
 }

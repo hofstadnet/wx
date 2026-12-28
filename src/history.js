@@ -29,6 +29,20 @@ const now = () => Math.floor(Date.now() / 1000);
 // kostet én ekstra skrevet rad per måling. Bruk: `SELECT … ${OBS_SINCE} AND o.time >= ? …`.
 export const OBS_SINCE = 'FROM stations s CROSS JOIN obs o ON o.station = s.id';
 
+/**
+ * Nedbøren i timen som starter i hs (UTC-sekunder) fra målinger av nedbøren den siste timen (precip_1h_mm): den siste
+ * målingen fra de ti siste minuttene av timen til og med timeskiftet (en måling kl. HH:00 er summen for timen før).
+ * null når det ikke finnes noen.
+ */
+export function hourFrom1h(rows, hs) {
+  let last = null;
+  for (const r of rows) {
+    if (r.precip_1h_mm == null || !Number.isFinite(r.precip_1h_mm) || !(r.time >= hs + 3000 && r.time <= hs + 3600)) continue;
+    if (!last || r.time > last.time) last = r;
+  }
+  return last ? r1(last.precip_1h_mm) : null;
+}
+
 /** Timeverdien for en liste målinger i samme time. */
 export function aggregate(rows) {
   const out = { n: rows.length, flags: 0 };
@@ -49,8 +63,15 @@ export function aggregate(rows) {
   for (const f of ['temp_c', 'dewpoint_c', 'rh_pct', 'pressure_hpa', 'radiation_wm2']) out[f] = mean(f);
   // Batteriet: laveste i timen, det er den som sier om det holder
   out.battery_v = (() => { const v = vals('battery_v'); return v.length ? Math.min(...v) : null; })();
+  // Nedbør siden forrige måling summeres. Kilder som bare gir nedbøren den siste timen (precip_1h_mm), får verdien fra
+  // den siste målingen i timen, og bare når den er fra de siste ti minuttene av timen. Ellers er timen ukjent (null),
+  // fordi en sum av slike verdier ville telle samme nedbør flere ganger.
   const p = vals('precip_mm');
-  out.precip_mm = p.length ? r1(p.reduce((a, b) => a + b, 0)) : null;
+  if (p.length) out.precip_mm = r1(p.reduce((a, b) => a + b, 0));
+  else {
+    const t = rows.map((r) => r.time).filter(Number.isFinite);
+    out.precip_mm = t.length ? hourFrom1h(rows, Math.floor(Math.min(...t) / 3600) * 3600) : null;
+  }
   const s = rows.filter((r) => r.snow_cm != null);
   out.snow_cm = s.length ? s[s.length - 1].snow_cm : null;
   for (const r of rows) out.flags |= r.flags || 0;
@@ -79,18 +100,26 @@ export async function rollupHours(db, from, to) {
   await ensureSchema(db);
   const h0 = Math.floor(from / 3600) * 3600;
   const { results } = await db.prepare(
-    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?
+    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?
        ORDER BY o.station, o.time`)
     .bind(h0, to).all();
-  const groups = new Map();
+  const groups = new Map(), ends = new Map();
   for (const r of results) {
     const key = `${r.station}|${Math.floor(r.time / 3600) * 3600}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
+    // En måling av nedbøren den siste timen kl. HH:00 hører til timen før
+    if (r.precip_1h_mm != null && r.time % 3600 === 0) {
+      const prev = `${r.station}|${r.time - 3600}`;
+      if (!ends.has(prev)) ends.set(prev, []);
+      ends.get(prev).push(r);
+    }
   }
   const list = [...groups].map(([key, rows]) => {
     const [station, hour] = key.split('|');
-    return { station, hour: Number(hour), ...aggregate(rows), src: 'obs' };
+    const h = { station, hour: Number(hour), ...aggregate(rows), src: 'obs' };
+    if (ends.has(key) && !rows.some((r) => r.precip_mm != null)) h.precip_mm = hourFrom1h([...rows, ...ends.get(key)], h.hour);
+    return h;
   });
   await writeHours(db, list);
   return list.length;

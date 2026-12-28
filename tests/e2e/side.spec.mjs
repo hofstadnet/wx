@@ -742,6 +742,56 @@ test('NOTAM med nye grenser: området tegnes fra teksten, sonen følger det, og 
   await expect(page.locator('.as-list')).not.toContainText('Aktivert ved NOTAM');
 });
 
+// Uavhengig gjennomgang 27.12. (F03): en aktivering for i morgen markerte sonen som aktiv nå, og en NOTAM med tidsplan
+// ble kalt «Aktiv nå» utenfor tidene. Lista, kartet og infoboksen bruker nå samme tidsvurdering (public/notamtime.js).
+test('NOTAM: kart, liste og infoboks er enige om når en aktivering gjelder', async ({ page, api }) => {
+  const iso = (t) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+  const base = api.state.notams.notams.find((n) => n.id === 'n2');
+  const tomorrow = { ...base, starts: iso(Date.now() + 30 * 3600e3), ends: iso(Date.now() + 40 * 3600e3) };
+  const zones = api.state.airspace.zones.filter((z) => z.id === 'z4');
+  api.set({ airspace: { ...api.state.airspace, zones }, notams: { ...api.state.notams, notams: [tomorrow] } });
+  await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await page.locator('#lp-btn').click();
+  // Neste 48 timer: står i lista uten «Aktiv nå», og sonen er ikke markert som aktiv
+  await expect(page.locator('.notam-list > summary')).toContainText('1 NOTAM');
+  await expect(page.locator('.notam-list .as-tag-now')).toHaveCount(0);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
+  // «Nå»: ikke i lista, og heller ikke på kartet
+  await page.locator('#notam-when').selectOption('now');
+  await expect(page.locator('path.as-ntm')).toHaveCount(0);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
+  await page.locator('#notam-when').selectOption('48h');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"], path.as-ntm')) e.style.display = 'none'; });
+  await expect(page.locator('path.as-zone')).toBeVisible();
+  const zb = await page.locator('path.as-zone').boundingBox();
+  await page.mouse.click(zb.x + zb.width / 2, zb.y + zb.height / 2);
+  const li = page.locator('.as-list li:not(.notam)', { hasText: 'XX-D901 PRØVEFELT A' });
+  await expect(li).toContainText('Aktiveres ved NOTAM A0002/26 fra');
+  // NOTAM-en i samme punkt står uten «Aktiv nå»
+  await expect(page.locator('.as-list li.notam .as-tag-now')).toHaveCount(0);
+  await expect(li).not.toContainText('Aktivert ved NOTAM');
+
+  // Tidsplan som ikke kan leses sikkert (ukedager): gjelder hele perioden, merket «Sjekk tidsplanen»
+  api.set({ notams: { ...api.state.notams, notams: [{ ...base, schedule: 'MON-FRI 0800-1600' }] } });
+  await page.reload();
+  await expect(page.locator('.mk').first()).toBeVisible();
+  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
+    await page.getByRole('button', { name: 'Zoom inn' }).click();
+    await page.waitForTimeout(400);
+  }
+  await page.locator('#lp-btn').click();
+  await expect(page.locator('.notam-list .as-tag-check')).toHaveText('Sjekk tidsplanen');
+  await expect(page.locator('.notam-list .as-tag-now')).toHaveCount(0);
+  await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
+});
+
 // Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
 test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunnen', async ({ page, api }) => {
   await page.setViewportSize({ width: 2400, height: 1300 });

@@ -41,6 +41,32 @@ test('timeverdien: middel, høyeste kast, laveste vind, vektormiddel av retning,
   assert.equal(aggregate([{ wind_ms: 0 }]).wind_ms, 0, 'null vind er en verdi');
 });
 
+test('nedbøren den siste timen telles én gang: siste måling i timen, eller ukjent når den mangler', async () => {
+  // Seks avlesninger av samme timesum gir 1 mm, ikke 6
+  const six = Array.from({ length: 6 }, (_, i) => ({ time: H + i * 600 + 300, precip_1h_mm: 1 }));
+  assert.equal(aggregate(six).precip_mm, 1);
+  // Timeskifte og nullstilling: den siste målingen i timen gjelder
+  assert.equal(aggregate([{ time: H + 600, precip_1h_mm: 0.8 }, { time: H + 3300, precip_1h_mm: 0 }]).precip_mm, 0);
+  // Siste avlesning før de ti siste minuttene: for usikkert, timen er ukjent
+  assert.equal(aggregate([{ time: H + 600, precip_1h_mm: 2 }, { time: H + 1800, precip_1h_mm: 2 }]).precip_mm, null);
+  // Målinger hver tiende minutt fra kl. HH:00: den kl. HH+1:00 er summen for timen
+  const db0 = await memoryD1();
+  await putStation(db0, 'st-t', { name: 'Testtime', kind: 'official', masl: 100, lat: 68, lon: 16 });
+  await storeObs(db0, 'st-t', [0, 600, 1200, 1800, 2400, 3600].map((d, i) => ({ time: H + d, temp_c: 1, precip_1h_mm: i === 5 ? 2.4 : 0.5 })));
+  await rollupHours(db0, H, H + 3601);
+  assert.equal((await db0.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind('st-t', H).first()).precip_mm, 2.4);
+  // Hele kjeden: parser og timeberegning sammen
+  const { parseRealtime } = await import('../../src/formats/realtime.js');
+  const rows = [300, 1500, 2700, 3300].flatMap((d) => parseRealtime(JSON.stringify({ code: 0, time: String(H + d), data: {
+    outdoor: { temperature: { time: String(H + d), unit: '℃', value: '3' } }, rainfall: { hourly: { time: String(H + d), unit: 'mm', value: '1.0' } } } })));
+  assert.equal(aggregate(rows).precip_mm, 1);
+  const db = await memoryD1();
+  await putStation(db, 'st-r', { name: 'Testregn', kind: 'private', masl: 100, lat: 68, lon: 16 });
+  await storeObs(db, 'st-r', rows);
+  await rollupHours(db, H, H + 3600);
+  assert.equal((await db.prepare('SELECT precip_mm FROM obs_hour WHERE station = ?').bind('st-r').first()).precip_mm, 1);
+});
+
 test('timene bygges av målingene, og gamle målinger tynnes bare når timen finnes', async () => {
   const db = await memoryD1();
   await putStation(db, 'st-1', { name: 'Testfjellet', kind: 'official', masl: 500, lat: 68, lon: 16 });

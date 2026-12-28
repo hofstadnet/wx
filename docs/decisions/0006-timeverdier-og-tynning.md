@@ -10,7 +10,9 @@ om alt beholdes. Sammenligningen med turene trenger bare timeverdier.
 ## Beslutning
 1. **Målingene (`obs`) beholdes i 30 dager.** Hver time bygges timeverdien i `obs_hour` med de samme reglene som
    værtjenestene bruker for timeverdier: middel, høyeste kast, laveste vind, vektormiddel for retning, sum av nedbør og
-   siste snødybde.
+   siste snødybde. Nedbøren som summeres, er nedbør siden forrige måling (`precip_mm`). Kilder som bare gir nedbøren
+   den siste timen (`precip_1h_mm`), summeres ikke: timen får den siste målingen i de siste ti minuttene, ellers er
+   den ukjent (lagt til 28.12.2026, etter at samme nedbør ble telt flere ganger).
 2. **Timeverdiene beholdes for alltid.** Målinger eldre enn 30 dager slettes bare når timen deres finnes.
 3. **Historikk bakover** hentes fra den åpne kilden med mange stasjoner som timeverdier for sesongene april–september fra 2016, nyeste først, og
    legges rett i `obs_hour`. Feil prøves fem ganger.
