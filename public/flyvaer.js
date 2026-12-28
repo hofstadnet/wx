@@ -4,6 +4,7 @@
 import { $, el, get, num, HttpError, loginNote } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
+import { startSync, prefChanged } from './sync.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'ingen timer med dagslys', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -112,13 +113,18 @@ export function staleText(d, date, today = osloDate(), now = Date.now()) {
 // Området som vises. Valget huskes i nettleseren (wx.flyvaerArea), aldri posisjonen: «Nær meg» lagrer bare at det
 // er valgt og avstanden, og posisjonen spørres om igjen ved neste besøk. Et fast sted (startsted) huskes som id. Uten
 // eget valg viser API-et startstedene rundt hovedstarten til klubben (area=auto), ellers fylket der flest av favorittene
-// står, ellers bes brukeren velge. Valget er ett lite JSON-objekt, så det kan flyttes til Konto senere. «Alle startsteder» er et valg, ikke start.
+// står, ellers bes brukeren velge. Valget følger personen mellom enheter gjennom Konto (sync.js). «Alle startsteder» er
+// et valg, ikke start.
 const AREA_KEY = 'wx.flyvaerArea';
 const KIND_LABEL = { counties: 'Fylke', regions: 'Region', municipalities: 'Kommune' };
 const KIND_OF = { counties: 'county', regions: 'region', municipalities: 'municipality' };
 const store = {
   get() { try { return JSON.parse(localStorage.getItem(AREA_KEY)) || null; } catch { return null; } },
-  set(v) { try { if (v) localStorage.setItem(AREA_KEY, JSON.stringify(v)); else localStorage.removeItem(AREA_KEY); } catch { /* privat modus */ } },
+  // local: bare på denne enheten (posisjonen kunne ikke hentes her, valget gjelder fortsatt de andre)
+  set(v, { local = false } = {}) {
+    try { if (v) localStorage.setItem(AREA_KEY, JSON.stringify(v)); else localStorage.removeItem(AREA_KEY); } catch { /* privat modus */ }
+    if (!local) prefChanged('flyvaerArea');
+  },
 };
 const favs = () => { try { return (JSON.parse(localStorage.getItem('wx.favorites')) || []).slice(0, 20); } catch { return []; } };
 let here = null;
@@ -168,7 +174,7 @@ function askPosition(auto = false) {
   }, () => {
     $('#ol-near').classList.remove('busy');
     if (!auto) $('#ol-status').textContent = 'Fikk ikke posisjonen. Sjekk at nettleseren har lov, eller velg et område.';
-    else { store.set(null); load(); }
+    else { store.set(null, { local: true }); load(); }
   }, { maximumAge: 600e3, timeout: 15e3 });
 }
 
@@ -216,6 +222,7 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       load();
     });
     load();
+    startSync((keys) => { if (keys.includes('flyvaerArea')) here = null; load(); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
   }

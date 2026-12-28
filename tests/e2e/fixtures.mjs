@@ -160,12 +160,21 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 export const test = base.extend({
   api: async ({ page }, use) => {
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { prefs: null, prefsPut: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
       if (state.offline) return r.abort('internetdisconnected');
       if (u.pathname === '/api/login') { state.logins++; if (state.loginGives) state.me = state.loginGives; return r.fulfill({ status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } }); }
+      // Innstillingene i Konto (public/sync.js). state.prefs = null: Konto svarer ikke. prefsPut: det siden sendte.
+      if (u.pathname === '/api/konto/prefs' || u.pathname.startsWith('/api/konto/prefs/')) {
+        if (!state.prefs) return r.fulfill({ status: 503, json: { ok: false, error: 'Konto svarer ikke' } });
+        if (r.request().method() === 'GET') return r.fulfill({ json: { ok: true, id: 'p-test', site: 'vaeret', prefs: state.prefs } });
+        const key = u.pathname.split('/').pop(), v = JSON.parse(r.request().postData() || '{}').v;
+        state.prefsPut.push({ key, v });
+        if (v == null) delete state.prefs[key]; else state.prefs[key] = { v, at: Date.now() };
+        return r.fulfill({ json: { ok: true, at: Date.now() } });
+      }
       if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
       // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.
       if (u.pathname === '/api/v1/stations' && state.stationsFail) return r.fulfill({ status: 500, json: { error: 'Intern feil', trace_id: 'ab12cd34'.repeat(4), code: 'ab12cd34' } });

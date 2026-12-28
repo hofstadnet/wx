@@ -13,8 +13,8 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   omfanget, håndterer bare egen sti og rydder bare egne mellomlagre (`wx-shell-…`), fordi flere sider deler opphav
   på en samlet side.
 - **Lagring i nettleseren:** alle nøkler begynner med `wx.`, så de ikke kolliderer med de andre sidene. Det som er
-  lagret på wx.hofstad.net, følger ikke med til en annen adresse. Hvordan favoritter og valg flyttes, avgjøres før en
-  samlet side tas i bruk.
+  lagret på wx.hofstad.net, følger ikke med til en annen adresse. Unntaket er favorittene (`wx.favorites`) og området
+  i Flyvær (`wx.flyvaerArea`), som følger personen gjennom Konto (`public/sync.js`, `api/konto/prefs`).
 - **Videresendinger fra filene:** Cloudflare sender `flyvaer.html` videre til `/flyvaer` med en adresse fra roten. Det
   kan ikke siden styre, så den samlede siden legger stien foran slike `Location` når den sender svaret tilbake.
 - **Innlogging på den samlede siden:** app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en
@@ -22,7 +22,7 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   `/vaeret/api`) og legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
 - **Meny, kort og søk til den samlede siden:** `api/produkt/v1/meny`, `kort` og `sok` (`src/produkt.js`, kontrakten i
   hofstadnet/app `docs/produkt.md` og tabellen i [kontrakt.md](kontrakt.md)). Skallet viser dem i menyen, i «I dag» og
-  i søket. Favorittene ligger i nettleseren, så skallet sender `wx.favorites` med som `?fav=`.
+  i søket. Skallet sender `wx.favorites` med som `?fav=`. Uten `?fav` henter `kort` favorittene fra Konto.
 - **Overgangen fra wx.hofstad.net:** med `APP_REDIRECT` i `wrangler.jsonc` sender Workeren sidene på egen adresse
   videre til `app.hofstad.net/vaeret/` + samme sti (`src/redirect.js`). API-et, token-API, MCP, mottak, helsesjekken,
   filene og sidene som bare brukes her (Stasjoner og kilder, Tokener, Drift, og Admin og Tokener i Konto) blir.

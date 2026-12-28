@@ -185,6 +185,19 @@ test('endepunktene gjennom Workeren: privat mellomlagring, ukjent del 404, Konto
   assert.equal(fcCalls, 1);
   assert.ok(!kort.cards.some((c) => c.id === 'flyvaer'), 'uten varselmodulen kommer kortene uten flyværet');
   assert.ok(!JSON.stringify(kort).includes('st-vip'));
+  // Uten ?fav hentes favorittene fra Konto (en ny enhet som ikke har åpnet Været ennå)
+  const asked = [];
+  env.ACCOUNT.handle = async (req, who) => { asked.push([new URL(req.url).pathname, who.site]); return new Response(JSON.stringify({ ok: true, prefs: { favorites: { v: ['st-start', '<x>'], at: 1 } } })); };
+  const fromKonto = await (await get('kort')).json();
+  valid('produkt-kort', fromKonto);
+  assert.deepEqual(asked, [['/api/konto/prefs', 'vaeret']]);
+  assert.ok(fromKonto.cards.some((c) => c.id === 'favoritter' && c.kind === 'list'), JSON.stringify(fromKonto.cards));
+  // Med ?fav spørres ikke Konto, og svarer ikke Konto, blir det som uten favoritter
+  await get('kort?fav=st-start');
+  assert.equal(asked.length, 1);
+  env.ACCOUNT.handle = async () => { throw new Error('nede'); };
+  assert.equal((await get('kort')).status, 200);
+  delete env.ACCOUNT.handle;
   const s = await (await get('sok?q=testd')).json();
   valid('produkt-sok', s);
   assert.deepEqual(s.hits.map((h) => h.label), ['Testdalen']);

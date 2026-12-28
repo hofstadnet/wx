@@ -8,6 +8,7 @@ import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
 import { loadMeasurements, loadForecast, loadTakeoffs } from './detail.js';
 import { loadModels as loadModelInfo, modelLabel, modelInfo } from './models.js';
+import { startSync, prefChanged } from './sync.js';
 
 const REFRESH_MS = 60e3;
 const SPARK_H = 3;
@@ -75,6 +76,7 @@ const ctx = {
   toggleFav(id) {
     const f = favorites();
     store.set(LS.fav, f.includes(id) ? f.filter((x) => x !== id) : [...f, id]);
+    prefChanged('favorites');
     render();
     loadSparks();
   },
@@ -1277,6 +1279,8 @@ async function main() {
   if (store.get(LS.near, false)) askPosition(true);
   await meP;
   if (out) return;
+  // Favorittene følger personen mellom enheter (sync.js). Kopien her gjelder til Konto har svart, og uten Konto.
+  startSync((keys) => { if (keys.includes('favorites')) { render(); loadSparks(); } });
   await srcP;
   await refresh();
   if (me && fetchedAt) saveLast();
