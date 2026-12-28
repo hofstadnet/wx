@@ -460,7 +460,10 @@ test('en modell uten kast får ikke full poengsum', () => {
 test('flyværet regnes for startsteder med sektorer og følger kontrakten', async () => {
   const now = Date.UTC(2026, 6, 1, 4);
   const st = [...ST.slice(0, 2), { id: 'test-start', name: 'Teststart', lat: 61.4, lon: 10.5, elevation_m: 600, visibility: 'all', site: 'takeoff', sectors: [{ from: 200, to: 280, quality: 'good' }] },
-    { id: 'start-uten', name: 'Uten sektor', lat: 61.5, lon: 10.5, elevation_m: 600, visibility: 'all', site: 'takeoff', sectors: null }];
+    { id: 'start-uten', name: 'Uten sektor', lat: 61.5, lon: 10.5, elevation_m: 600, visibility: 'all', site: 'takeoff', sectors: null },
+    // Fjellstasjon på et startsted (sektorer satt for flyging) tas med; veistasjoner aldri
+    { id: 'test-fjell', name: 'Testfjell', lat: 61.6, lon: 10.5, elevation_m: 900, visibility: 'all', site: 'mountain', sectors: [{ from: 200, to: 280, quality: 'good' }] },
+    { id: 'test-vei', name: 'Testvei', lat: 61.7, lon: 10.5, elevation_m: 300, visibility: 'all', site: 'road', sectors: [{ from: 200, to: 280, quality: 'good' }] }];
   const e = await env(st);
   await syncPoints(e, now);
   const time = [];
@@ -468,11 +471,11 @@ test('flyværet regnes for startsteder med sektorer og følger kontrakten', asyn
   const hourly = { time };
   for (const m of M) for (const [v] of VARS) hourly[`${v}_${m}`] = time.map(() => ({ wind_speed_10m: 3, wind_gusts_10m: 5, wind_direction_10m: 230, temperature_2m: 12, dew_point_2m: 4, precipitation: 0 }[v] ?? 10));
   const r = await buildOutlook(e, { now, fetcher: async () => new Response(JSON.stringify({ hourly })) });
-  assert.equal(r.sites, 1);
+  assert.equal(r.sites, 2);
   const o = await readOutlook(e.FC_DB);
   assert.ok(outlookSchema(o), JSON.stringify(outlookSchema.errors));
-  assert.equal(o.sites[0].name, 'Teststart');
-  assert.equal(o.sites[0].days[0].score, 100);
+  assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell'].sort());
+  assert.equal(o.sites.find((x) => x.name === 'Teststart').days[0].score, 100);
   assert.equal(o.sites[0].days[0].models, 2);
 });
 

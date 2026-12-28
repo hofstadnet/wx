@@ -95,7 +95,8 @@ export function menu(user) {
   ];
   if (hasRight(user, 'thermal')) items.push({ id: 'termikk', label: 'Termikk', href: 'termikk', icon: 'graf', group: 'Varsel' });
   if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff', icon: 'tid', group: 'Varsel' });
-  items.push({ id: 'kilder', label: 'Kilder og lisenser', href: '#/kilder', icon: 'logg', group: 'Om Været' });
+  // «Kilder og lisenser» står nederst på sidene (public/shell.js), ikke i menyen (Kristoffer 28.12.2026). Krediteringen
+  // ved selve dataene blir stående, fordi lisensene krever den.
   // Stasjoner og kilder og Drift (bare eieren) står ikke her: de nås fra Admin i Konto, som samler administrasjonen
   // for alle delene (konto/admin). Sidene selv er uendret.
   return { v: PRODUKT_VERSION, items: items.slice(0, 12) };
@@ -126,7 +127,8 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
   best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
   const base = { id: 'flyvaer', title: club ? `Flyvær rundt ${club.name || 'klubben'}` : 'Flyvær de neste dagene', priority: 60, href: 'flyvaer' };
   const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
-  if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
+  if (club && !best.length) return { ...base, kind: 'status', tone: 'calm', note: `Ingen startsteder med flyvær innen ${CLUB_RADIUS_KM} km fra ${club.name || 'hovedstarten til klubben'}.` };
+  if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: club ? `Ingen dager innenfor grensene innen ${CLUB_RADIUS_KM} km fra ${club.name || 'klubben'} de neste dagene.` : 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
   return {
     ...base, kind: 'list',
     rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: href(site.station) })),
