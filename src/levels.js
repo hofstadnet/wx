@@ -32,6 +32,9 @@ export const clampFrom = (lim, from, nowSec) => { const min = historyFrom(lim, n
 /** Datoen (ÅÅÅÅ-MM-DD) i norsk tid. */
 export const osloDate = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 
+/** Kalenderdagen n dager etter (eller før) en dato. Ikke + n × 24 timer: døgnene ved sommertid er 23 og 25 timer. */
+export const addDays = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+
 /** Midnatt norsk tid ved starten av dagen etter i morgen (ms), eller null uten grense. Varsler fra og med den er ute. */
 export function forecastUntil(lim, now = Date.now()) {
   if (lim.forecastAll) return null;
@@ -59,8 +62,9 @@ export function trimAhead(data, until) {
 export function dateAllowed(lim, date, now = Date.now()) {
   const t = Date.parse(`${date}T12:00:00Z`);
   if (!Number.isFinite(t)) return false;
-  if (!lim.historyAll && date < osloDate(now - BASIC_HISTORY_DAYS * 864e5)) return false;
-  if (!lim.forecastAll && date > osloDate(now + 864e5)) return false;
+  const today = osloDate(now);
+  if (!lim.historyAll && date < addDays(today, -BASIC_HISTORY_DAYS)) return false;
+  if (!lim.forecastAll && date > addDays(today, 1)) return false;
   return true;
 }
 

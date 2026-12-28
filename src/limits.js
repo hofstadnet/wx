@@ -12,6 +12,7 @@ export const LIMITS = {
   cloudbase_m: [0, 8000],
   wind_min_ms: [0, 75],
   precip_mm: [0, 200],
+  precip_1h_mm: [0, 200],
   snow_cm: [0, 1000],
   radiation_wm2: [0, 1500],
   battery_v: [0, 30],

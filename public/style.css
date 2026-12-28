@@ -815,6 +815,7 @@ body.split #map { height: 100%; }
 .as-when { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .as-when select, #notam-date { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); }
 .as-tag-now { background: #2a9d8f; color: #fff; }
+.as-tag-check { background: var(--warn); color: #111; }
 .as-pop .leaflet-popup-content-wrapper, .as-pop .leaflet-popup-tip { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); }
 .as-pop .leaflet-popup-content { margin: 10px 12px; }
 .as-check { color: var(--warn); }

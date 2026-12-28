@@ -7,7 +7,7 @@
 
 const FIELDS = {
   t2m: 'temp_c', ws_10min: 'wind_ms', wg_10min: 'gust_ms', wd_10min: 'dir_deg', rh: 'rh_pct', td: 'dewpoint_c',
-  p_sea: 'pressure_hpa', r_1h: 'precip_mm', snow_aws: 'snow_cm',
+  p_sea: 'pressure_hpa', r_1h: 'precip_1h_mm', snow_aws: 'snow_cm',
 };
 export const KEEP_S = 3 * 3600;
 

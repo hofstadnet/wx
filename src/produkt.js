@@ -45,9 +45,18 @@ export function sectorFit(dir, sectors) {
   return best;
 }
 
+// Varsler fra kontrollen (src/health.js) og kvalitetsflagg (src/quality.js) som gjør vindtallene usikre. Samme
+// vurdering som stasjonsvisningen (doubtful i public/wind.js): fastlåst måler, ising, stoppet stasjon.
+const DOUBT_ALERT = /fast|ising|ingen nye/i;
+const DOUBT_FLAGS = ['icing', 'calm_cold'];
+/** Om vindmålingen er tvilsom: varsel fra kontrollen, kvalitetsflagg på målingen eller feil hos kilden. */
+export const doubtfulWind = (s) => DOUBT_ALERT.test(s?.alert || '') || !!s?.status
+  || (s?.latest?.quality || []).some((q) => DOUBT_FLAGS.includes(q));
+
 /**
  * Vinden nå på én stasjon: { value, tone, flyable }. tone etter styrke og sektor (ok, warn, bad, calm). flyable bare når
- * målingen er fersk, vinden er innenfor grensene og retningen er rett inn i en grønn sektor.
+ * målingen er fersk, vind og kast er målt og innenfor grensene, retningen er rett inn i en grønn sektor, det ikke er
+ * meldt nedbør, og ingen varsler gjør målingen tvilsom.
  */
 export function windNow(s, now = Date.now()) {
   const o = s.latest;
@@ -61,8 +70,11 @@ export function windNow(s, now = Date.now()) {
   const fit = sectorFit(o.dir_deg, s.sectors);
   let tone = strength;
   if (strength === 'ok') tone = fit == null ? 'calm' : fit === 1 ? 'ok' : fit === 0.5 ? 'warn' : 'bad';
-  const dry = !(o.precip_mm > 0);
-  return { value, tone, flyable: strength === 'ok' && fit === 1 && dry && age <= HERO_FRESH_S };
+  const dry = !(o.precip_mm > 0) && !(o.precip_1h_mm > 0);
+  const doubt = doubtfulWind(s);
+  // En tvilsom måling vises aldri som grønn
+  if (doubt && tone === 'ok') tone = 'warn';
+  return { value: doubt ? `${value} (usikker måling)` : value, tone, flyable: strength === 'ok' && fit === 1 && g != null && dry && !doubt && age <= HERO_FRESH_S };
 }
 
 const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
@@ -131,9 +143,9 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now() 
   if (go.length) {
     const first = go[0];
     out.push({
-      id: 'flybart', title: 'Flybart på favoritt nå', priority: 95, hero: true, kind: 'stat', href: href(first.s.id),
+      id: 'flybart', title: 'Vind innenfor grensene på favoritt nå', priority: 95, hero: true, kind: 'stat', href: href(first.s.id),
       value: nameOf(first.s), unit: first.w.value,
-      note: `${go.length > 1 ? `Også ${go.slice(1, 3).map((x) => nameOf(x.s)).join(' og ')}. ` : ''}Vinden er innenfor grensene og rett inn i sektoren. Et grunnlag for egen vurdering.`,
+      note: `${go.length > 1 ? `Også ${go.slice(1, 3).map((x) => nameOf(x.s)).join(' og ')}. ` : ''}Ferske målinger av vind og kast er innenfor grensene og rett inn i sektoren. Et grunnlag for egen vurdering, ikke en vurdering av om det er flybart.`,
       action: { label: 'Se stasjonen', href: href(first.s.id) },
     });
   }

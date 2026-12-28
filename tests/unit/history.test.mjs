@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { aggregate, rollupHours, thinObs, backfillJob, archiveBackfillJob, queueBackfill, KEEP_RAW_DAYS, FIRST_YEAR, HOUR_FIELDS, ARCHIVE_BACK_DAYS, backfillConf } from '../../src/history.js';
+import { aggregate, rollupHours, precipFixJob, thinObs, backfillJob, archiveBackfillJob, queueBackfill, KEEP_RAW_DAYS, FIRST_YEAR, HOUR_FIELDS, ARCHIVE_BACK_DAYS, backfillConf } from '../../src/history.js';
 import { putStation, putFeed, hours, stationsNear } from '../../src/api.js';
 import { FORMATS } from '../../src/formats/index.js';
 import { resetKvConf } from '../../src/kvconf.js';
@@ -39,6 +39,32 @@ test('timeverdien: middel, høyeste kast, laveste vind, vektormiddel av retning,
   assert.deepEqual([h.n, h.wind_ms, h.gust_ms, h.wind_min_ms, h.dir_deg, h.temp_c, h.precip_mm, h.snow_cm], [3, 5, 9, 2, 2, 11, 0.6, 9]);
   assert.equal(aggregate([{ wind_ms: 0, dir_deg: 90 }, { wind_ms: 0, dir_deg: 270 }]).dir_deg, null, 'motsatte retninger uten vind gir ingen retning');
   assert.equal(aggregate([{ wind_ms: 0 }]).wind_ms, 0, 'null vind er en verdi');
+});
+
+test('nedbøren den siste timen telles én gang: siste måling i timen, eller ukjent når den mangler', async () => {
+  // Seks avlesninger av samme timesum gir 1 mm, ikke 6
+  const six = Array.from({ length: 6 }, (_, i) => ({ time: H + i * 600 + 300, precip_1h_mm: 1 }));
+  assert.equal(aggregate(six).precip_mm, 1);
+  // Timeskifte og nullstilling: den siste målingen i timen gjelder
+  assert.equal(aggregate([{ time: H + 600, precip_1h_mm: 0.8 }, { time: H + 3300, precip_1h_mm: 0 }]).precip_mm, 0);
+  // Siste avlesning før de ti siste minuttene: for usikkert, timen er ukjent
+  assert.equal(aggregate([{ time: H + 600, precip_1h_mm: 2 }, { time: H + 1800, precip_1h_mm: 2 }]).precip_mm, null);
+  // Målinger hver tiende minutt fra kl. HH:00: den kl. HH+1:00 er summen for timen
+  const db0 = await memoryD1();
+  await putStation(db0, 'st-t', { name: 'Testtime', kind: 'official', masl: 100, lat: 68, lon: 16 });
+  await storeObs(db0, 'st-t', [0, 600, 1200, 1800, 2400, 3600].map((d, i) => ({ time: H + d, temp_c: 1, precip_1h_mm: i === 5 ? 2.4 : 0.5 })));
+  await rollupHours(db0, H, H + 3601);
+  assert.equal((await db0.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind('st-t', H).first()).precip_mm, 2.4);
+  // Hele kjeden: parser og timeberegning sammen
+  const { parseRealtime } = await import('../../src/formats/realtime.js');
+  const rows = [300, 1500, 2700, 3300].flatMap((d) => parseRealtime(JSON.stringify({ code: 0, time: String(H + d), data: {
+    outdoor: { temperature: { time: String(H + d), unit: '℃', value: '3' } }, rainfall: { hourly: { time: String(H + d), unit: 'mm', value: '1.0' } } } })));
+  assert.equal(aggregate(rows).precip_mm, 1);
+  const db = await memoryD1();
+  await putStation(db, 'st-r', { name: 'Testregn', kind: 'private', masl: 100, lat: 68, lon: 16 });
+  await storeObs(db, 'st-r', rows);
+  await rollupHours(db, H, H + 3600);
+  assert.equal((await db.prepare('SELECT precip_mm FROM obs_hour WHERE station = ?').bind('st-r').first()).precip_mm, 1);
 });
 
 test('timene bygges av målingene, og gamle målinger tynnes bare når timen finnes', async () => {
@@ -307,4 +333,26 @@ test('tynningen sletter gamle målinger for alle stasjoner uten indeks på tid',
   const left = await db.prepare('SELECT station, time FROM obs ORDER BY station').all();
   assert.deepEqual(left.results.map((r) => r.time), [at - 600, at - 600]);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs_hour').first()).n, 2);
+});
+
+test('engangsrettingen flytter nedbøren den siste timen og regner timene ut på nytt, og rører ikke andre stasjoner', async () => {
+  const db = await memoryD1();
+  await putStation(db, 'st-e', { name: 'Testegen', kind: 'private', masl: 100, lat: 68, lon: 16 });
+  await putStation(db, 'st-o', { name: 'Testoffisiell', kind: 'official', masl: 100, lat: 68, lon: 16 });
+  await db.prepare(`INSERT INTO feeds (id, station, format, url) VALUES ('f-e', 'st-e', 'realtime', 'https://e.example.invalid/rt')`).run();
+  const day = Math.floor(H / 86400) * 86400;
+  // Slik det ble lagret før: samme timesum seks ganger som nedbør siden forrige måling
+  const six = Array.from({ length: 6 }, (_, i) => ({ time: H + i * 600 + 300, temp_c: 2, precip_mm: 1 }));
+  await storeObs(db, 'st-e', six);
+  await storeObs(db, 'st-o', six.map((o) => ({ ...o, precip_mm: 0.2 })));
+  await rollupHours(db, H, H + 3600);
+  const q = (st) => db.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind(st, H).first();
+  assert.equal((await q('st-e')).precip_mm, 6, 'feilen slik den var');
+  let r, runs = 0;
+  do { r = await precipFixJob(db, day + 2 * 86400); runs++; } while (!r.done && runs < 10);
+  assert.ok(r.done);
+  assert.equal((await q('st-e')).precip_mm, 1);
+  assert.equal((await q('st-o')).precip_mm, 1.2, 'nedbør siden forrige måling summeres fortsatt');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs WHERE station = ? AND precip_1h_mm = 1').bind('st-e').first()).n, 6);
+  assert.deepEqual(await precipFixJob(db, day + 3 * 86400), { done: true }, 'bare én gang');
 });

@@ -175,7 +175,7 @@ const COLS = [
   ['dir_deg', 'Retning', (v) => `${compass(v)} ${Math.round(v)}°`], ['temp_c', 'Temp', (v) => `${num(v)}°`],
   ['dewpoint_c', 'Dugg', (v) => `${num(v)}°`], ['rh_pct', 'Fukt', (v) => `${num(v, 0)} %`],
   ['pressure_hpa', 'Trykk', (v) => num(v, 1)], ['cloudbase_m', 'Skybase', (v) => `${Math.round(v)} m`],
-  ['precip_mm', 'Nedbør', (v) => num(v, 1)], ['snow_cm', 'Snø', (v) => `${Math.round(v)} cm`],
+  ['precip_mm', 'Nedbør', (v) => num(v, 1)], ['precip_1h_mm', 'Nedbør siste time', (v) => num(v, 1)], ['snow_cm', 'Snø', (v) => `${Math.round(v)} cm`],
   ['radiation_wm2', 'Stråling', (v) => `${Math.round(v)} W/m²`], ['battery_v', 'Batteri', (v) => `${num(v, 2)} V`],
 ];
 
@@ -200,6 +200,8 @@ export function renderMeasurements(root, s, rows, { from, to }) {
   if (has('rh_pct')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Luftfuktighet', unit: '%', digits: 0, series: [{ key: 'rh_pct', cls: 'rh' }] }));
   if (has('radiation_wm2')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Solinnstråling', unit: 'W/m²', digits: 0, zero: true, series: [{ key: 'radiation_wm2', cls: 'sun', area: true }] }));
   if (has('precip_mm')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Nedbør', unit: 'mm', zero: true, kind: 'bars', series: [{ key: 'precip_mm', cls: 'rain' }] }));
+  // Nedbøren den siste timen (glidende) er en linje, ikke søyler: verdiene overlapper og skal ikke leses som en sum
+  if (has('precip_1h_mm') && !has('precip_mm')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Nedbør siste time', unit: 'mm', zero: true, series: [{ key: 'precip_1h_mm', cls: 'rain' }] }));
   if (has('snow_cm')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Snødybde', unit: 'cm', digits: 0, zero: true, series: [{ key: 'snow_cm', cls: 'snow' }] }));
   if (has('battery_v')) specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Batteri på stasjonen', unit: 'V', digits: 2, series: [{ key: 'battery_v', cls: 'press' }] }));
   const total = root.querySelector('#charts').clientWidth || 600;

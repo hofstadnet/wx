@@ -130,7 +130,10 @@ const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
  */
 export function rateSite(p, hours, bias, now = Date.now()) {
   const today = osloOf(now).date, dates = [];
-  for (let i = 0; i < DAYS; i++) dates.push(osloOf(now + i * 864e5).date);
+  // Kalenderdager i norsk tid, ikke + 24 timer: døgnene ved sommertid er 23 og 25 timer, og da ble en dag hoppet over
+  // eller kom to ganger
+  const [y, m, d] = today.split('-').map(Number);
+  for (let i = 0; i < DAYS; i++) dates.push(new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
   const uniq = [...new Set(dates)];
   const out = [];
   uniq.forEach((date, lead) => {

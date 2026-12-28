@@ -57,6 +57,12 @@ test('datoer og fra-tid innenfor nivået', () => {
   assert.equal(dateAllowed(basic, '2026-12-29', now), false, 'i overmorgen');
   assert.equal(dateAllowed(all, '2024-01-01', now), true);
   assert.equal(dateAllowed(all, 'tull', now), false);
+  // Natt til vintertid (25. oktober 2026 har 25 timer): kl. 00:30 er i morgen fortsatt 26. oktober
+  const autumn = Date.UTC(2026, 9, 24, 22, 30);
+  assert.equal(osloDate(autumn), '2026-10-25');
+  assert.equal(dateAllowed(basic, '2026-10-26', autumn), true, 'i morgen ved overgangen til vintertid');
+  assert.equal(dateAllowed(basic, '2026-10-18', autumn), true, 'sju dager tilbake');
+  assert.equal(dateAllowed(basic, '2026-10-17', autumn), false);
   const s = now / 1000;
   assert.equal(clampFrom(basic, s - 30 * 86400, s), s - 7 * 86400);
   assert.equal(clampFrom(all, s - 30 * 86400, s), s - 30 * 86400);
