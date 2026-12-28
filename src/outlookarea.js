@@ -7,9 +7,10 @@
 // - «county:<navn>», «region:<navn>» eller «municipality:<navn>»: startstedene der
 // - «all»: alle startstedene brukeren ser
 // - «none» (eller ikke satt uten near): ingen startsteder, bare områdene, så siden kan be om et valg
-// - «auto» med fav=id1,id2 (høyst 20): fylket der flest av favorittene står, ellers «none». Siden bruker det når
-//   brukeren ikke har valgt selv. Området til klubben fra Flylogg (FLIGHTS.clubArea) går foran: fylket til den
-//   synlige stasjonen nærmest hovedstarten til klubben.
+// - «place:<stasjon>» med km: startstedene innenfor km fra et fast sted brukeren har valgt (huskes i nettleseren)
+// - «auto» (eller «club») med km og fav=id1,id2 (høyst 20): startstedene innenfor km (standard 50) fra hovedstarten
+//   til klubben fra Flylogg (FLIGHTS.clubArea). Uten klubb fylket der flest av favorittene står, ellers «none».
+//   Siden bruker det når brukeren ikke har valgt selv.
 // near=lat,lon&km=10–300: startstedene innenfor km, nærmest først
 //
 // areas i svaret: områdene med startsteder (navn og antall), regnet fra alle startstedene brukeren ser.
@@ -20,8 +21,6 @@ import { dateAllowed, osloDate } from './levels.js';
 
 const KINDS = ['county', 'region', 'municipality'];
 export const NEAR_KM = { min: 10, max: 300, default: 50 };
-/** Hvor langt fra hovedstarten til klubben den nærmeste stasjonen kan stå for å gi fylket. */
-const CLUB_KM = 30;
 const CLUB_TIMEOUT_MS = 1500;
 
 /** Område fra spørringen: { kind, name } | { kind: 'all' } | { kind: 'none' } | { kind: 'near', lat, lon, km }, eller null når den er ugyldig. */
@@ -38,10 +37,15 @@ export function parseArea(q) {
   const a = q.get('area');
   if (a == null || a === 'none') return { kind: 'none' };
   if (a === 'all') return { kind: 'all' };
-  if (a === 'auto') {
+  const km = q.get('km') == null ? NEAR_KM.default : Number(q.get('km'));
+  const kmOk = Number.isFinite(km) && km >= NEAR_KM.min && km <= NEAR_KM.max;
+  if (a === 'auto' || a === 'club') {
+    if (!kmOk) return null;
     const favs = (q.get('fav') || '').split(',').map((x) => x.trim()).filter((x) => /^[\w.:-]{1,64}$/.test(x)).slice(0, 20);
-    return { kind: 'auto', favs };
+    return { kind: 'auto', favs, km };
   }
+  const pl = /^place:([\w.:-]{1,64})$/.exec(a);
+  if (pl) return kmOk ? { kind: 'place', station: pl[1], km } : null;
   const m = /^(county|region|municipality):(.{1,80})$/u.exec(a);
   return m ? { kind: m[1], name: m[2] } : null;
 }
@@ -60,14 +64,18 @@ export function outlookForArea(outlook, meta, area, { lim, now = Date.now(), clu
   const sites = (Array.isArray(outlook?.sites) ? outlook.sites : []).filter((s) => meta.has(s.station));
   const known = sites.map((s) => ({ ...meta.get(s.station) }));
   const areas = Object.fromEntries(KINDS.map((k) => [k === 'county' ? 'counties' : k === 'region' ? 'regions' : 'municipalities', facet(known, k)]));
+  // Klubben: en radius rundt hovedstarten (standard 50 km), ikke hele fylket. Et fast sted går foran (valgt i siden).
+  let echo = null;
+  if (area.kind === 'place') {
+    const site = sites.find((x) => x.station === area.station);
+    const m = meta.get(area.station);
+    const at = site && Number.isFinite(site.lat) ? site : m && Number.isFinite(m.lat) ? m : null;
+    if (at) { echo = { kind: 'place', station: area.station, name: site?.name || null, km: area.km }; area = { kind: 'near', lat: at.lat, lon: at.lon, km: area.km }; }
+    else area = { kind: 'auto', favs: [], km: area.km }; // stedet finnes ikke eller er skjult: som uten valg
+  }
   if (area.kind === 'auto' && Number.isFinite(club?.lat) && Number.isFinite(club?.lon)) {
-    let best = null;
-    for (const m of meta.values()) {
-      if (!m.county || !Number.isFinite(m.lat) || !Number.isFinite(m.lon)) continue;
-      const d = distanceKm(club, m);
-      if (d <= CLUB_KM && (!best || d < best.d)) best = { d, county: m.county };
-    }
-    if (best && known.some((k) => k.county === best.county)) area = { kind: 'county', name: best.county, auto: true, from: 'club' };
+    echo = { kind: 'club', km: area.km, name: club.name || null, auto: true, from: 'club' };
+    area = { kind: 'near', lat: club.lat, lon: club.lon, km: area.km };
   }
   if (area.kind === 'auto') {
     const n = new Map();
@@ -85,7 +93,8 @@ export function outlookForArea(outlook, meta, area, { lim, now = Date.now(), clu
   } else chosen = sites.filter((s) => meta.get(s.station)[area.kind] === area.name);
   const today = osloDate(now);
   const trim = (s) => (lim ? { ...s, days: (s.days || []).filter((d) => d.date < today || dateAllowed(lim, d.date, now)) } : s);
-  const echo = area.kind === 'near' ? { kind: 'near', km: area.km } : area;
+  if (!echo) echo = area.kind === 'near' ? { kind: 'near', km: area.km } : area;
+  areas.places = sites.map((x) => ({ station: x.station, name: x.name || x.station })).sort((a, b) => a.name.localeCompare(b.name, 'nb'));
   return { ...outlook, sites: chosen.map(trim), area: echo, areas };
 }
 
@@ -102,6 +111,6 @@ export async function clubOf(env, user) {
   let t;
   try {
     const r = await Promise.race([env.FLIGHTS.clubArea(user.email), new Promise((res) => { t = setTimeout(() => res(null), CLUB_TIMEOUT_MS); })]);
-    return r && Number.isFinite(r.lat) && Number.isFinite(r.lon) ? { lat: r.lat, lon: r.lon } : null;
+    return r && Number.isFinite(r.lat) && Number.isFinite(r.lon) ? { lat: r.lat, lon: r.lon, name: typeof r.name === 'string' ? r.name.slice(0, 80) : null } : null;
   } catch { return null; } finally { clearTimeout(t); }
 }

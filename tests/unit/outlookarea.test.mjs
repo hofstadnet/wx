@@ -20,7 +20,7 @@ test('parseArea: gyldige og ugyldige valg', () => {
   assert.equal(parseArea(q('near=68.80,16.50&km=5000')), null);
   assert.equal(parseArea(q('near=x')), null);
   assert.equal(parseArea(q('area=land:Noe')), null);
-  assert.deepEqual(parseArea(q('area=auto&fav=a,b,<x>')), { kind: 'auto', favs: ['a', 'b'] });
+  assert.deepEqual(parseArea(q('area=auto&fav=a,b,<x>')), { kind: 'auto', favs: ['a', 'b'], km: 50 });
 });
 
 test('outlookForArea: bare synlige startsteder, områdene telles, og ingen er startvalget', () => {
@@ -39,9 +39,9 @@ test('outlookForArea: nær meg gir avstand, nærmest først, og ekkoer ikke posi
 });
 
 test('outlookForArea: auto velger fylket med flest favoritter, ellers ingen', () => {
-  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['c', 'x', 'a'] }).area, { kind: 'county', name: 'Sørfylket', auto: true, from: 'favorites' });
-  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: [] }).area, { kind: 'none', auto: true });
-  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['skjult'] }).area, { kind: 'none', auto: true });
+  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['c', 'x', 'a'], km: 50 }).area, { kind: 'county', name: 'Sørfylket', auto: true, from: 'favorites' });
+  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: [], km: 50 }).area, { kind: 'none', auto: true });
+  assert.deepEqual(outlookForArea(OUT, META, { kind: 'auto', favs: ['skjult'], km: 50 }).area, { kind: 'none', auto: true });
 });
 
 test('svaret følger skjemaet for flyværet', async () => {
@@ -52,22 +52,32 @@ test('svaret følger skjemaet for flyværet', async () => {
   const check = ajv.compile(JSON.parse(readFileSync(new URL('../../schema/v1/outlook.json', import.meta.url))));
   const base = { generated: '2026-12-27T06:00:00Z', limits: { WIND_MAX: 6 }, hours: [10, 18], sites: [{ station: 'a', name: 'A', lat: 68.8, lon: 16.5, elevation_m: 500, sectors: [], days: [] }] };
   const meta = new Map([['a', { county: 'Nordfylket', region: null, municipality: 'Testby' }]]);
-  for (const area of [{ kind: 'all' }, { kind: 'near', lat: 68.8, lon: 16.5, km: 50 }, { kind: 'auto', favs: ['a'] }]) {
+  for (const area of [{ kind: 'all' }, { kind: 'near', lat: 68.8, lon: 16.5, km: 50 }, { kind: 'auto', favs: ['a'], km: 50 }]) {
     const r = outlookForArea(base, meta, area);
     assert.ok(check(r), JSON.stringify(check.errors));
   }
 });
 
-test('outlookForArea: klubbens område går foran favorittene', () => {
-  const meta = new Map([...META].map(([k, v]) => [k, { ...v, lat: k === 'c' ? 60.0 : 68.8, lon: k === 'c' ? 10.0 : 16.5 }]));
-  assert.deepEqual(outlookForArea(OUT, meta, { kind: 'auto', favs: ['c'] }, { club: { lat: 68.85, lon: 16.55 } }).area, { kind: 'county', name: 'Nordfylket', auto: true, from: 'club' });
-  assert.equal(outlookForArea(OUT, meta, { kind: 'auto', favs: ['c'] }, { club: { lat: 50, lon: 5 } }).area.from, 'favorites', 'for langt unna');
-  assert.equal(outlookForArea(OUT, meta, { kind: 'county', name: 'Sørfylket' }, { club: { lat: 68.85, lon: 16.55 } }).area.name, 'Sørfylket', 'eget valg går foran');
+test('outlookForArea: rundt klubbens hovedstart, et fast sted går foran, og favorittene uten klubb', () => {
+  const club = { lat: 68.85, lon: 16.55, name: 'Klubbstart' };
+  const r = outlookForArea(OUT, META, { kind: 'auto', favs: ['c'], km: 50 }, { club });
+  assert.deepEqual(r.area, { kind: 'club', km: 50, name: 'Klubbstart', auto: true, from: 'club' });
+  assert.deepEqual(r.sites.map((s) => s.station).sort(), ['a', 'b']);
+  assert.ok(!JSON.stringify(r.area).includes('68.85'), 'posisjonen gis ikke tilbake');
+  assert.equal(outlookForArea(OUT, META, { kind: 'auto', favs: ['c'], km: 50 }, { club: { lat: 50, lon: 5 } }).sites.length, 0, 'ingen startsteder rundt klubben');
+  assert.equal(outlookForArea(OUT, META, { kind: 'auto', favs: ['c'], km: 50 }).area.from, 'favorites', 'uten klubb');
+  const p = outlookForArea(OUT, META, { kind: 'place', station: 'c', km: 25 }, { club });
+  assert.deepEqual(p.area, { kind: 'place', station: 'c', name: 'c', km: 25 });
+  assert.deepEqual(p.sites.map((s) => s.station), ['c']);
+  assert.equal(outlookForArea(OUT, META, { kind: 'place', station: 'skjult', km: 25 }).area.kind, 'none', 'skjult sted gir ikke posisjon');
+  assert.deepEqual(r.areas.places.map((x) => x.station), ['a', 'b', 'c']);
+  assert.deepEqual(parseArea(q('area=place:c&km=25')), { kind: 'place', station: 'c', km: 25 });
+  assert.equal(parseArea(q('area=club&km=5')), null);
 });
 
 test('clubOf: bare posisjonen, null ved feil eller treg svar', async () => {
   const { clubOf } = await import('../../src/outlookarea.js');
-  assert.deepEqual(await clubOf({ FLIGHTS: { clubArea: async () => ({ club: 'k', site: 's', name: 'n', lat: 1, lon: 2 }) } }, { email: 'a@example.invalid' }), { lat: 1, lon: 2 });
+  assert.deepEqual(await clubOf({ FLIGHTS: { clubArea: async () => ({ club: 'k', site: 's', name: 'n', lat: 1, lon: 2 }) } }, { email: 'a@example.invalid' }), { lat: 1, lon: 2, name: 'n' });
   assert.equal(await clubOf({ FLIGHTS: { clubArea: async () => { throw new Error('x'); } } }, { email: 'a@example.invalid' }), null);
   assert.equal(await clubOf({ FLIGHTS: { clubArea: async () => null } }, { email: 'a@example.invalid' }), null);
   assert.equal(await clubOf({}, { email: 'a@example.invalid' }), null);

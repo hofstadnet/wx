@@ -110,8 +110,9 @@ export function staleText(d, date, today = osloDate(), now = Date.now()) {
 }
 
 // Området som vises. Valget huskes i nettleseren (wx.flyvaerArea), aldri posisjonen: «Nær meg» lagrer bare at det
-// er valgt og avstanden, og posisjonen spørres om igjen ved neste besøk. Uten eget valg velger API-et fylket der
-// flest av favorittene står (area=auto), ellers bes brukeren velge. «Alle startsteder» er et valg, ikke start.
+// er valgt og avstanden, og posisjonen spørres om igjen ved neste besøk. Et fast sted (startsted) huskes som id. Uten
+// eget valg viser API-et startstedene rundt hovedstarten til klubben (area=auto), ellers fylket der flest av favorittene
+// står, ellers bes brukeren velge. Valget er ett lite JSON-objekt, så det kan flyttes til Konto senere. «Alle startsteder» er et valg, ikke start.
 const AREA_KEY = 'wx.flyvaerArea';
 const KIND_LABEL = { counties: 'Fylke', regions: 'Region', municipalities: 'Kommune' };
 const KIND_OF = { counties: 'county', regions: 'region', municipalities: 'municipality' };
@@ -128,26 +129,31 @@ export function areaQuery(choice, pos, favList = []) {
   if (choice?.kind === 'near' && pos) { p.set('near', `${pos.lat.toFixed(2)},${pos.lon.toFixed(2)}`); p.set('km', String(choice.km || 50)); }
   else if (choice?.kind === 'all') p.set('area', 'all');
   else if (['county', 'region', 'municipality'].includes(choice?.kind) && choice.name) p.set('area', `${choice.kind}:${choice.name}`);
-  else { p.set('area', 'auto'); if (favList.length) p.set('fav', favList.join(',')); }
+  else if (choice?.kind === 'place' && choice.station) { p.set('area', `place:${choice.station}`); p.set('km', String(choice.km || 50)); }
+  else {
+    p.set('area', 'auto');
+    if (choice?.kind === 'club' && choice.km) p.set('km', String(choice.km));
+    if (favList.length) p.set('fav', favList.join(','));
+  }
   return `api/v1/outlook?${p}`;
 }
 
+const RADIUS = new Set(['near', 'club', 'place']);
 function fillAreas(d) {
   const pick = $('#ol-area-pick'), a = d.area || {};
-  const opts = [el('option', null, 'Velg område …'), el('option', null, 'Alle startsteder')];
-  opts[0].value = 'none'; opts[1].value = 'all';
-  if (a.kind === 'near') { const o = el('option', null, `Nær meg (${a.km} km)`); o.value = 'near'; opts.push(o); }
-  for (const k of ['counties', 'regions', 'municipalities']) {
-    const list = d.areas?.[k] || [];
-    if (!list.length) continue;
-    const g = el('optgroup'); g.label = KIND_LABEL[k];
-    for (const x of list) { const o = el('option', null, `${x.name} (${x.count})`); o.value = `${KIND_OF[k]}:${x.name}`; g.append(o); }
-    opts.push(g);
-  }
+  const opt = (value, text) => { const o = el('option', null, text); o.value = value; return o; };
+  const opts = [opt('none', 'Velg område …'),
+    opt('auto', a.kind === 'club' ? `Rundt klubben${a.name ? ` (${a.name})` : ''}` : 'Rundt klubben (ellers favorittene)'),
+    opt('all', 'Alle startsteder')];
+  if (a.kind === 'near') opts.push(opt('near', 'Nær meg'));
+  const group = (label, list) => { if (!list.length) return; const g = el('optgroup'); g.label = label; g.append(...list); opts.push(g); };
+  group('Fast sted', (d.areas?.places || []).map((x) => opt(`place:${x.station}`, x.name)));
+  for (const k of ['counties', 'regions', 'municipalities']) group(KIND_LABEL[k], (d.areas?.[k] || []).map((x) => opt(`${KIND_OF[k]}:${x.name}`, `${x.name} (${x.count})`)));
   pick.replaceChildren(...opts);
-  pick.value = a.kind === 'near' ? 'near' : a.kind === 'all' || a.kind === 'none' ? a.kind : `${a.kind}:${a.name}`;
-  $('#ol-km').hidden = a.kind !== 'near';
-  if (a.kind === 'near') $('#ol-km').value = String(a.km);
+  pick.value = a.kind === 'near' ? 'near' : a.kind === 'club' ? 'auto' : a.kind === 'place' ? `place:${a.station}`
+    : a.kind === 'all' || a.kind === 'none' ? a.kind : `${a.kind}:${a.name}`;
+  $('#ol-km').hidden = !RADIUS.has(a.kind);
+  if (RADIUS.has(a.kind)) $('#ol-km').value = String(a.km);
   $('#ol-near').setAttribute('aria-pressed', String(a.kind === 'near'));
 }
 
@@ -193,13 +199,22 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       const v = e.target.value;
       if (v === 'near') return;
       here = null;
-      if (v === 'none') store.set(null);
+      const km = Number($('#ol-km').value) || 50;
+      if (v === 'none' || v === 'auto') store.set(null);
       else if (v === 'all') store.set({ kind: 'all' });
+      else if (v.startsWith('place:')) store.set({ kind: 'place', station: v.slice(6), km });
       else { const i = v.indexOf(':'); store.set({ kind: v.slice(0, i), name: v.slice(i + 1) }); }
       load();
     });
     $('#ol-near').addEventListener('click', () => askPosition(false));
-    $('#ol-km').addEventListener('change', () => { if (store.get()?.kind === 'near') { store.set({ kind: 'near', km: Number($('#ol-km').value) }); load(); } });
+    $('#ol-km').addEventListener('change', () => {
+      const km = Number($('#ol-km').value), c = store.get(), shown = data?.area?.kind;
+      if (c?.kind === 'near' || c?.kind === 'place') store.set({ ...c, km });
+      else if (!c && shown === 'club') store.set({ kind: 'club', km });
+      else if (c?.kind === 'club') store.set(km === 50 ? null : { kind: 'club', km });
+      else return;
+      load();
+    });
     load();
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });

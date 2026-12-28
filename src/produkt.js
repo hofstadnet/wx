@@ -7,6 +7,10 @@
 // - Ingen kildenavn: radene har bare stasjonens navn, som også vises i Været.
 
 import { dateAllowed, limitsOf, osloDate, hasRight } from './levels.js';
+import { distanceKm } from './api.js';
+
+/** Radiusen rundt hovedstarten til klubben på kortet, som standardvalget på Flyvær. */
+const CLUB_RADIUS_KM = 50; // NEAR_KM.default i src/outlookarea.js (ikke importert: den importerer api.js)
 
 export const PRODUKT_VERSION = 1;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -105,19 +109,21 @@ const dayLabel = (date, today) => {
 const scoreTone = (p) => (p >= 60 ? 'ok' : p >= 30 ? 'warn' : 'calm');
 
 /** Kortet med flyværet: beste dag per startsted, favorittene først. null når varselet mangler. */
-export function outlookCard(outlook, { visible, favs, lim, now = Date.now() }) {
+export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), club = null }) {
   if (!outlook || !Array.isArray(outlook.sites)) return null;
   const today = osloDate(now), fav = new Set(favs);
   const best = [];
   for (const site of outlook.sites) {
     if (!visible.has(site.station)) continue;
+    // Med klubb: bare startstedene rundt hovedstarten, som standardvalget på Flyvær
+    if (club && !(Number.isFinite(site.lat) && distanceKm(club, site) <= CLUB_RADIUS_KM)) continue;
     const days = (site.days || []).filter((d) => d.score != null && d.date >= today && dateAllowed(lim, d.date, now));
     if (!days.length) continue;
     const top = days.reduce((a, b) => (b.score > a.score ? b : a));
     best.push({ site, day: top, fav: fav.has(site.station) });
   }
   best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
-  const base = { id: 'flyvaer', title: 'Flyvær de neste dagene', priority: 60, href: 'flyvaer' };
+  const base = { id: 'flyvaer', title: club ? `Flyvær rundt ${club.name || 'klubben'}` : 'Flyvær de neste dagene', priority: 60, href: 'flyvaer' };
   const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
   if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: 'Ingen dager innenfor grensene ved startstedene de neste dagene.' };
   return {
@@ -130,7 +136,7 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now() }) {
  * Kortene til «I dag»: toppkortet «flybart på favoritt nå» (bare når det gjelder), favorittene nå og flyværet.
  * list: stasjonene brukeren ser. outlook: flyværet fra varselmodulen, eller null.
  */
-export function cards(user, list, { favs = [], outlook = null, now = Date.now() } = {}) {
+export function cards(user, list, { favs = [], outlook = null, now = Date.now(), club = null } = {}) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, cards: [] };
   const byId = new Map(list.map((s) => [s.id, s]));
   const mine = favs.map((id) => byId.get(id)).filter(Boolean);
@@ -155,7 +161,7 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now() 
   } else {
     out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
   }
-  const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now });
+  const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now, club });
   if (ol) out.push(ol);
   return { v: PRODUKT_VERSION, cards: out.slice(0, 3) };
 }

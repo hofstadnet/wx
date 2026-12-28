@@ -1430,3 +1430,19 @@ test('ingen innzooming i felt på mobil: minst 16 px, og zoom er ikke sperret', 
     expect(await page.getAttribute('meta[name=viewport]', 'content'), path).not.toMatch(/maximum-scale|user-scalable/);
   }
 });
+
+test('flyværet: starter rundt klubbens hovedstart, og et fast sted huskes og går foran', async ({ page, api }) => {
+  api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-area-pick option:checked')).toHaveText('Rundt klubben (Klubbstarten)');
+  await expect(page.locator('#ol-km')).toBeVisible();
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await page.locator('#ol-km').selectOption('25');
+  await expect.poll(() => api.state.outlookAsked.at(-1)).toContain('km=25');
+  await page.locator('#ol-area-pick').selectOption('place:testfjell');
+  await expect(page.locator('#ol-list .ol-row').first()).toContainText('Testfjellet');
+  await page.reload();
+  await expect(page.locator('#ol-area-pick')).toHaveValue('place:testfjell');
+  expect(api.state.outlookAsked.at(-1)).toContain('area=place%3Atestfjell');
+  expect(await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'))).toBe('{"kind":"place","station":"testfjell","km":25}');
+});

@@ -340,11 +340,16 @@
             "county",
             "region",
             "municipality",
-            "near"
+            "near",
+            "club",
+            "place"
           ]
         },
         "name": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "km": {
           "type": "number"
@@ -358,6 +363,9 @@
             "favorites"
           ],
           "description": "Hva auto valgte fra"
+        },
+        "station": {
+          "type": "string"
         }
       }
     },
@@ -427,6 +435,26 @@
               "count": {
                 "type": "integer",
                 "minimum": 1
+              }
+            }
+          }
+        },
+        "places": {
+          "type": "array",
+          "description": "Startstedene brukeren ser, til valget av fast sted",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "station",
+              "name"
+            ],
+            "properties": {
+              "station": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
               }
             }
           }
