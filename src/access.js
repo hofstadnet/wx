@@ -5,21 +5,33 @@
 // til API-et må ha en gyldig JWT i hodet Cf-Access-Jwt-Assertion, med riktig utsteder, mottaker (aud) og utløp.
 //
 // Hvem som har tilgang:
-// - OWNER_EMAIL: eieren, som også kan legge inn stasjoner og kilder.
-// - Flylogg avgjør for alle andre, over service binding (FLIGHTS.hasWeatherAccess). Da finnes det bare én
-//   tilgangsliste. Uten bindingen slipper bare eieren og adressene i ALLOWED_USERS inn.
+// - OWNER_EMAIL: eieren, som også kan legge inn stasjoner og kilder. Eieren slipper alltid inn.
+// - Den felles kontoen (hofstadnet/account) avgjør for alle andre, over service binding (ACCOUNT.access(email,
+//   'vaeret')). Det finnes ingen annen tilgangsliste. Mangler bindingen, eller svarer ikke Konto, slipper bare eieren inn.
 // Alle verdiene er hemmeligheter (wrangler secret). Ingen adresser står i repoet.
+//
+// Nøklene til Access hentes med tidsavbrudd (CERT_TIMEOUT_MS) og huskes i en time. En JWT med ukjent nøkkel (kid) gir
+// høyst én ny henting i minuttet (CERT_RETRY_MS), så påfunne nøkler ikke gir et kall til Access for hver forespørsel.
 
 const CERT_TTL_MS = 60 * 60 * 1000;
-let certCache = { at: 0, team: '', keys: new Map() };
+export const CERT_TIMEOUT_MS = 5000;
+export const CERT_RETRY_MS = 60 * 1000;
+// at: når nøklene sist ble hentet. tried: når de sist ble forsøkt hentet, også uten hell.
+let certCache = { at: 0, tried: 0, team: '', keys: new Map() };
+/** Bare for testene. */
+export const clearCertCache = () => { certCache = { at: 0, tried: 0, team: '', keys: new Map() }; };
 
 const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const decodeJson = (s) => JSON.parse(new TextDecoder().decode(b64url(s)));
 
 async function keysFor(team, kid) {
   const now = Date.now();
-  if (certCache.team !== team || now - certCache.at > CERT_TTL_MS || (kid && !certCache.keys.has(kid))) {
-    const r = await fetch(`https://${team}/cdn-cgi/access/certs`);
+  const fresh = certCache.team === team && now - certCache.at <= CERT_TTL_MS;
+  // Ukjent nøkkel med ferske nøkler: hent igjen bare når det er gått et minutt siden forrige forsøk
+  if (fresh && (!kid || certCache.keys.has(kid) || now - certCache.tried < CERT_RETRY_MS)) return certCache.keys;
+  certCache.tried = now;
+  try {
+    const r = await fetch(`https://${team}/cdn-cgi/access/certs`, { signal: AbortSignal.timeout(CERT_TIMEOUT_MS) });
     if (!r.ok) throw new Error('Fikk ikke hentet nøklene til Access');
     const { keys } = await r.json();
     const map = new Map();
@@ -27,7 +39,11 @@ async function keysFor(team, kid) {
       if (jwk.kty !== 'RSA') continue;
       map.set(jwk.kid, await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
     }
-    certCache = { at: now, team, keys: map };
+    certCache = { at: now, tried: now, team, keys: map };
+  } catch (e) {
+    // Har vi ferske nøkler, gjelder de fortsatt (den ukjente nøkkelen avvises). Ellers kan ingen JWT sjekkes.
+    if (fresh) return certCache.keys;
+    throw e;
   }
   return certCache.keys;
 }
@@ -60,7 +76,7 @@ export async function accessEmail(req, env) {
 const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 /**
- * Gir { email, owner } for innlogget bruker med tilgang, ellers null. Svarer ikke Flylogg, gis { unavailable: true }:
+ * Gir { email, owner, … } for innlogget bruker med tilgang, ellers null. Svarer ikke Konto, gis { unavailable: true }:
  * da er tilgangen ukjent, ikke avslått. Ingen data gis ut, men siden sier at tilgangen ikke kan sjekkes akkurat nå, i
  * stedet for at brukeren ikke har tilgang. En tidligere avgjørelse huskes ikke.
  */
@@ -77,38 +93,28 @@ const kontoCache = new Map();
 /** Bare for testene. */
 export const clearKontoCache = () => kontoCache.clear();
 
-/** Gir { email, owner } når adressen har tilgang nå, ellers null. Brukes også for tokenene (src/tokenapi.js). */
-// strict: kast når Flylogg ikke svarer, i stedet for å gi null. Ryddingen av tokener (src/tokenapi.js) bruker det, så en
-// midlertidig feil aldri sletter noe.
+/**
+ * Gir { email, owner, level, rights, deny } når adressen har tilgang nå, ellers null. Eieren alltid, alle andre bare
+ * med et ja fra Konto. strict: kast når Konto ikke svarer, i stedet for å gi null, så userFor kan skille «ukjent» fra
+ * «nei».
+ */
 export async function accessFor(email, env, { strict = false } = {}) {
   email = String(email || '').toLowerCase();
   if (!email) return null;
-  const owner = list(env.OWNER_EMAIL).includes(email);
-  if (owner) return { email, owner };
-  // Den felles kontoen (hofstadnet/account) avgjør når bindingen ACCOUNT finnes. Et ja huskes høyst 60 s, et nei
-  // huskes ikke. Svarer ikke Konto, slipper bare eieren inn (over), aldri flere.
-  if (env.ACCOUNT?.access) {
-    const hit = kontoCache.get(email);
-    if (hit && Date.now() - hit.at < KONTO_TTL_MS) return hit.user;
-    let r;
-    try { r = await env.ACCOUNT.access(email, 'vaeret'); } catch (e) { if (strict) throw e; return null; }
-    if (!r?.ok) { if (strict) throw new Error('Konto svarer ikke'); return null; }
-    if (!r.allowed) { kontoCache.delete(email); return null; }
-    const user = { email, owner: false, level: r.level?.id || 'basic', rights: Array.isArray(r.rights) ? r.rights : [], deny: Array.isArray(r.deny) ? r.deny : [] };
-    if (kontoCache.size > 500) kontoCache.clear();
-    kontoCache.set(email, { at: Date.now(), user });
-    return user;
-  }
-  // Før Konto: Flylogg har tilgangslisten når bindingen FLIGHTS finnes. ALLOWED_USERS gjelder bare uten den (lokalt).
-  if (env.FLIGHTS?.hasWeatherAccess) {
-    try { if (await env.FLIGHTS.hasWeatherAccess(email)) return { email, owner: false }; } catch (e) {
-      // Flylogg svarer ikke: ingen tilgang nå
-      if (strict) throw e;
-    }
-    return null;
-  }
-  if (list(env.ALLOWED_USERS).includes(email)) return { email, owner };
-  return null;
+  if (list(env.OWNER_EMAIL).includes(email)) return { email, owner: true };
+  // Uten bindingen ACCOUNT (lokalt og i testene) slipper bare eieren inn
+  if (!env.ACCOUNT?.access) return null;
+  // Et ja huskes høyst 60 s, et nei huskes ikke. Svarer ikke Konto, slipper bare eieren inn (over), aldri flere.
+  const hit = kontoCache.get(email);
+  if (hit && Date.now() - hit.at < KONTO_TTL_MS) return hit.user;
+  let r;
+  try { r = await env.ACCOUNT.access(email, 'vaeret'); } catch (e) { if (strict) throw e; return null; }
+  if (!r?.ok) { if (strict) throw new Error('Konto svarer ikke'); return null; }
+  if (!r.allowed) { kontoCache.delete(email); return null; }
+  const user = { email, owner: false, level: r.level?.id || 'basic', rights: Array.isArray(r.rights) ? r.rights : [], deny: Array.isArray(r.deny) ? r.deny : [] };
+  if (kontoCache.size > 500) kontoCache.clear();
+  kontoCache.set(email, { at: Date.now(), user });
+  return user;
 }
 
 /** Skriving krever JSON og at nettleseren sier at forespørselen kommer fra samme opprinnelse (eller ikke sier noe).

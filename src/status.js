@@ -134,7 +134,6 @@ export async function measure(db, at = nowS()) {
     obsDay: await count(`SELECT COUNT(*) AS n ${OBS_SINCE} AND o.time >= ?`, at - DAY),
     obsHour: await count('SELECT COUNT(*) AS n FROM obs_hour'),
     modelDays: await count('SELECT COUNT(*) AS n FROM model_days'),
-    tokens: await count('SELECT COUNT(*) AS n FROM api_tokens'),
   };
   const cut = dayOf(at - KEEP_DAYS * DAY);
   await db.batch([
@@ -308,15 +307,11 @@ export const DETAIL_DAYS = 30;
 
 /**
  * Detaljene til grafene og den samlede loggen i Avansert på statussiden (detail i hofstadnet-status/1). Bygd av det
- * status() alt har lest, pluss tokenene som er laget siste 30 dager (uten navn eller e-post: bare om det var eieren).
+ * status() alt har lest. Tokenene lages i Konto, så de er ikke med her.
  */
 export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
   const from = dayOf(at - DETAIL_DAYS * DAY);
-  const owners = String(owner || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
-  const { results: tokens } = await db.prepare('SELECT email, created_at FROM api_tokens WHERE created_at >= ? ORDER BY created_at DESC LIMIT 50')
-    .bind((at - DETAIL_DAYS * DAY) * 1000).all();
   const events = [
-    ...tokens.map((t) => ({ at: new Date(t.created_at).toISOString(), kind: 'audit', action: 'token.create', by: owners.includes(String(t.email).toLowerCase()) ? 'owner' : 'user' })),
     ...s.jobs.filter((j) => j.error && j.at >= at - DETAIL_DAYS * DAY).map((j) => ({ at: iso(j.at), kind: 'error', action: `job.${j.id}`, by: 'system' })),
     // last_error i metrics_api er sekunder
     ...s.api.filter((a) => a.lastError && a.lastError >= at - 7 * DAY).map((a) => ({ at: iso(a.lastError), kind: 'error', action: `api.${a.area}`.slice(0, 41), by: 'system' })),

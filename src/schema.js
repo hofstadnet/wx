@@ -7,7 +7,7 @@
 //   enabled er 0 til det er avklart at kilden kan hentes (for private stasjoner: et ja fra eieren).
 // - obs: målingene i enhetene fra datakontrakten, én rad per stasjon og tid (UTC-sekunder).
 // - model_days og model_need: modellværet per rute og dag, og køen (src/model.js).
-// - api_tokens: tokenene til API-et og MCP (src/tokenapi.js).
+// - konto_token_calls: dagskvoten for tokenene fra den felles kontoen (src/tokenapi.js).
 // - cameras: webkameraene ved stasjonene (src/cameras.js). Adressene ligger bare her.
 
 const TABLES = [
@@ -61,11 +61,6 @@ const TABLES = [
   // Dagene som skal hentes. prio 1: noen venter på dem. tries: kall som ikke ga data.
   `CREATE TABLE IF NOT EXISTS model_need (cell TEXT NOT NULL, date TEXT NOT NULL, prio INTEGER NOT NULL DEFAULT 0,
     tries INTEGER NOT NULL DEFAULT 0, at INTEGER, PRIMARY KEY (cell, date)) WITHOUT ROWID`,
-  // Tokenene til API-et og MCP (src/tokenapi.js). Bare SHA-256 av tokenet lagres. email er den som lagde det, og
-  // tilgangen sjekkes på nytt på hvert kall. calls er bruken i døgnet calls_day (UTC). Tider i millisekunder.
-  `CREATE TABLE IF NOT EXISTS api_tokens (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, hash TEXT NOT NULL UNIQUE,
-    hint TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_used INTEGER, calls_day TEXT, calls INTEGER)`,
-  `CREATE INDEX IF NOT EXISTS api_tokens_email ON api_tokens (email)`,
   // Dagskvoten for tokenene fra den felles kontoen (hn_…, src/tokenapi.js). id er tokenets id hos Konto, ikke tokenet.
   `CREATE TABLE IF NOT EXISTS konto_token_calls (id TEXT PRIMARY KEY, day TEXT NOT NULL, calls INTEGER NOT NULL) WITHOUT ROWID`,
   // Driftsstatus (src/status.js): svartider og feil i API-et per dag og del, hentingene per format, hvor ferske kildene
@@ -191,9 +186,12 @@ const INDEXES = [
   `CREATE INDEX IF NOT EXISTS backfill_todo ON backfill (done, prio, start)`,
 ];
 
-// Indekser som er tatt bort. obs_time (obs etter tid) kostet én ekstra skrevet rad per måling. Spørringene på et
-// tidsrom går i stedet stasjon for stasjon i primærnøkkelen (station, time), se OBS_SINCE i src/history.js.
-const DROPPED = [`DROP INDEX IF EXISTS obs_time`];
+// Indekser og tabeller som er tatt bort:
+// - obs_time (obs etter tid) kostet én ekstra skrevet rad per måling. Spørringene på et tidsrom går i stedet stasjon
+//   for stasjon i primærnøkkelen (station, time), se OBS_SINCE i src/history.js.
+// - api_tokens: de egne tokenene (wxt_…), med e-postadressen til den som lagde dem. Været lager ikke tokener lenger
+//   (tokenene kommer fra Konto), og tabellen var tom i drift da den ble tatt bort (desember 2026).
+const DROPPED = [`DROP INDEX IF EXISTS obs_time`, `DROP TABLE IF EXISTS api_tokens`];
 
 // Én gang per database og isolat. Bare at skjemaet ER sjekket huskes, aldri et løfte som venter: et løfte som startes
 // i ett kall (cron, RPC fra varselmodulen, en forespørsel) og deles med andre, henger for alltid hvis det første kallet

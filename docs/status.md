@@ -53,7 +53,7 @@ adresser eller feiltekst.
   snitt per dag, 30 dager), `areas_7d` (per del av API-et), `size_days`, `harvest_days` (wx), `jobs` (per jobb: tilstand,
   sist kjørt, sist i orden, neste, tid, antall, takt og kort feiltekst uten adresser) og `events` (revisjon og feil:
   tid, type, handling og om det var eieren, en bruker eller systemet; aldri navn, e-post eller innhold). wx sender
-  tokenene som er laget siste 30 dager (`token.create`), jobber som feiler (`job.<id>`) og 5xx i API-et (`api.<del>`).
+  jobber som feiler (`job.<id>`) og 5xx i API-et (`api.<del>`). Tokenene lages i Konto, så wx sender ikke `token.create`.
   Bare `id` og `state` er påkrevd i `jobs`, så nye tjenester kan begynne enkelt.
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations

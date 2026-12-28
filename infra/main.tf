@@ -142,7 +142,7 @@ resource "cloudflare_zero_trust_access_application" "site" {
   }]
 }
 
-# API-et og MCP med token (wxt_, beslutning 0010) må nås av programmer uten innlogging i nettleseren. Access slipper
+# API-et og MCP med token (hn_ fra Konto, beslutning 0010) må nås av programmer uten innlogging i nettleseren. Access slipper
 # /api/token/ og /api/mcp forbi; den mer spesifikke stien vinner over /api. Workeren godtar bare Bearer-token der og
 # avviser alt annet selv (src/tokenapi.js). Uten token kommer ingenting ut.
 resource "cloudflare_zero_trust_access_policy" "token_bypass" {

@@ -520,7 +520,6 @@ body.logged-out > :not(#login) { display: none !important; }
 /* API og MCP (tokener.html) */
 .api-page pre { white-space: pre-wrap; word-break: break-all; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface-2); font-family: var(--mono); font-size: 13px; }
 .api-page code { font-family: var(--mono); font-size: 0.92em; }
-.api-page #all-tokens { box-shadow: none; border: 0; padding: 0; background: none; }
 /* Tabellen rulles i egen ramme, så overskriften blir stående */
 .st-table-wrap { max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overflow: auto; overscroll-behavior: contain; }
 .st-table thead th { z-index: 2; }

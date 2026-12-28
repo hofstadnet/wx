@@ -17,7 +17,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "dev": { "ip": "127.0.0.1", "port": 4342, "local_protocol": "http", "host": "localhost" },
-  // Fra publiseringen (ci.yml): OWNER_EMAIL, ALLOWED_USERS, USER_AGENT fra miljøet production, ACCESS_TEAM_DOMAIN fra
+  // Fra publiseringen (ci.yml): OWNER_EMAIL og USER_AGENT fra miljøet production, ACCESS_TEAM_DOMAIN fra
   // repovariabelen, og ACCESS_AUD og database_id hentet fra Cloudflare.
   "d1_databases": [
     // database_id fra «tofu output d1_database_id» i infra/
@@ -32,13 +32,13 @@
     // Sikkerhetskopiene (src/backup.js), låst i 30 dager (infra/main.tf)
     { "binding": "BACKUP", "bucket_name": "wx-backup" }
   ],
-  // Tilgangen: Flylogg svarer ja eller nei på om en adresse har tilgang (FlightsAccess.hasWeatherAccess), så det bare
-  // finnes én tilgangsliste (src/access.js)
+  // FLIGHTS: Flylogg (schema/rpc/FlightsAccess.json), for startstedene ved en stasjon (src/takeoffs.js) og området til
+  // klubben (src/outlookarea.js). Tilgangen avgjøres bare av Konto (ACCOUNT, src/access.js).
   // FC: varselmodulen (fc/, beslutning 0011), egen Worker med egen database. Publiseres før wx.
   // STATUS: den felles statussiden (Workeren hofstadnet-status), som får sammendraget hvert femte minutt (src/status.js,
   // docs/status.md, beslutning 0012)
   "services": [
-    // Den felles kontoen (hofstadnet/account): tilgang og /konto/ (src/access.js, src/konto.js)
+    // Den felles kontoen (hofstadnet/account): tilgang, tokenene og /konto/ (src/access.js, src/tokenapi.js, src/konto.js)
     { "binding": "ACCOUNT", "service": "hofstadnet-account", "entrypoint": "AccountApi" },
     { "binding": "FLIGHTS", "service": "flights", "entrypoint": "FlightsAccess" },
     { "binding": "FC", "service": "wx-fc", "entrypoint": "FcApi" },

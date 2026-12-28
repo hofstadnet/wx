@@ -293,7 +293,7 @@ test('fra en tom database gir kopien en tjeneste med kilder, kreditering, kart o
   await kv('job:harvest', JSON.stringify({ at: 1, ok: 1 }));
   await kv('backfill:archive', '9999999999');
   await kv('notify:test', '1');
-  await db.prepare(`INSERT INTO api_tokens (id, email, hash, created_at, expires_at) VALUES ('t1', 'pilot@example.invalid', 'abc', 1, 2)`).run();
+  await db.prepare(`INSERT INTO konto_token_calls (id, day, calls) VALUES ('tok-1', '2026-07-15', 5)`).run();
   let r, runs = 0;
   do { r = await backupJob(env, at); runs++; } while (!r.done && runs < 20);
   assert.ok(r.done);
@@ -307,5 +307,5 @@ test('fra en tom database gir kopien en tjeneste med kilder, kreditering, kart o
   assert.equal((await one(`SELECT station FROM cameras WHERE id = 'kam-1'`)).station, 'st-1', 'kameraet');
   assert.ok(await one(`SELECT v FROM app_kv WHERE k = 'basemap'`), 'kartoppsettet');
   for (const k of ['job:harvest', 'backfill:archive', 'notify:test']) assert.equal(await one(`SELECT v FROM app_kv WHERE k = '${k}'`), null, `${k} hører til den gamle databasen`);
-  assert.equal((await one(`SELECT COUNT(*) AS n FROM api_tokens`)).n, 0, 'tokenene kommer ikke tilbake');
+  assert.equal((await one(`SELECT COUNT(*) AS n FROM konto_token_calls`)).n, 0, 'dagskvoten kommer ikke tilbake');
 });

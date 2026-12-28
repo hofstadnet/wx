@@ -43,7 +43,7 @@ import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
-import { isTokenPath, tokenRoutes, listTokens, createToken, deleteToken, allTokens, cleanTokens } from './tokenapi.js';
+import { isTokenPath, tokenRoutes } from './tokenapi.js';
 
 // Svaret når nivået ikke har termikk (rettigheten «thermal» fra Konto, Premium og opp)
 const THERMAL_DENIED = { error: 'Termikk er med fra nivået Premium. Spør eieren om du vil ha det.', code: 'level' };
@@ -79,9 +79,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Den samlede siden (src/produkt.js): uten tilgang tom meny, ingen kort og ingen treff, så skallet hopper over Været
   if (req.method === 'GET' && path.startsWith('/api/produkt/v1/')) return produkt(path, url, user, env);
   if (!user) return json({ error: 'Ingen tilgang' }, 403);
-  // Flylogg svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
+  // Konto svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
   if (user.unavailable) {
-    console.log(JSON.stringify({ job: 'access', error: 'flights_unavailable' }));
+    console.log(JSON.stringify({ job: 'access', error: 'access_unavailable' }));
     return json({ error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' }, 503);
   }
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
@@ -292,21 +292,10 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       const at = p.get('time') ? toUnix(p.get('time')) : undefined;
       return json(await lapseNear(env.WX_DB, p.get('lat'), p.get('lon'), { at, owner: viewerOf(user) }));
     }
-    // Tokenene til API-et og MCP: hver bruker ser og trekker tilbake sine egne
-    if (req.method === 'GET' && path === '/api/me/tokens') return json(await listTokens(env.WX_DB, user.email));
-    if (req.method === 'POST' && path === '/api/me/tokens') {
-      if (req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
-      // Bare med API eller MCP i nivået (Premium og opp). Eieren kan alltid.
-      if (!user.owner && Array.isArray(user.rights) && !user.rights.some((r) => r === 'api' || r === 'mcp')) return json({ error: 'Nivået ditt har ikke API' }, 403);
-      return json(await createToken(env.WX_DB, user.email, await req.json()));
-    }
-    if (req.method === 'DELETE' && (m = path.match(/^\/api\/me\/tokens\/([^/]+)$/))) return json(await deleteToken(env.WX_DB, m[1], user.email));
     if (!user.owner) return json({ error: 'Ikke funnet' }, 404);
     // Endringer krever samme opprinnelse, så en annen side ikke kan sende dem i brukerens navn
     if (req.method !== 'GET' && req.headers.get('Origin') !== url.origin) return json({ error: 'Feil opprinnelse' }, 403);
     if (req.method !== 'GET') stationCache(env).invalidate();
-    if (req.method === 'GET' && path === '/api/admin/tokens') return json(await allTokens(env.WX_DB));
-    if (req.method === 'DELETE' && (m = path.match(/^\/api\/admin\/tokens\/([^/]+)$/))) return json(await deleteToken(env.WX_DB, m[1], null));
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
     if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
@@ -459,8 +448,6 @@ export default {
     if (min % 5 === 2) ctx.waitUntil(runJob(env, 'camera-archive', () => cameraArchiveJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
-    // Tokenene til API-et: utløpte og de til adresser uten tilgang (src/tokenapi.js)
-    if (min === 46 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'tokens', () => cleanTokens(env)));
     if (min === 51 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'measure', () => measure(env.WX_DB)));
     // Sammendraget til den felles statussiden hvert femte minutt (bare når bindingen STATUS finnes)
     if (min % 5 === 4) ctx.waitUntil(runJob(env, 'report', () => sendStatus(env, { version: VERSION }), { quiet: true }));

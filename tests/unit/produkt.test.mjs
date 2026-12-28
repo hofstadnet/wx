@@ -62,7 +62,7 @@ test('menyen følger kontrakten, og bare eieren får administrasjonen', () => {
   const ids = (u) => menu(u).items.map((i) => i.id);
   assert.ok(ids(owner).includes('oppsett') && ids(owner).includes('drift'));
   assert.ok(!ids(basic).includes('oppsett') && !ids(vip).includes('klaff'));
-  // Tokener utstedes bare på wx.hofstad.net (beslutning 0002 i app)
+  // Tokener lages i Konto, aldri i menyen her
   for (const u of [owner, basic]) assert.ok(menu(u).items.every((i) => !/token/.test(i.href)));
   // Termikk bare med rettigheten «thermal», og adressene uten .html (Cloudflare sender .html videre)
   assert.ok(!ids({ ...basic, rights: [] }).includes('termikk'));

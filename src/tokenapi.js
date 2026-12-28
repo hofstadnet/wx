@@ -1,26 +1,20 @@
-// API og MCP med personlige tokener (beslutning 0010): REST under /api/token/v1/ og MCP på /api/mcp.
+// API og MCP med token (beslutning 0010): REST under /api/token/v1/ og MCP på /api/mcp.
 //
-// - Bare den som har tilgang til siden, kan lage tokener (innlogget med Access, /api/me/tokens). Tokenet gjelder bare så
-//   lenge eieren av tokenet fortsatt har tilgang, og det sjekkes på hvert kall (src/access.js, accessFor).
-// - Tokenene kan bare lese, og alltid som en vanlig bruker: stasjoner som bare er for eieren (private stasjoner), er
-//   aldri med, heller ikke med eierens eget token. Administrasjonen (/api/admin/) kan aldri nås med et token.
-// - Bare SHA-256 av tokenet lagres. Selve tokenet vises én gang når det lages. Alle tokener har utløp og kan trekkes
-//   tilbake av den som lagde dem, og av eieren av tjenesten. Utløpte tokener slettes 30 dager etter utløp, og tokenene
-//   til den som har mistet tilgangen, slettes i den daglige ryddingen (cleanTokens).
-// - Disse adressene godtar bare «Authorization: Bearer wxt_…», aldri innloggingen fra Access. Da kan ikke andre
+// - Tokenene lages i den felles kontoen (hofstadnet/account, Konto › Tokener) og begynner med hn_. Været lager ingen
+//   tokener selv lenger. Konto sjekker hvert token (ACCOUNT.checkToken) for siden «vaeret», med «api» for REST og «mcp»
+//   for MCP, og gir nivået. Da gjelder nivået som på siden: VIP ser VIP-stasjonene, Basic-grensene i tid gjelder, og
+//   unntakene per person gjelder (src/viewer.js, src/levels.js). Svarer ikke Konto, gis 503, aldri ja.
+// - Tokenene kan bare lese: stasjoner som bare er for eieren (private stasjoner), er aldri med. Administrasjonen
+//   (/api/admin/) kan aldri nås med et token.
+// - Disse adressene godtar bare «Authorization: Bearer hn_…», aldri innloggingen fra Access. Da kan ikke andre
 //   nettsider bruke innloggingen i nettleseren, og CORS kan være åpen. Access slipper dem forbi (infra/main.tf), så
 //   Workeren avviser selv alt uten gyldig token.
 // - Grenser per token (og per adressen kallet kommer fra): PER_MINUTE enheter i minuttet (bindingen API_LIMIT, per
-//   Cloudflare-sted) og DAILY i døgnet
-//   (UTC, telt i api_tokens). Et kall er én enhet, og hvert kall i en MCP-batch er én. Over grensen: 429 med Retry-After.
-// - Tokener fra den felles kontoen (hn_…, hofstadnet/account) godtas også. Konto sjekker dem (ACCOUNT.checkToken) for
-//   siden «vaeret», med «api» for REST og «mcp» for MCP, og gir nivået. Da gjelder nivået som på siden: VIP ser
-//   VIP-stasjonene, og unntakene per person gjelder (src/viewer.js, src/levels.js). Svarer ikke Konto, gis 503, aldri ja.
-//   Dagskvoten telles i konto_token_calls med tokenets id hos Konto.
+//   Cloudflare-sted) og DAILY i døgnet (UTC, telt i konto_token_calls med tokenets id hos Konto). Et kall er én enhet,
+//   og hvert kall i en MCP-batch er én. Over grensen: 429 med Retry-After.
 // - Loggene får aldri tokenet, e-postadressen, spørrestrengen eller innhold fra forespørselen.
 // - Svarene følger datakontrakten (docs/kontrakt.md). Hver stasjon har credit og credit_url, som skal vises ved tallene.
 
-import { accessFor } from './access.js';
 import { viewerOf } from './viewer.js';
 import { limitsOf, clampFrom } from './levels.js';
 import { stations, observations, hours, stationsNear } from './api.js';
@@ -28,11 +22,8 @@ import { lapseNear, toSeconds } from './lapse.js';
 import { ensureSchema } from './schema.js';
 import { VERSION } from './contract.js';
 
-export const PREFIX = 'wxt_';
 // Tokenene fra den felles kontoen
 export const KONTO_PREFIX = 'hn_';
-export const MAX_TOKENS = 10;
-export const DAYS = [7, 30, 90, 365];
 // Samme tall som «simple.limit» for API_LIMIT i wrangler.jsonc
 export const PER_MINUTE = 60;
 export const DAILY = 2000;
@@ -54,75 +45,9 @@ const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(dat
 
 const utcDay = (t) => new Date(t).toISOString().slice(0, 10);
 const toMidnight = (t) => Math.max(1, Math.ceil((864e5 - (t % 864e5)) / 1000));
-const b64url = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 export async function sha256(text) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-// ---------- Tokenene (for innloggede, kalt fra public/tokener.js) ----------
-
-const LIST_COLS = 'id, name, hint, created_at, expires_at, last_used, CASE WHEN calls_day = ?2 THEN calls ELSE 0 END AS calls_today';
-
-/** Tokenene til brukeren, uten hash. */
-export async function listTokens(db, email, now = Date.now()) {
-  await ensureSchema(db);
-  const { results } = await db.prepare(`SELECT ${LIST_COLS} FROM api_tokens WHERE email = ?1 ORDER BY created_at DESC`).bind(email, utcDay(now)).all();
-  return { tokens: results, limits: { per_minute: PER_MINUTE, daily: DAILY, max_tokens: MAX_TOKENS, days: DAYS } };
-}
-
-/** Lager et token. Gir selve tokenet, som bare vises denne ene gangen. */
-export async function createToken(db, email, body, now = Date.now()) {
-  await ensureSchema(db);
-  const name = String(body?.name ?? '').trim().slice(0, 60) || 'Token';
-  const days = DAYS.includes(Number(body?.days)) ? Number(body.days) : 90;
-  const n = await db.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE email = ?').bind(email).first();
-  if (n.n >= MAX_TOKENS) throw new RangeError(`høyst ${MAX_TOKENS} tokener`);
-  const token = PREFIX + b64url(random(32));
-  const id = [...random(6)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const expires = now + days * 864e5;
-  await db.prepare('INSERT INTO api_tokens (id, email, name, hash, hint, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, email, name, await sha256(token), token.slice(0, 8) + '…', now, expires).run();
-  return { id, token, name, expires_at: expires };
-}
-
-/** Trekker tilbake et token. Brukeren bare sine egne, eieren alle (email null). */
-export async function deleteToken(db, id, email) {
-  if (!/^[0-9a-f]{12}$/.test(String(id))) throw new RangeError('ugyldig token');
-  await ensureSchema(db);
-  const r = email == null
-    ? await db.prepare('DELETE FROM api_tokens WHERE id = ?').bind(id).run()
-    : await db.prepare('DELETE FROM api_tokens WHERE id = ? AND email = ?').bind(id, email).run();
-  return { ok: (r.meta?.changes ?? 0) > 0 };
-}
-
-/** Alle tokenene, for eieren: hvem, når og hvor mye de er brukt. */
-export async function allTokens(db, now = Date.now()) {
-  await ensureSchema(db);
-  const { results } = await db.prepare(`SELECT email, ${LIST_COLS.replace('?2', '?1')} FROM api_tokens ORDER BY email, created_at DESC`).bind(utcDay(now)).all();
-  return { tokens: results, limits: { per_minute: PER_MINUTE, daily: DAILY } };
-}
-
-/**
- * Rydding én gang i døgnet: tokener som gikk ut for mer enn KEEP_EXPIRED_DAYS siden, og tokener til adresser som ikke
- * lenger har tilgang, slettes. Svarer ikke Flylogg, blir alt stående til neste gang. Gir antallene, aldri adressene.
- */
-export const KEEP_EXPIRED_DAYS = 30;
-export async function cleanTokens(env, now = Date.now()) {
-  const db = env.WX_DB;
-  await ensureSchema(db);
-  const expired = await db.prepare('DELETE FROM api_tokens WHERE expires_at < ?').bind(now - KEEP_EXPIRED_DAYS * 864e5).run();
-  const { results } = await db.prepare('SELECT DISTINCT email FROM api_tokens').all();
-  let noAccess = 0, unknown = 0;
-  for (const { email } of results) {
-    let ok;
-    try { ok = await accessFor(email, env, { strict: true }); } catch { unknown++; continue; }
-    if (ok) continue;
-    const r = await db.prepare('DELETE FROM api_tokens WHERE email = ?').bind(email).run();
-    noAccess += r.meta?.changes ?? 0;
-  }
-  return { expired: expired.meta?.changes ?? 0, no_access: noAccess, unknown };
 }
 
 // ---------- Sjekken på hvert kall ----------
@@ -130,7 +55,7 @@ export async function cleanTokens(env, now = Date.now()) {
 export function bearer(req) {
   const a = req.headers.get('Authorization') || '';
   const t = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
-  return (t.startsWith(PREFIX) || t.startsWith(KONTO_PREFIX)) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
+  return t.startsWith(KONTO_PREFIX) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
 /** Gir { user } eller { status, error, retry } (401, 429 eller 503). cost: enheter for kallet. kind: «api» eller «mcp». */
@@ -153,23 +78,7 @@ export async function tokenUser(req, env, cost = 1, now = Date.now(), kind = 'ap
     }
   }
   await ensureSchema(env.WX_DB);
-  if (t.startsWith(KONTO_PREFIX)) return kontoTokenUser(t, env, cost, now, kind);
-  const row = await env.WX_DB.prepare('SELECT id, email, expires_at FROM api_tokens WHERE hash = ?').bind(hash).first();
-  if (!row || !row.expires_at || row.expires_at < now) return { status: 401 };
-  // Tokenet gjelder bare så lenge den som lagde det, har tilgang, og med nivået personen har nå
-  const who = await accessFor(row.email, env);
-  if (!who) return { status: 401 };
-  // Med Konto (rights finnes): bare med rettigheten api eller mcp. Uten Konto (bare lokalt og i testene) som før.
-  const konto = Array.isArray(who.rights);
-  if (!who.owner && konto && !who.rights.includes(kind === 'mcp' ? 'mcp' : 'api')) return { status: 401 };
-  // Telleren og sjekken i samme skriving, så samtidige kall ikke kommer over dagskvoten
-  const day = utcDay(now);
-  const r = await env.WX_DB.prepare(`UPDATE api_tokens SET last_used = ?1, calls = CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) + ?3 ELSE ?3 END, calls_day = ?2
-      WHERE id = ?4 AND (CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) ELSE 0 END) + ?3 <= ?5`).bind(now, day, cost, row.id, DAILY).run();
-  if (!(r.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
-  // Eierens token er som en vanlig bruker uten grenser: bare stasjonene for alle. De andre får nivået sitt (grenser i
-  // tid, VIP-stasjoner og unntak), som på siden.
-  return { user: who.owner || !konto ? false : { owner: false, level: who.level || null, rights: who.rights, deny: who.deny || [] } };
+  return kontoTokenUser(t, env, cost, now, kind);
 }
 
 /** Et token fra den felles kontoen: Konto avgjør, og nivået gjelder. */
@@ -313,7 +222,7 @@ export const isTokenPath = (path) => path === '/api/mcp' || path.startsWith('/ap
 export async function tokenRoutes(req, env, now = Date.now()) {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  const denied = () => json({ error: 'Mangler eller ugyldig token. Send «Authorization: Bearer hn_…» (eller wxt_…).' }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
+  const denied = () => json({ error: 'Mangler eller ugyldig token. Send «Authorization: Bearer hn_…». Tokenet lages under Konto › Tokener.' }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
   if (!bearer(req)) return denied();
   let body;
   if (path === '/api/mcp') {

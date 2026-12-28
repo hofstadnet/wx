@@ -26,43 +26,17 @@
   </header>
   <nav data-hn-nav></nav>
   <main>
-    <p id="denied" class="quiet" hidden>Logg inn på forsiden for å lage tokener.</p>
-    <section id="tokens" hidden>
+    <p id="denied" class="quiet" hidden></p>
+    <section id="tokens">
       <h1 class="page-title">API og MCP</h1>
       <p>Med et token kan et program eller en KI-assistent lese målingene fra værstasjonene. Tokenet kan bare lese, og det
-        gir de samme stasjonene som alle med tilgang ser: private stasjoner er aldri med. Det slutter å virke når det går
-        ut, når du trekker det tilbake, eller når du ikke lenger har tilgang til værsiden.</p>
-      <p class="quiet" id="limits"></p>
-      <h3>Lag et token</h3>
-      <form id="token-form">
-        <label>Navn <input name="name" maxlength="60" placeholder="For eksempel Claude på PC-en" required></label>
-        <label>Gyldig i <select name="days">
-          <option value="7">7 dager</option>
-          <option value="30">30 dager</option>
-          <option value="90" selected>90 dager</option>
-          <option value="365">Ett år</option>
-        </select></label>
-        <button>Lag token</button>
-      </form>
-      <div id="new-token" hidden>
-        <p><strong>Kopier tokenet nå.</strong> Det vises bare denne ene gangen, og bare en kode av det lagres.</p>
-        <pre id="new-token-value"></pre>
-        <button type="button" id="copy">Kopier</button>
-      </div>
-      <h3>Dine tokener</h3>
-      <table id="token-list">
-        <thead><tr><th>Navn</th><th>Laget</th><th>Går ut</th><th>Sist brukt</th><th>Kall i dag</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <section id="all-tokens" hidden>
-        <h3>Alle tokenene (bare for eieren)</h3>
-        <table id="all-list">
-          <thead><tr><th>Bruker</th><th>Navn</th><th>Går ut</th><th>Sist brukt</th><th>Kall i dag</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </section>
+        gir de samme stasjonene som du ser på siden, med nivået ditt: private stasjoner er aldri med. Det slutter å virke
+        når det går ut, når du trekker det tilbake, eller når nivået ditt ikke lenger har API eller MCP.</p>
+      <p>Tokenene lages, vises og trekkes tilbake i kontoen, felles for sidene:
+        <a id="konto-tokener" class="hn-btn primary" href="konto/tokener">Konto › Tokener</a></p>
+      <p class="quiet">Høyst 60 kall i minuttet og 2000 i døgnet per token.</p>
       <h3>Slik brukes det</h3>
-      <p>Send tokenet i hodet <code>Authorization: Bearer wxt_…</code>. Svarene følger datakontrakten (versjon 1).
+      <p>Send tokenet i hodet <code>Authorization: Bearer hn_…</code>. Svarene følger datakontrakten (versjon 1).
         Vis krediteringen på hver stasjon (<code>credit</code> og <code>credit_url</code>) ved tallene, og del ikke dataene videre.</p>
       <ul>
         <li><code>GET /api/token/v1/stations</code>: stasjonene med siste måling</li>
@@ -74,7 +48,6 @@
       <p>MCP (for KI-assistenter) på <code id="mcp-url">/api/mcp</code>, med verktøyene list_stations, stations_near,
         get_observations, get_hours og get_lapse. I Claude Code:</p>
       <pre id="mcp-example"></pre>
-      <p id="token-status" class="quiet"></p>
     </section>
   </main>
 </body>

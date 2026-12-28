@@ -121,7 +121,6 @@ jobs:
           PLAN: ${{ inputs.plan }}
           ALERT_FROM: ${{ secrets.ALERT_FROM }}
           ALERT_TO: ${{ secrets.ALERT_TO }}
-          ALLOWED_USERS: ${{ secrets.ALLOWED_USERS }}
           CLOUDFLARE_API_TOKEN_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
           CLOUDFLARE_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
           FEED_KEYS: ${{ secrets.FEED_KEYS }}

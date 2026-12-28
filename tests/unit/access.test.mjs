@@ -1,14 +1,16 @@
-// Innloggingen: JWT fra Access, eier, tilgang via Flylogg, og at alt annet stoppes. Oppdiktede adresser og nøkler.
+// Innloggingen: JWT fra Access, eier, tilgang via Konto, og at alt annet stoppes. Oppdiktede adresser og nøkler.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accessEmail, userFor } from '../../src/access.js';
+import { accessEmail, userFor, clearCertCache, clearKontoCache, CERT_TIMEOUT_MS, CERT_RETRY_MS } from '../../src/access.js';
 
 const team = 'team.example.invalid', aud = 'aud-test';
 const { publicKey, privateKey } = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
 const jwk = { ...(await crypto.subtle.exportKey('jwk', publicKey)), kid: 'k1' };
-globalThis.fetch = async (u) => {
+let certCalls = 0, certInit = null;
+globalThis.fetch = async (u, init) => {
   assert.equal(String(u), `https://${team}/cdn-cgi/access/certs`);
+  certCalls++; certInit = init;
   return Response.json({ keys: [jwk] });
 };
 const b64 = (b) => Buffer.from(b).toString('base64url');
@@ -42,30 +44,75 @@ test('ACCESS_AUD kan ha flere mottakere skilt med komma', async () => {
   assert.equal(await accessEmail(req(await jwt({ ...good(), aud: [''] })), { ...env, ACCESS_AUD: `${aud},` }), null);
 });
 
-test('eier, vanlig bruker via Flylogg, og bruker uten tilgang', async () => {
-  const flights = { hasWeatherAccess: async (e) => e === 'pilot@example.invalid' };
+test('eier, vanlig bruker via Konto, og bruker uten tilgang', async () => {
+  clearKontoCache();
+  const ACCOUNT = { access: async (e) => ({ ok: true, allowed: e === 'pilot@example.invalid', level: { id: 'basic' }, rights: [] }) };
   assert.deepEqual(await userFor(req(await jwt(good('eier@example.invalid'))), env), { email: 'eier@example.invalid', owner: true });
-  assert.deepEqual(await userFor(req(await jwt(good())), { ...env, FLIGHTS: flights }), { email: 'pilot@example.invalid', owner: false });
-  assert.equal(await userFor(req(await jwt(good('fremmed@example.invalid'))), { ...env, FLIGHTS: flights }), null);
-  const down = { hasWeatherAccess: async () => { throw new Error('nede'); } };
-  assert.deepEqual(await userFor(req(await jwt(good())), { ...env, FLIGHTS: down }), { unavailable: true }, 'Flylogg svarer ikke: tilgangen er ukjent, ikke avslått');
+  assert.equal((await userFor(req(await jwt(good())), { ...env, ACCOUNT })).email, 'pilot@example.invalid');
+  assert.equal(await userFor(req(await jwt(good('fremmed@example.invalid'))), { ...env, ACCOUNT }), null);
+  clearKontoCache();
+  const down = { access: async () => { throw new Error('nede'); } };
+  assert.deepEqual(await userFor(req(await jwt(good())), { ...env, ACCOUNT: down }), { unavailable: true }, 'Konto svarer ikke: tilgangen er ukjent, ikke avslått');
+  assert.equal((await userFor(req(await jwt(good('eier@example.invalid'))), { ...env, ACCOUNT: down })).owner, true, 'eieren slipper inn uansett');
   // Testbrukeren gjelder bare på localhost
   assert.equal(await userFor(req(null), { ...env, DEV_USER: 'eier@example.invalid' }), null);
   assert.equal((await userFor(req(null, 'localhost'), { ...env, DEV_USER: 'eier@example.invalid' })).owner, true);
 });
 
+test('uten Konto slipper bare eieren inn: Flylogg og ALLOWED_USERS gir ikke tilgang', async () => {
+  const { accessFor } = await import('../../src/access.js');
+  const old = { ...env, ALLOWED_USERS: 'gammel@example.invalid', FLIGHTS: { hasWeatherAccess: async () => true } };
+  assert.equal(await accessFor('gammel@example.invalid', old), null);
+  assert.equal(await accessFor('gammel@example.invalid', old, { strict: true }), null);
+  assert.equal((await accessFor('eier@example.invalid', old)).owner, true);
+});
+
+test('nøklene til Access hentes med tidsavbrudd, og en ukjent nøkkel gir høyst én ny henting i minuttet', async () => {
+  clearCertCache();
+  certCalls = 0;
+  assert.equal(await accessEmail(req(await jwt(good())), env), 'pilot@example.invalid');
+  assert.equal(certCalls, 1);
+  assert.ok(certInit?.signal instanceof AbortSignal, 'med signal');
+  assert.equal(CERT_TIMEOUT_MS, 5000);
+  assert.equal(await accessEmail(req(await jwt(good())), env), 'pilot@example.invalid');
+  assert.equal(certCalls, 1, 'kjent nøkkel: fra hurtiglageret');
+  // Ukjent kid rett etter en henting: ingen ny henting (nøklene er nettopp hentet)
+  for (let i = 0; i < 5; i++) assert.equal(await accessEmail(req(await jwt(good(), { kid: `ukjent-${i}` })), env), null);
+  assert.equal(certCalls, 1, 'ingen ny henting innen et minutt');
+  const realNow = Date.now;
+  try {
+    // Etter et minutt: én ny henting for en ukjent nøkkel, og så ingen flere før det er gått et minutt til
+    Date.now = () => realNow() + CERT_RETRY_MS + 1000;
+    for (let i = 0; i < 5; i++) assert.equal(await accessEmail(req(await jwt(good(), { kid: `ukjent-x${i}` })), env), null);
+    assert.equal(certCalls, 2, 'høyst én ny henting i minuttet');
+  } finally { Date.now = realNow; }
+  // Feiler hentingen med ferske nøkler, gjelder de gamle fortsatt
+  clearCertCache();
+  await accessEmail(req(await jwt(good())), env);
+  const ok = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { certCalls++; throw new DOMException('tidsavbrudd', 'TimeoutError'); };
+    const before = certCalls;
+    Date.now = () => realNow() + CERT_RETRY_MS + 1000;
+    assert.equal(await accessEmail(req(await jwt(good(), { kid: 'ukjent-y' })), env), null);
+    assert.equal(await accessEmail(req(await jwt(good(), { kid: 'ukjent-z' })), env), null);
+    assert.equal(certCalls, before + 1, 'også et mislykket forsøk teller');
+    assert.equal(await accessEmail(req(await jwt(good())), env), 'pilot@example.invalid', 'kjent nøkkel virker fortsatt');
+  } finally { globalThis.fetch = ok; Date.now = realNow; }
+});
+
 test('Konto avgjør når bindingen finnes, og feil slipper bare inn eieren', async () => {
-  const { accessFor, clearKontoCache } = await import('../../src/access.js');
+  const { accessFor } = await import('../../src/access.js');
   clearKontoCache();
   let calls = 0;
   const ACCOUNT = { access: async (e, site) => { calls++; assert.equal(site, 'vaeret'); return e === 'vip@example.invalid' ? { ok: true, allowed: true, level: { id: 'vip' }, rights: ['private'] } : { ok: true, allowed: false }; } };
-  const env = { OWNER_EMAIL: 'eier@example.invalid', ACCOUNT, FLIGHTS: { hasWeatherAccess: async () => true } };
+  const env = { OWNER_EMAIL: 'eier@example.invalid', ACCOUNT };
   const u = await accessFor('VIP@example.invalid', env);
   assert.equal(u.level, 'vip');
   assert.deepEqual(u.rights, ['private']);
   await accessFor('vip@example.invalid', env);
   assert.equal(calls, 1, 'et ja huskes');
-  assert.equal(await accessFor('annen@example.invalid', env), null, 'Flylogg spørres ikke lenger');
+  assert.equal(await accessFor('annen@example.invalid', env), null, 'et nei fra Konto');
   const down = { OWNER_EMAIL: 'eier@example.invalid', ACCOUNT: { access: async () => ({ ok: false, allowed: false }) } };
   clearKontoCache();
   assert.equal(await accessFor('vip@example.invalid', down), null);
