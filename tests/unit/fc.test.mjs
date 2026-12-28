@@ -72,7 +72,7 @@ test('svaret blir én rad per modell, dag og ledetid, bare timene som lagres', (
 test('stedene er de åpne stasjonene med posisjon', async () => {
   const e = await env(ST);
   const r = await syncPoints(e, NOW);
-  assert.deepEqual(r, { stations: 2, takeoffs: 0, active: 2 });
+  assert.deepEqual(r, { stations: 2, takeoffs: 0, active: 2, flylogg: false });
   const { results } = await e.FC_DB.prepare('SELECT id FROM fc_points ORDER BY id').all();
   assert.deepEqual(results.map((x) => x.id), ['test-1', 'test-2']);
   e.WX.stations = async () => ST.slice(0, 1);
