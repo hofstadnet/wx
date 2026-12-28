@@ -127,7 +127,7 @@ Hvilke modeller det er, står bare i databasen til varselmodulen. Flyværet har 
 De samme kallene som under `/api/v1/` (`stations`, `stations/{id}/observations`, `stations/{id}/hours`, `near`, `lapse`)
 finnes under `/api/token/v1/` for programmer, med `Authorization: Bearer hn_…` (token fra Konto) i stedet for innlogging
 ([beslutning 0010](decisions/0010-api-og-mcp-med-token.md)). Svarene er de samme, uten `ETag`, og alltid som for en vanlig
-bruker med nivået fra Konto: stasjoner med `visibility` «owner» er aldri med. Tokenene lages i Konto › Tokener
+bruker med nivået fra Konto: stasjoner med `visibility` «owner» er aldri med. Tokenene lages i Konto › Innstillinger › Tokener
 (`konto/tokener` på Værets egen adresse); `/tokener.html` forklarer bare hvordan de brukes. Egne tokener (`wxt_…`) godtas
 ikke lenger.
 
