@@ -390,6 +390,14 @@ function fcHours(now, { wind = 4, gust = 6, dir = 240, model = ['modell-b', 'mod
 }
 const SITE = { lat: 61, lon: 10, sectors: [{ from: 200, to: 280, quality: 'good' }], elevation_m: 500 };
 
+test('dagene for et startsted er tre etterfølgende datoer i norsk tid, også når sommertida begynner eller slutter', () => {
+  // Kvelden 28. mars 2026 (natta til sommertid, 23 timer) og tidlig 25. oktober 2026 (natta til vintertid, 25 timer)
+  for (const [now, want] of [[Date.UTC(2026, 2, 28, 22, 30), ['2026-03-28', '2026-03-29', '2026-03-30']],
+    [Date.UTC(2026, 9, 24, 22, 30), ['2026-10-25', '2026-10-26', '2026-10-27']]]) {
+    assert.deepEqual(rateSite(SITE, fcHours(now), {}, now).map((x) => x.date), want);
+  }
+});
+
 test('dagene for et startsted: andel timer innenfor grensene, enighet og beste vindu', () => {
   const now = Date.UTC(2026, 6, 1, 4); // 06 norsk tid
   const d = rateSite(SITE, fcHours(now), {}, now);
