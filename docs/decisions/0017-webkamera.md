@@ -45,5 +45,6 @@ steder. Bildene kan også vise folk, biler og hus.
 
 Kamerabildene kan vurderes av en bildemodell for å få tall om skyer, bølgeskyer og vinden på vannet ved siden av
 målingene. Det gjøres bare når det er dagslys og vinden er innenfor grensene for flyging, og én gang midt på dagen, med et
-tak per måned. Bildene sendes til tjenesten i oppsettet, men lagres ikke på nytt; bare svarene lagres. Personer,
+tak per måned som reserveres før hvert kall. Eieren kan i tillegg kjøre en prøve på lagrede bilder uten grensene for
+vær og dagslys, innenfor samme tak. Bildene sendes til tjenesten i oppsettet, men lagres ikke på nytt; bare svarene lagres. Personer,
 kjøretøy og bygninger skal ikke beskrives. Tjenesten, modellen og grensene står i databasen, nøkkelen i en hemmelighet.

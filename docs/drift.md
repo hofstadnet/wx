@@ -203,11 +203,13 @@ til en bildemodell, som svarer med faste felt (skydekke, cumulus, skybasen mot t
 nedbør og to korte setninger). Svaret lagres i `vision_obs`, ett per kamera og bilde. Bildet vurderes bare når sola står
 minst `sun_min_deg` over horisonten og vinden ved stasjonene på samme sted siste halvtime er innenfor `wind_max_ms` og
 `gust_max_ms`, og i tillegg én gang ved `noon_hour` lokal tid hver dag. `max_month` er taket for antall vurderinger i
-måneden. Av uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `VISION_KEY`.
+måneden: hvert kall reserverer en plass i `vision_usage` (én rad per måned) før det sendes, også de som feiler, så
+taket holder ved gjentatte og samtidige kjøringer. Et bilde som alt er vurdert, sendes ikke på nytt uten `force`. Av
+uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `VISION_KEY`.
 
-- Svarene: `GET /api/admin/vision?camera=<id>&from=<ms>&to=<ms>` (bare eieren).
+- Svarene: `GET /api/admin/vision?camera=<id>&from=<ms>&to=<ms>`, forbruket: `GET /api/admin/vision/usage` (bare eieren).
 - Prøve på lagrede bilder uten grensene for vær og dagslys: `POST /api/admin/vision/trial` med
-  `{ camera, from, to, every_h, limit }` (høyst 48, teller mot taket).
+  `{ camera, from, to, every_h, limit, force }` (høyst 48, teller mot taket).
 - Eller bestill prøven i databasen: `app_kv` `vision_trial` = `{ camera, from, to, every_h, limit }` eller en liste med
   høyst seks slike. Jobben kjører den
   ved neste hele time (minutt 8) og sletter raden.

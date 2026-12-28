@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { putStation } from '../../src/api.js';
 import { resetKvConf } from '../../src/kvconf.js';
 import { resetAuthSpecs } from '../../src/auth.js';
-import { checkVisionConf, dueReason, sunElevation, clean, visionJob, visionTrial, visionResults } from '../../src/vision.js';
+import { checkVisionConf, dueReason, sunElevation, clean, visionJob, visionTrial, visionResults, usage, assessShot } from '../../src/vision.js';
 import { memoryD1 } from './helpers.mjs';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0xff, 0xd9]);
@@ -130,7 +130,33 @@ test('en bestilt prøve i databasen kjøres én gang av jobben og slettes', asyn
   assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first(), null);
   assert.equal((await visionJob(env, { fetcher, now })).trial, undefined);
   assert.equal(calls.length, 3);
-  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('vision_trial', ?)").bind(JSON.stringify([{ camera: 'kam-1', limit: 1, from: 0, to: now }, { camera: 'ukjent' }])).run();
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('vision_trial', ?)").bind(JSON.stringify([{ camera: 'kam-1', limit: 1, from: 0, to: now, force: true }, { camera: 'ukjent' }])).run();
   const r2 = await visionJob(env, { fetcher, now });
   assert.equal(r2.trial, 1); assert.equal(r2.error, 'Ukjent kamera');
+});
+
+test('taket holder ved gjentatte og samtidige kall, og kall som feiler, teller med', async () => {
+  const { db, RAW, now } = await setup({ conf: { ...CONF, max_month: 2 } });
+  const { calls, fetcher } = fakeApi();
+  const env = { WX_DB: db, RAW, VISION_KEY: 'k' };
+  const conf = checkVisionConf({ ...CONF, max_month: 2 });
+  const cam = { id: 'kam-1' };
+  const shots = [...RAW.m.keys()].map((k) => Number(k.split('/')[2]));
+  // Samme bilde tre ganger: sendes bare én gang uten force
+  for (let i = 0; i < 3; i++) await assessShot(env, conf, cam, shots[0], 'trial', { fetcher, now });
+  assert.equal(calls.length, 1);
+  // Tre samtidige kall med force: bare én plass igjen
+  const rs = await Promise.all(shots.slice(1, 4).map((at) => assessShot(env, conf, cam, at, 'trial', { fetcher, now, force: true })));
+  assert.equal(calls.length, 2);
+  assert.equal(rs.filter((r) => r === 'cap').length, 2);
+  assert.deepEqual(await usage(db, now), { month: '2026-06', reserved: 2, done: 2, failed: 0, tokens: 3440 });
+
+  // Et kall som feiler, bruker også en plass
+  const s2 = await setup({ conf: { ...CONF, max_month: 1 } });
+  const bad = async () => new Response('nei', { status: 500 });
+  const env2 = { WX_DB: s2.db, RAW: s2.RAW, VISION_KEY: 'k' };
+  const r = await visionJob(env2, { fetcher: bad, now: s2.now });
+  assert.equal(r.failed, 1);
+  assert.equal((await visionJob(env2, { fetcher: fakeApi().fetcher, now: s2.now })).capped, true);
+  assert.deepEqual(await usage(s2.db, s2.now), { month: '2026-06', reserved: 1, done: 0, failed: 1, tokens: 0 });
 });
