@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { aggregate, rollupHours, thinObs, backfillJob, archiveBackfillJob, queueBackfill, KEEP_RAW_DAYS, FIRST_YEAR, HOUR_FIELDS, ARCHIVE_BACK_DAYS, backfillConf } from '../../src/history.js';
+import { aggregate, rollupHours, precipFixJob, thinObs, backfillJob, archiveBackfillJob, queueBackfill, KEEP_RAW_DAYS, FIRST_YEAR, HOUR_FIELDS, ARCHIVE_BACK_DAYS, backfillConf } from '../../src/history.js';
 import { putStation, putFeed, hours, stationsNear } from '../../src/api.js';
 import { FORMATS } from '../../src/formats/index.js';
 import { resetKvConf } from '../../src/kvconf.js';
@@ -333,4 +333,26 @@ test('tynningen sletter gamle målinger for alle stasjoner uten indeks på tid',
   const left = await db.prepare('SELECT station, time FROM obs ORDER BY station').all();
   assert.deepEqual(left.results.map((r) => r.time), [at - 600, at - 600]);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs_hour').first()).n, 2);
+});
+
+test('engangsrettingen flytter nedbøren den siste timen og regner timene ut på nytt, og rører ikke andre stasjoner', async () => {
+  const db = await memoryD1();
+  await putStation(db, 'st-e', { name: 'Testegen', kind: 'private', masl: 100, lat: 68, lon: 16 });
+  await putStation(db, 'st-o', { name: 'Testoffisiell', kind: 'official', masl: 100, lat: 68, lon: 16 });
+  await db.prepare(`INSERT INTO feeds (id, station, format, url) VALUES ('f-e', 'st-e', 'realtime', 'https://e.example.invalid/rt')`).run();
+  const day = Math.floor(H / 86400) * 86400;
+  // Slik det ble lagret før: samme timesum seks ganger som nedbør siden forrige måling
+  const six = Array.from({ length: 6 }, (_, i) => ({ time: H + i * 600 + 300, temp_c: 2, precip_mm: 1 }));
+  await storeObs(db, 'st-e', six);
+  await storeObs(db, 'st-o', six.map((o) => ({ ...o, precip_mm: 0.2 })));
+  await rollupHours(db, H, H + 3600);
+  const q = (st) => db.prepare('SELECT precip_mm FROM obs_hour WHERE station = ? AND hour = ?').bind(st, H).first();
+  assert.equal((await q('st-e')).precip_mm, 6, 'feilen slik den var');
+  let r, runs = 0;
+  do { r = await precipFixJob(db, day + 2 * 86400); runs++; } while (!r.done && runs < 10);
+  assert.ok(r.done);
+  assert.equal((await q('st-e')).precip_mm, 1);
+  assert.equal((await q('st-o')).precip_mm, 1.2, 'nedbør siden forrige måling summeres fortsatt');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs WHERE station = ? AND precip_1h_mm = 1').bind('st-e').first()).n, 6);
+  assert.deepEqual(await precipFixJob(db, day + 3 * 86400), { done: true }, 'bare én gang');
 });

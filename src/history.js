@@ -96,11 +96,12 @@ async function writeHours(db, list) {
 }
 
 /** Bygger timene fra og med from til to (UTC-sekunder) fra obs. Gir antall timer. */
-export async function rollupHours(db, from, to) {
+export async function rollupHours(db, from, to, { only = null } = {}) {
   await ensureSchema(db);
   const h0 = Math.floor(from / 3600) * 3600;
+  // only: en fast SQL-betingelse på stasjonen (s.id), for å regne ut timene for noen stasjoner på nytt
   const { results } = await db.prepare(
-    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?
+    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?${only ? ` AND ${only}` : ''}
        ORDER BY o.station, o.time`)
     .bind(h0, to).all();
   const groups = new Map(), ends = new Map();
@@ -123,6 +124,41 @@ export async function rollupHours(db, from, to) {
   });
   await writeHours(db, list);
   return list.length;
+}
+
+// Stasjonene der nedbøren den siste timen tidligere ble lagret som precip_mm (formatene realtime og wfs-points)
+const PRECIP_1H_STATIONS = `s.id IN (SELECT station FROM feeds WHERE format = 'realtime') OR s.source_ref LIKE 'wfs-points:%'`;
+const FIX_KEY = 'precip-1h-fix';
+/**
+ * Retter nedbøren som ble telt flere ganger (før 28.12.2026), én gang: ett døgn per kjøring bakover, så langt
+ * målingene finnes, flyttes precip_mm til precip_1h_mm i målingene for stasjonene over, og timene regnes ut på nytt.
+ * Timer eldre enn målingene får ukjent nedbør. Tilstanden står i app_kv 'precip-1h-fix'.
+ */
+export async function precipFixJob(db, at = now()) {
+  await ensureSchema(db);
+  const row = await db.prepare('SELECT v FROM app_kv WHERE k = ?').bind(FIX_KEY).first();
+  const st = row ? JSON.parse(row.v) : {};
+  if (st.done) return { done: true };
+  const save = (v) => db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(FIX_KEY, JSON.stringify(v)).run();
+  const sel = `SELECT s.id FROM stations s WHERE ${PRECIP_1H_STATIONS}`;
+  if (!st.started) {
+    // Timer eldre enn målingene kan ikke regnes ut på nytt: nedbøren der blir ukjent
+    const n = await db.prepare(`UPDATE obs_hour SET precip_mm = NULL WHERE hour < COALESCE((SELECT MIN(time) FROM obs WHERE obs.station = obs_hour.station), 0)
+      AND src = 'obs' AND precip_mm IS NOT NULL AND station IN (${sel})`).run();
+    const oldest = (await db.prepare(`SELECT MIN(time) AS t FROM obs WHERE station IN (${sel})`).first())?.t ?? null;
+    const next = { started: true, unknown: n.meta?.changes ?? null, oldest, day: Math.floor(at / 86400) * 86400 + 86400, moved: 0 };
+    await save(next);
+    return next;
+  }
+  if (st.oldest == null || st.day <= Math.floor(st.oldest / 86400) * 86400) { await save({ ...st, done: true }); return { done: true }; }
+  // Ett døgn om gangen, så hver kjøring rører et begrenset antall rader
+  const from = st.day - 86400;
+  const r = await db.prepare(`UPDATE obs SET precip_1h_mm = precip_mm, precip_mm = NULL
+      WHERE time >= ? AND time < ? AND precip_mm IS NOT NULL AND precip_1h_mm IS NULL AND station IN (${sel})`).bind(from, st.day).run();
+  const hours = await rollupHours(db, from, st.day, { only: `(${PRECIP_1H_STATIONS})` });
+  const moved = (st.moved || 0) + (r.meta?.changes ?? 0);
+  await save({ ...st, day: from, moved });
+  return { day: from, moved, hours };
 }
 
 /**
