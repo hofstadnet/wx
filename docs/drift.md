@@ -12,7 +12,7 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 |---|---|---|
 | Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
-| Kopieres ikke | `api_tokens`, `metrics_*` | Brukerne lager nye tokens, så utløpte eller slettede tilganger ikke kommer tilbake. Driftstallene begynner på nytt |
+| Kopieres ikke | `konto_token_calls`, `metrics_*` | Dagskvoten for tokenene og driftstallene begynner på nytt. Tokenene selv ligger i Konto |
 
 Kopien har ingen hemmeligheter. `auth_keys` har bare navnet på hver hemmelighet og verten den sendes til, så nøklene til
 kildene legges inn i Workeren på nytt (`wrangler secret put` med navnene fra `auth_keys`). Varselmodulen `wx-fc` har

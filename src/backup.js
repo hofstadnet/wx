@@ -19,14 +19,13 @@ import { ensureSchema } from './schema.js';
 //            krediteringen (sources), hvilken vert hver nøkkel sendes til (auth_keys, bare navnet på hemmeligheten, aldri
 //            verdien), kameraene og oppsettet i app_kv (kartet, kildene, kameralistene)
 //   rebuild  lages på nytt av jobbene (køen for modellvær)
-//   discard  kopieres ikke: driftstall som bare gjelder den gamle databasen, og tokenene til API-et (brukerne lager nye,
-//            så utløpte eller slettede tilganger ikke kommer tilbake)
+//   discard  kopieres ikke: driftstall som bare gjelder den gamle databasen, og dagskvoten for tokenene
 // Hemmelighetene selv (nøklene til kildene) ligger i Workeren og må legges inn på nytt (docs/drift.md).
 export const PLAN = {
   stations: 'copy', feeds: 'copy', areas: 'copy', obs_hour: 'copy', obs: 'copy', backfill: 'copy', model_days: 'copy',
   sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy', places: 'copy',
   model_need: 'rebuild',
-  api_tokens: 'discard', konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
+  konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
 };
 export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge

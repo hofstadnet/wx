@@ -1407,3 +1407,13 @@ test('flyværet: «Nær meg» spør først ved trykk, sender avrundet posisjon o
   const saved = await page.evaluate(() => localStorage.getItem('wx.flyvaerArea'));
   expect(saved).toBe('{"kind":"near","km":50}');
 });
+
+test('API og MCP: tokenene lages i Konto, siden lager ingen og spør ikke etter dem', async ({ page }) => {
+  const asked = [];
+  await page.route('**/api/**', (r) => { asked.push(new URL(r.request().url()).pathname); return r.fulfill({ json: {} }); });
+  await page.goto('/tokener.html');
+  await expect(page.locator('#konto-tokener')).toHaveAttribute('href', 'konto/tokener');
+  await expect(page.locator('#mcp-example')).toContainText('Bearer hn_');
+  await expect(page.locator('form')).toHaveCount(0);
+  expect(asked.filter((p) => p.includes('tokens'))).toEqual([]);
+});

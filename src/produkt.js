@@ -79,7 +79,7 @@ export function windNow(s, now = Date.now()) {
 
 const osloHour = (ms) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
 
-/** Menyen for Været. Administrasjon og «dager som kan klaffe» bare for eieren. Tokener utstedes på egen adresse. */
+/** Menyen for Været. Administrasjon og «dager som kan klaffe» bare for eieren. Tokener lages i Konto (Konto › Tokener), aldri her. */
 export function menu(user) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, items: [] };
   // Gruppert etter hva en vil gjøre, med ikon på hvert punkt (app docs/produkt.md, høyst 12)

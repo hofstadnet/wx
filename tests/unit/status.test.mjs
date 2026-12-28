@@ -142,11 +142,9 @@ test('sammendraget følger hofstadnet-status/1, uten navn eller adresser, og sen
   record({ WX_DB: db }, null, '/api/v1/stations', 200, 100, at * 1000);
   record({ WX_DB: db }, null, '/api/v1/stations', 500, 100, (at - 120) * 1000);
   await measure(db, at);
-  await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t1', 'eier@example.invalid', 'hemmelig', 'h1', ?1, ?2)").bind(at * 1000 - 5000, at * 1000 + 9e9).run();
-  await db.prepare("INSERT INTO api_tokens (id, email, name, hash, created_at, expires_at) VALUES ('t2', 'annen@example.invalid', 'hemmelig', 'h2', ?1, ?2)").bind(at * 1000 - 4000, at * 1000 + 9e9).run();
   const snap = await snapshot(db, { version: 1, at, owner: 'Eier@example.invalid' });
   assert.ok(valid(snap), JSON.stringify(valid.errors));
-  assert.deepEqual(snap.detail.events.filter((e) => e.action === 'token.create').map((e) => e.by), ['user', 'owner']);
+  assert.equal(snap.detail.events.filter((e) => e.action === 'token.create').length, 0, 'tokenene lages i Konto');
   assert.equal(snap.state, 'ok'); // sendingen som feiler, gjør ikke wx usunn
   assert.deepEqual(snap.sources, { total: 2, fresh: 2 });
   assert.equal(snap.api_24h.requests, 2);

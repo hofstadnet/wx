@@ -274,8 +274,7 @@ $secrets = @(
   @{ name = 'OWNER_EMAIL'; envs = @('production'); help = 'E-postadressen din, samme som i flights'; required = $true },
   @{ name = 'USER_AGENT'; envs = @('production'); help = 'Navnet hentingen oppgir, med en kontaktadresse (noen kilder krever det)'; required = $true },
   @{ name = 'FEED_KEYS'; envs = @('production'); help = 'Nøklene til kildene som JSON, {"NAVN":"verdi"}, med navnene fra auth_keys i databasen (Enter = ingen)'; required = $false },
-  @{ name = 'ALERT_TO'; envs = @('production'); help = 'Adressen som får varsel på e-post, bekreftet i e-postrutingen hos Cloudflare (Enter = ingen)'; required = $false },
-  @{ name = 'ALLOWED_USERS'; envs = @('production'); help = 'Andre som skal inn, skilt med semikolon (Enter = ingen)'; required = $false }
+  @{ name = 'ALERT_TO'; envs = @('production'); help = 'Adressen som får varsel på e-post, bekreftet i e-postrutingen hos Cloudflare (Enter = ingen)'; required = $false }
 )
 $existing['production'] = Get-SecretNames 'production'
 Write-Host ''

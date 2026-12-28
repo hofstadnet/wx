@@ -66,16 +66,6 @@ test('stasjon fra en felles kilde som stopper, får varsel selv om kilden går',
   assert.equal(r.alerts['h-1'], undefined);
 });
 
-test('med Flylogg koblet til avgjør Flylogg alene, ALLOWED_USERS gjelder bare uten bindingen', async () => {
-  const { accessFor } = await import('../../src/access.js');
-  const env = { OWNER_EMAIL: 'eier@example.invalid', ALLOWED_USERS: 'gammel@example.invalid' };
-  assert.ok(await accessFor('gammel@example.invalid', env));
-  const flights = { hasWeatherAccess: async (e) => e === 'ny@example.invalid' };
-  assert.equal(await accessFor('gammel@example.invalid', { ...env, FLIGHTS: flights }), null);
-  assert.ok(await accessFor('ny@example.invalid', { ...env, FLIGHTS: flights }));
-  assert.equal((await accessFor('eier@example.invalid', { ...env, FLIGHTS: flights })).owner, true);
-});
-
 test('isingsflagget regnes fra den sammenslåtte raden når temperatur og fukt kommer hver for seg, og fjernes ved retting', async () => {
   const { storeObs } = await import('../../src/harvest.js');
   const db = await memoryD1();

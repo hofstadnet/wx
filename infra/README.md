@@ -68,7 +68,9 @@ De andre hemmelighetene spør skriptet om:
 | `OWNER_EMAIL` | production | Eieren |
 | `USER_AGENT` | production | Navnet hentingen oppgir, med kontaktadresse |
 | `FEED_KEYS` | production | Valgfri: nøklene til kildene som JSON (navn → verdi). Navnene og vertene står i `auth_keys` i databasen |
-| `ALLOWED_USERS` | production | Valgfri: andre som skal inn |
+
+`ALLOWED_USERS` brukes ikke lenger: tilgangen avgjøres bare i Konto. Finnes den fortsatt i miljøet `production` eller i
+Workeren, kan eieren slette den (`npx wrangler secret delete ALLOWED_USERS` og i GitHub).
 
 Repovariablene (`TOFU_ENABLED=true` og de fem over) settes av skriptet hvis de mangler. Godkjenningen av apply gjør du selv i Actions.
 

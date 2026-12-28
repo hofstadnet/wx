@@ -29,7 +29,7 @@ async function setup() {
   // Teller spørringene mot stasjonstabellen, så hurtiglageret kan sjekkes
   let reads = 0;
   const counted = { ...db, prepare: (sql) => { if (/FROM stations s\s+LEFT JOIN obs/.test(sql)) reads++; return db.prepare(sql); } };
-  const env = { WX_DB: counted, OWNER_EMAIL: OWNER, DEV_USER: OWNER, FLIGHTS: { hasWeatherAccess: async (e) => e === PILOT } };
+  const env = { WX_DB: counted, OWNER_EMAIL: OWNER, DEV_USER: OWNER, ACCOUNT: { access: async (e) => ({ ok: true, allowed: e === PILOT, level: { id: 'basic' }, rights: [] }) } };
   return { db, env, reads: () => reads };
 }
 const get = (path) => new Request(`http://localhost${path}`);
