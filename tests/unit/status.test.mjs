@@ -164,7 +164,10 @@ test('sammendraget følger hofstadnet-status/1, uten navn eller adresser, og sen
 
   assert.deepEqual(await sendStatus({ WX_DB: db }, { at }), { skipped: 'ingen binding' });
   const got = [];
-  assert.deepEqual(await sendStatus({ WX_DB: db, STATUS: { report: async (s) => { got.push(s); } } }, { at }), { sent: true, state: 'ok' });
+  assert.deepEqual(await sendStatus({ WX_DB: db, STATUS: { report: async (s) => { got.push(s); return { ok: true }; } } }, { at }), { sent: true, state: 'ok' });
+  // Bare en positiv kvittering er levert: avslag og tomt svar er feil i jobben
+  await assert.rejects(sendStatus({ WX_DB: db, STATUS: { report: async () => ({ ok: false, error: 'kontrakt' }) } }, { at }), /avvist: kontrakt/);
+  await assert.rejects(sendStatus({ WX_DB: db, STATUS: { report: async () => undefined } }, { at }), /ingen kvittering/);
   assert.equal(got[0].schema, 'hofstadnet-status/1');
   await assert.rejects(sendStatus({ WX_DB: db, STATUS: { report: () => new Promise(() => {}) } }, { at, timeoutMs: 20 }), /tidsavbrudd/);
 });
