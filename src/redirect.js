@@ -10,8 +10,9 @@
 export const APP_HEADER = 'X-HN-App';
 
 const KEEP = [/^\/api\//, /^\/ingest(\/|$)/, /^\/health$/, /^\/cdn-cgi\//];
-// Sidene som bare brukes på egen adresse (ownSiteOnly i public/lib.js): administrasjon, tokener og drift
-const OWN_PAGES = /^\/(stasjoner|tokener|status)(\.html)?$/;
+// Sidene som bare brukes på egen adresse (ownSiteOnly i public/lib.js): administrasjon, tokener og drift, og Admin og
+// Tokener i Konto (den samlede siden slipper ikke gjennom /api/konto/admin og /api/konto/tokens)
+const OWN_PAGES = /^\/(?:(stasjoner|tokener|status)(\.html)?|konto\/(admin|tokener))$/;
 // Bare sider sendes videre (uten filendelse eller .html). Skript, stilark, bilder og skrifter hentes fortsatt her, så
 // sidene som blir på egen adresse, virker.
 const PAGE = /^\/(?:[^.]*|[^/]+\.html)$/;
