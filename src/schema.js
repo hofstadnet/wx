@@ -148,6 +148,8 @@ const COLUMNS = [
   // Flere målinger
   ['obs', 'wind_min_ms', 'REAL'],
   ['obs', 'precip_mm', 'REAL'],
+  // Nedbør den siste timen slik kilden gir den (glidende eller fra hel time), ikke siden forrige måling
+  ['obs', 'precip_1h_mm', 'REAL'],
   ['obs', 'snow_cm', 'REAL'],
   ['obs', 'radiation_wm2', 'REAL'],
   // Batterispenningen til stasjonen, der kilden gir den 
@@ -228,4 +230,4 @@ export async function addColumn(db, table, col, def) {
 
 // Måleverdiene, med samme navn og enheter som i datakontrakten (docs/kontrakt.md)
 export const OBS_FIELDS = ['wind_ms', 'gust_ms', 'dir_deg', 'temp_c', 'dewpoint_c', 'rh_pct', 'pressure_hpa', 'cloudbase_m',
-  'wind_min_ms', 'precip_mm', 'snow_cm', 'radiation_wm2', 'battery_v'];
+  'wind_min_ms', 'precip_mm', 'precip_1h_mm', 'snow_cm', 'radiation_wm2', 'battery_v'];

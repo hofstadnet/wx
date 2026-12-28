@@ -29,7 +29,7 @@ import { VERSION } from './contract.js';
 import { ensureSchema } from './schema.js';
 import { modelJob, modelDay, queueModelDays, importModelDays, busyCells } from './model.js';
 import { discoverJob } from './discover.js';
-import { rollupHours, thinObs, backfillJob, archiveBackfillJob } from './history.js';
+import { rollupHours, thinObs, backfillJob, archiveBackfillJob, precipFixJob } from './history.js';
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
 import { geoJob, geoOf } from './geo.js';
@@ -431,6 +431,8 @@ export default {
     if (min === 7) ctx.waitUntil(runJob(env, 'model', () => modelJob(env, { calls: Number(env.MODEL_CALLS) || 150 })));
     // Timeverdiene for de siste 26 timene (fanger målinger som kom sent), to over hver time, og tynning av gamle målinger
     // én gang i døgnet (regner timene på nytt før den sletter)
+    // Engangsretting av nedbøren som ble telt flere ganger (src/history.js precipFixJob), ett døgn per time
+    if (min === 27) ctx.waitUntil(runJob(env, 'precip-fix', () => precipFixJob(env.WX_DB, event.scheduledTime / 1000), { quiet: true }));
     if (min === 2) ctx.waitUntil(runJob(env, 'rollup', () => rollupHours(env.WX_DB, event.scheduledTime / 1000 - 26 * 3600, event.scheduledTime / 1000)));
     if (min === 41 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'thin', () => thinObs(env.WX_DB, undefined, 200000)));
     // Kontrollen av kilder og stasjoner én gang i timen, og sikkerhetskopien (ukentlig, i biter hvert tiende minutt)

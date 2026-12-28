@@ -37,7 +37,7 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
   stasjonen gir nye målinger: oppløsningen hos kilden, ellers den lærte takten.
 - **Varsel:** `alert` er en fast tekst fra kontrollen (`src/health.js`) når stasjonen har stoppet, vindmåleren ser ut
   til å stå fast, viser mye mindre vind enn sensoren ved siden av (mulig ising), eller har lavt batteri. Ellers `null`.
-- **Målinger:** `wind_min_ms` er minste vind i perioden, `precip_mm` nedbør siden forrige måling, `snow_cm` snødybde og
+- **Målinger:** `wind_min_ms` er minste vind i perioden, `precip_mm` nedbør siden forrige måling, `precip_1h_mm` nedbøren den siste timen slik kilden gir den (glidende eller fra hel time; summeres aldri, timeverdien tar den siste målingen i de siste ti minuttene av timen, ellers `null`), `snow_cm` snødybde og
   `radiation_wm2` globalstråling. `battery_v` er batterispenningen til stasjonen. Felt kilden ikke har, er `null`.
 - **Synlighet:** en stasjon med `visibility` `owner` finnes bare for eieren, og `vip` bare for eieren og dem som har
   rettigheten `private` i den felles kontoen (VIP og Admin). Unntak per person fra Konto (`station:<nummer>`) kan gi eller
@@ -75,7 +75,7 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 | `GET /api/v1/overlay/{dag}/{z}/{x}/{y}/{time}.png?g=…` | Én flis fra kilden, hentet gjennom Workeren med hurtiglager per kjøring (`g`). 404 uten oppsett |
 | `GET /api/v1/outlook` | Flyværet de neste tre dagene per startsted ([outlook](../schema/v1/outlook.json)), fra varselmodulen. Tom liste før første utregning. 503 når modulen ikke svarer. Med `?area=` eller `?near=` bare startstedene brukeren ser i området (`src/outlookarea.js`), med `area` (valget) og `areas` (fylker, regioner og kommuner med antall): `area=county:<navn>`, `region:<navn>`, `municipality:<navn>`, `all`, `none`, eller `auto&fav=id1,id2` (fylket til stasjonen nærmest hovedstarten til klubben fra Flylogg, `FLIGHTS.clubArea`, innen 30 km; så fylket med flest av favorittene; ellers `none`; `area.from` sier hva som ble brukt). `near=lat,lon&km=10–300` gir `distance_km`, nærmest først; posisjonen gis ikke tilbake, lagres ikke og logges ikke. 400 ved ugyldig område. Uten parametre som før |
 | `GET /api/produkt/v1/meny` | Menyen til den samlede siden ([produkt-meny](../schema/v1/produkt-meny.json), kontrakten i hofstadnet/app `docs/produkt.md`, `src/produkt.js`): høyst 12 punkter med `href` relativ til `/vaeret/`, `icon` og `group` (Nå, Varsel, Om Været, Drift). Administrasjonen bare for eieren, tokener aldri (de utstedes på wx.hofstad.net). Tom `items` uten tilgang |
-| `GET /api/produkt/v1/kort?fav=id1,id2` | Kortene til «I dag» ([produkt-kort](../schema/v1/produkt-kort.json)), høyst tre: «Flybart på favoritt nå» (`hero`, bare 08–20 norsk tid når en favoritt med sektorer har fersk måling, under 6 m/s snitt og 8 m/s kast, rett inn i en grønn sektor og uten nedbør), «Favoritter nå» (vind, kast og retning, `tone` etter styrke og sektor) og «Flyvær de neste dagene» (beste dag per startsted innenfor nivået, favorittene først). `fav` er favorittene fra nettleseren (`wx.favorites`), høyst 20. Bare stasjoner brukeren ser. Svarer ikke varselmodulen, kommer kortene uten flyværet |
+| `GET /api/produkt/v1/kort?fav=id1,id2` | Kortene til «I dag» ([produkt-kort](../schema/v1/produkt-kort.json)), høyst tre: «Vind innenfor grensene på favoritt nå» (`hero`, id `flybart`, bare 08–20 norsk tid når en favoritt med sektorer har fersk vindmåling med kast, under 6 m/s snitt og 8 m/s kast, rett inn i en grønn sektor, uten meldt nedbør og uten varsel om fastlåst måler, ising, stoppet stasjon eller kvalitetsflagg `icing`/`calm_cold`), «Favoritter nå» (vind, kast og retning, `tone` etter styrke og sektor, aldri `ok` og med «(usikker måling)» når målingen er tvilsom) og «Flyvær de neste dagene» (beste dag per startsted innenfor nivået, favorittene først). `fav` er favorittene fra nettleseren (`wx.favorites`), høyst 20. Bare stasjoner brukeren ser. Svarer ikke varselmodulen, kommer kortene uten flyværet |
 | `GET /api/produkt/v1/sok?q=…` | Stasjonene brukeren ser som passer søket ([produkt-sok](../schema/v1/produkt-sok.json)): navn, sted, kommune, fylke eller fast stasjonsnummer. Minst 2 tegn, høyst 8 treff, startsteder først. Søketeksten logges ikke |
 | `GET /api/v1/cameras/{id}/image` | Siste bilde fra et kamera med `mode` `image`, hentet gjennom Workeren med hurtiglager på halve oppdateringstakten (1–10 min) og uten lagring. `Last-Modified` er når kilden sier bildet er tatt. 404 for kameraer som bare lenker, og for den som ikke ser stasjonen; 502 når kilden ikke svarer med et bilde |
 | `GET /api/v1/cameras/{id}/shots` | Tidslinja til et kamera med lagring: bildene de siste `archive_h` timene, eldste først (`schema/v1/camera-shots.json`). 404 når lagring er av, og for den som ikke ser kameraet |
@@ -187,6 +187,7 @@ dager finnes bare timeverdiene.
     "cloudbase_m": 1850,
     "wind_min_ms": 2.1,
     "precip_mm": 0,
+    "precip_1h_mm": null,
     "snow_cm": null,
     "radiation_wm2": null,
     "battery_v": null,

@@ -29,6 +29,20 @@ const now = () => Math.floor(Date.now() / 1000);
 // kostet én ekstra skrevet rad per måling. Bruk: `SELECT … ${OBS_SINCE} AND o.time >= ? …`.
 export const OBS_SINCE = 'FROM stations s CROSS JOIN obs o ON o.station = s.id';
 
+/**
+ * Nedbøren i timen som starter i hs (UTC-sekunder) fra målinger av nedbøren den siste timen (precip_1h_mm): den siste
+ * målingen fra de ti siste minuttene av timen til og med timeskiftet (en måling kl. HH:00 er summen for timen før).
+ * null når det ikke finnes noen.
+ */
+export function hourFrom1h(rows, hs) {
+  let last = null;
+  for (const r of rows) {
+    if (r.precip_1h_mm == null || !Number.isFinite(r.precip_1h_mm) || !(r.time >= hs + 3000 && r.time <= hs + 3600)) continue;
+    if (!last || r.time > last.time) last = r;
+  }
+  return last ? r1(last.precip_1h_mm) : null;
+}
+
 /** Timeverdien for en liste målinger i samme time. */
 export function aggregate(rows) {
   const out = { n: rows.length, flags: 0 };
@@ -49,8 +63,15 @@ export function aggregate(rows) {
   for (const f of ['temp_c', 'dewpoint_c', 'rh_pct', 'pressure_hpa', 'radiation_wm2']) out[f] = mean(f);
   // Batteriet: laveste i timen, det er den som sier om det holder
   out.battery_v = (() => { const v = vals('battery_v'); return v.length ? Math.min(...v) : null; })();
+  // Nedbør siden forrige måling summeres. Kilder som bare gir nedbøren den siste timen (precip_1h_mm), får verdien fra
+  // den siste målingen i timen, og bare når den er fra de siste ti minuttene av timen. Ellers er timen ukjent (null),
+  // fordi en sum av slike verdier ville telle samme nedbør flere ganger.
   const p = vals('precip_mm');
-  out.precip_mm = p.length ? r1(p.reduce((a, b) => a + b, 0)) : null;
+  if (p.length) out.precip_mm = r1(p.reduce((a, b) => a + b, 0));
+  else {
+    const t = rows.map((r) => r.time).filter(Number.isFinite);
+    out.precip_mm = t.length ? hourFrom1h(rows, Math.floor(Math.min(...t) / 3600) * 3600) : null;
+  }
   const s = rows.filter((r) => r.snow_cm != null);
   out.snow_cm = s.length ? s[s.length - 1].snow_cm : null;
   for (const r of rows) out.flags |= r.flags || 0;
@@ -75,25 +96,69 @@ async function writeHours(db, list) {
 }
 
 /** Bygger timene fra og med from til to (UTC-sekunder) fra obs. Gir antall timer. */
-export async function rollupHours(db, from, to) {
+export async function rollupHours(db, from, to, { only = null } = {}) {
   await ensureSchema(db);
   const h0 = Math.floor(from / 3600) * 3600;
+  // only: en fast SQL-betingelse på stasjonen (s.id), for å regne ut timene for noen stasjoner på nytt
   const { results } = await db.prepare(
-    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?
+    `SELECT o.station, o.time, ${HOUR_FIELDS.map((f) => `o.${f}`).join(', ')}, o.precip_1h_mm, o.flags ${OBS_SINCE} AND o.time >= ? AND o.time < ?${only ? ` AND ${only}` : ''}
        ORDER BY o.station, o.time`)
     .bind(h0, to).all();
-  const groups = new Map();
+  const groups = new Map(), ends = new Map();
   for (const r of results) {
     const key = `${r.station}|${Math.floor(r.time / 3600) * 3600}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
+    // En måling av nedbøren den siste timen kl. HH:00 hører til timen før
+    if (r.precip_1h_mm != null && r.time % 3600 === 0) {
+      const prev = `${r.station}|${r.time - 3600}`;
+      if (!ends.has(prev)) ends.set(prev, []);
+      ends.get(prev).push(r);
+    }
   }
   const list = [...groups].map(([key, rows]) => {
     const [station, hour] = key.split('|');
-    return { station, hour: Number(hour), ...aggregate(rows), src: 'obs' };
+    const h = { station, hour: Number(hour), ...aggregate(rows), src: 'obs' };
+    if (ends.has(key) && !rows.some((r) => r.precip_mm != null)) h.precip_mm = hourFrom1h([...rows, ...ends.get(key)], h.hour);
+    return h;
   });
   await writeHours(db, list);
   return list.length;
+}
+
+// Stasjonene der nedbøren den siste timen tidligere ble lagret som precip_mm (formatene realtime og wfs-points)
+const PRECIP_1H_STATIONS = `s.id IN (SELECT station FROM feeds WHERE format = 'realtime') OR s.source_ref LIKE 'wfs-points:%'`;
+const FIX_KEY = 'precip-1h-fix';
+/**
+ * Retter nedbøren som ble telt flere ganger (før 28.12.2026), én gang: ett døgn per kjøring bakover, så langt
+ * målingene finnes, flyttes precip_mm til precip_1h_mm i målingene for stasjonene over, og timene regnes ut på nytt.
+ * Timer eldre enn målingene får ukjent nedbør. Tilstanden står i app_kv 'precip-1h-fix'.
+ */
+export async function precipFixJob(db, at = now()) {
+  await ensureSchema(db);
+  const row = await db.prepare('SELECT v FROM app_kv WHERE k = ?').bind(FIX_KEY).first();
+  const st = row ? JSON.parse(row.v) : {};
+  if (st.done) return { done: true };
+  const save = (v) => db.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(FIX_KEY, JSON.stringify(v)).run();
+  const sel = `SELECT s.id FROM stations s WHERE ${PRECIP_1H_STATIONS}`;
+  if (!st.started) {
+    // Timer eldre enn målingene kan ikke regnes ut på nytt: nedbøren der blir ukjent
+    const n = await db.prepare(`UPDATE obs_hour SET precip_mm = NULL WHERE hour < COALESCE((SELECT MIN(time) FROM obs WHERE obs.station = obs_hour.station), 0)
+      AND src = 'obs' AND precip_mm IS NOT NULL AND station IN (${sel})`).run();
+    const oldest = (await db.prepare(`SELECT MIN(time) AS t FROM obs WHERE station IN (${sel})`).first())?.t ?? null;
+    const next = { started: true, unknown: n.meta?.changes ?? null, oldest, day: Math.floor(at / 86400) * 86400 + 86400, moved: 0 };
+    await save(next);
+    return next;
+  }
+  if (st.oldest == null || st.day <= Math.floor(st.oldest / 86400) * 86400) { await save({ ...st, done: true }); return { done: true }; }
+  // Ett døgn om gangen, så hver kjøring rører et begrenset antall rader
+  const from = st.day - 86400;
+  const r = await db.prepare(`UPDATE obs SET precip_1h_mm = precip_mm, precip_mm = NULL
+      WHERE time >= ? AND time < ? AND precip_mm IS NOT NULL AND precip_1h_mm IS NULL AND station IN (${sel})`).bind(from, st.day).run();
+  const hours = await rollupHours(db, from, st.day, { only: `(${PRECIP_1H_STATIONS})` });
+  const moved = (st.moved || 0) + (r.meta?.changes ?? 0);
+  await save({ ...st, day: from, moved });
+  return { day: from, moved, hours };
 }
 
 /**

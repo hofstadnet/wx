@@ -18,6 +18,7 @@
     "cloudbase_m",
     "wind_min_ms",
     "precip_mm",
+    "precip_1h_mm",
     "snow_cm",
     "radiation_wm2",
     "battery_v",
@@ -124,6 +125,15 @@
       "minimum": 0,
       "maximum": 300,
       "description": "Nedbør siden forrige måling (for kilder med regnintensitet: per time), mm"
+    },
+    "precip_1h_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 300,
+      "description": "Nedbør den siste timen slik kilden gir den (glidende eller fra hel time), mm. Summeres ikke: timeverdien tar den siste målingen i timen"
     },
     "snow_cm": {
       "type": [

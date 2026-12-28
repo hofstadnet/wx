@@ -89,6 +89,19 @@ test('vinden nå: tone etter styrke og sektor, flybart bare rett inn og innenfor
   assert.equal(sectorFit(350, [{ from: 330, to: 20, quality: 'marginal' }]), 0.5);
 });
 
+test('vinden nå: tvilsom måling, manglende kast og nedbør den siste timen gir aldri «flybart»', () => {
+  const s = (o, extra = {}) => ({ id: 'x', sectors: [{ from: 180, to: 270, quality: 'good' }], ...extra, latest: { time: new Date(NOW - 300e3).toISOString(), wind_ms: 4, gust_ms: 6, dir_deg: 225, ...o } });
+  assert.equal(windNow(s({}), NOW).flyable, true);
+  const icing = windNow(s({}, { alert: 'Mulig ising: viser mye mindre vind enn sensoren ved siden av' }), NOW);
+  assert.deepEqual(icing, { value: '4 (6) m/s SV (usikker måling)', tone: 'warn', flyable: false });
+  assert.equal(windNow(s({}, { alert: 'Vindmåleren ser ut til å stå fast' }), NOW).flyable, false);
+  assert.equal(windNow(s({}, { status: 'feil fra kilden' }), NOW).flyable, false);
+  assert.equal(windNow(s({ quality: ['icing'] }), NOW).flyable, false);
+  assert.equal(windNow(s({}, { alert: 'Lavt batteri' }), NOW).flyable, true, 'lavt batteri gjør ikke vinden usikker');
+  assert.equal(windNow(s({ gust_ms: null }), NOW).flyable, false, 'uten kast vet vi ikke om kastene er innenfor');
+  assert.equal(windNow(s({ precip_1h_mm: 0.6 }), NOW).flyable, false);
+});
+
 test('kortene følger kontrakten, med toppkortet bare når en favoritt er flybar nå', async () => {
   const db = await setup();
   const list = await listFor(db, basic);
