@@ -810,7 +810,11 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   const pair = () => api.state.airspaceAsked.slice(-2).map((k) => k.split(',').map(Number));
   // Kartet kan få full bredde først etter det første kallet (et smalt utsnitt på 8 grader). Da hentes det på nytt når
   // størrelsen endres, så vent på paret der også det første kallet dekker den store skjermen.
-  await expect.poll(() => { const p = pair(); return p.length === 2 && p[0][2] - p[0][0] > 8 && p[1][2] - p[1][0] > p[0][2] - p[0][0]; }).toBe(true);
+  // Feiler den, står kallene i meldingen, så årsaken kan leses av loggen i CI
+  await expect(() => {
+    const p = pair();
+    expect(p.length === 2 && p[0][2] - p[0][0] > 8 && p[1][2] - p[1][0] > p[0][2] - p[0][0], `kallene: ${JSON.stringify(api.state.airspaceAsked)}`).toBe(true);
+  }).toPass({ timeout: 10000 });
   // Det første kallet dekker hele bredden, ikke bare 8 grader rundt midten, og det neste er større
   const [first, wide] = pair();
   expect(first[2] - first[0]).toBeGreaterThan(8);
