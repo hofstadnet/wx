@@ -79,12 +79,12 @@ test('favorittene fra ?fav= er gyldige id-er, uten like og høyst 20', () => {
 
 test('vinden nå: tone etter styrke og sektor, flybart bare rett inn og innenfor grensene', () => {
   const s = (o, sectors = [{ from: 180, to: 270, quality: 'good' }]) => ({ id: 'x', sectors, latest: { time: new Date(NOW - 300e3).toISOString(), ...o } });
-  assert.deepEqual(windNow(s({ wind_ms: 4.2, gust_ms: 6.1, dir_deg: 225 }), NOW), { value: '4 (6) m/s SV', tone: 'ok', flyable: true });
+  assert.deepEqual(windNow(s({ wind_ms: 4.2, gust_ms: 6.1, dir_deg: 225 }), NOW), { value: '4 (6) m/s SV', short: '4 (6) SV', tone: 'ok', flyable: true });
   assert.equal(windNow(s({ wind_ms: 4, gust_ms: 5, dir_deg: 90 }), NOW).tone, 'bad');
   assert.equal(windNow(s({ wind_ms: 7, gust_ms: 8, dir_deg: 225 }), NOW).tone, 'warn');
   assert.equal(windNow(s({ wind_ms: 4, gust_ms: 5, dir_deg: 225, precip_mm: 0.4 }), NOW).flyable, false);
   // Uten sektorer sier tonen ingenting om retningen, og det er aldri «flybart»
-  assert.deepEqual(windNow(s({ wind_ms: 3, gust_ms: 4, dir_deg: 10 }, null), NOW), { value: '3 (4) m/s N', tone: 'calm', flyable: false });
+  assert.deepEqual(windNow(s({ wind_ms: 3, gust_ms: 4, dir_deg: 10 }, null), NOW), { value: '3 (4) m/s N', short: '3 (4) N', tone: 'calm', flyable: false });
   // Gammel måling
   assert.equal(windNow({ id: 'x', latest: { time: new Date(NOW - 2 * 3600e3).toISOString(), wind_ms: 3 } }, NOW).tone, 'calm');
   assert.equal(sectorFit(350, [{ from: 330, to: 20, quality: 'marginal' }]), 0.5);
@@ -94,7 +94,7 @@ test('vinden nå: tvilsom måling, manglende kast og nedbør den siste timen gir
   const s = (o, extra = {}) => ({ id: 'x', sectors: [{ from: 180, to: 270, quality: 'good' }], ...extra, latest: { time: new Date(NOW - 300e3).toISOString(), wind_ms: 4, gust_ms: 6, dir_deg: 225, ...o } });
   assert.equal(windNow(s({}), NOW).flyable, true);
   const icing = windNow(s({}, { alert: 'Mulig ising: viser mye mindre vind enn sensoren ved siden av' }), NOW);
-  assert.deepEqual(icing, { value: '4 (6) m/s SV (usikker måling)', tone: 'warn', flyable: false });
+  assert.deepEqual(icing, { value: '4 (6) m/s SV (usikker måling)', short: '~4 (6) SV', tone: 'calm', flyable: false });
   assert.equal(windNow(s({}, { alert: 'Vindmåleren ser ut til å stå fast' }), NOW).flyable, false);
   assert.equal(windNow(s({}, { status: 'feil fra kilden' }), NOW).flyable, false);
   assert.equal(windNow(s({ quality: ['icing'] }), NOW).flyable, false);
@@ -113,7 +113,7 @@ test('kortene følger kontrakten, med toppkortet bare når en favoritt er flybar
   assert.equal(hero.hero, true);
   assert.equal(hero.value, 'Testtoppen');
   assert.equal(hero.action.href, '#/stasjon/st-start');
-  assert.deepEqual(fav.rows.map((r) => [r.label, r.value, r.tone]), [['Testtoppen', '4 (6) m/s SV', 'ok'], ['Testdalen', '10 (14) m/s Ø', 'bad']]);
+  assert.deepEqual(fav.rows.map((r) => [r.label, r.value, r.tone]), [['Testtoppen', '4 (6) SV', 'ok'], ['Testdalen', '10 (14) Ø', 'bad']]);
   // Om natta, eller uten favoritter, ingen toppkort
   const night = cards(basic, list, { favs: ['st-start'], now: Date.UTC(2026, 6, 15, 0, 10) });
   assert.ok(!night.cards.some((c) => c.hero));
