@@ -178,10 +178,25 @@ export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, sp
   return result;
 }
 
+/**
+ * En bestilt prøve (app_kv 'vision_trial', JSON { camera, from, to, every_h, limit }) kjøres av jobben én gang og
+ * slettes, så prøven kan settes i gang fra databasen uten innlogging. Gir svaret fra visionTrial, eller null.
+ */
+async function queuedTrial(env, fetcher, now) {
+  const row = await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first().catch(() => null);
+  if (!row) return null;
+  await env.WX_DB.prepare("DELETE FROM app_kv WHERE k = 'vision_trial'").run();
+  let b = {};
+  try { b = JSON.parse(row.v) || {}; } catch { b = {}; }
+  const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, fetcher, now });
+  return r.error ? { error: r.error } : { trial: r.results.length, failed: r.results.filter((x) => x.error).length };
+}
+
 /** Jobben, én gang i timen: for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det. */
 export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {}) {
   const conf = await visionConf(env.WX_DB);
   if (!conf || !env.RAW || !env[conf.auth]) return { assessed: 0, off: true };
+  const trial = await queuedTrial(env, fetcher, now);
   let left = conf.max_month - await usedThisMonth(env.WX_DB, now);
   const { results } = await env.WX_DB.prepare(
     'SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0').all();
@@ -198,7 +213,7 @@ export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {})
     if (!at) { skipped++; continue; }
     try { if (await assessShot(env, conf, c, at, reason, { fetcher, specs, now })) { assessed++; left--; } } catch { failed++; }
   }
-  return { assessed, skipped, failed };
+  return trial ? { assessed, skipped, failed, ...trial } : { assessed, skipped, failed };
 }
 
 /** Prøven: vurderer opptil limit lagrede bilder i tidsrommet, uten grensene for vær og dagslys. Bare eieren. */

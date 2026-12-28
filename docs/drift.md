@@ -208,5 +208,7 @@ måneden. Av uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hem
 - Svarene: `GET /api/admin/vision?camera=<id>&from=<ms>&to=<ms>` (bare eieren).
 - Prøve på lagrede bilder uten grensene for vær og dagslys: `POST /api/admin/vision/trial` med
   `{ camera, from, to, every_h, limit }` (høyst 48, teller mot taket).
+- Eller bestill prøven i databasen: `app_kv` `vision_trial` = `{ camera, from, to, every_h, limit }`. Jobben kjører den
+  ved neste hele time (minutt 8) og sletter raden.
 - Nøkkelen legges inn med `gh secret set VISION_KEY --repo hofstadnet/wx --env production` (verdien vises ikke), og
   kommer med ved neste publisering.

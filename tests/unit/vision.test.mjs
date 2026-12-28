@@ -119,3 +119,15 @@ test('svaret renses: bare kjente verdier, korte tekster uten tegn som kan bli HT
   assert.equal(r.sky_cover_pct, null); assert.equal(r.cumulus, null); assert.equal(r.water, 'whitecaps');
   assert.equal(r.near, ' b Sol /b '); assert.ok(!('extra' in r));
 });
+
+test('en bestilt prøve i databasen kjøres én gang av jobben og slettes', async () => {
+  const { db, RAW, now } = await setup({ wind: 20, gust: 26 });
+  const { calls, fetcher } = fakeApi();
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('vision_trial', ?)").bind(JSON.stringify({ camera: 'kam-1', from: now - 5 * 3600e3, to: now, every_h: 1, limit: 3 })).run();
+  const env = { WX_DB: db, RAW, VISION_KEY: 'k' };
+  const r = await visionJob(env, { fetcher, now });
+  assert.equal(r.trial, 3); assert.equal(r.assessed, 0, 'sterk vind: ingen vanlig vurdering');
+  assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'vision_trial'").first(), null);
+  assert.equal((await visionJob(env, { fetcher, now })).trial, undefined);
+  assert.equal(calls.length, 3);
+});
