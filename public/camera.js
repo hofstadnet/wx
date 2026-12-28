@@ -109,21 +109,50 @@ function creditLine(cams) {
   return p.childNodes.length ? p : null;
 }
 
-/** Bildet stort i et ark (fra et trykk på bildet). Lukkes med krysset, Escape eller trykk utenfor. */
+/** Bildet stort i et ark (fra et trykk på bildet). Lukkes med krysset, Escape eller trykk utenfor. Har stedet flere
+ * kameraer med bilde, byttes de med knappene over bildet, og tidspunktet i tidslinja beholdes. */
 function openBig(s, c) {
   const dlg = el('dialog', 'cam-dialog');
-  dlg.setAttribute('aria-label', `Webkamera ${c.name}`);
   const close = el('button', 'cam-close', '×');
   close.type = 'button'; close.setAttribute('aria-label', 'Lukk');
   close.addEventListener('click', () => dlg.close());
-  const when = el('span', 'cam-when');
-  const fig = el('figure', 'cam', null, frame(c, when), el('figcaption', null, null, el('strong', 'cam-name', c.name), when));
-  const src = c.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
-  if (src) { src.href = c.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
-  const list = el('div', 'cam-list', null, fig);
-  const stop = c.shots ? timeline(c, fig, when, list) : null;
+  const cams = (s.cameras || []).filter(hasImage);
+  const list = el('div', 'cam-list');
+  const foot = el('div', 'cam-foot pad');
+  let stop = null;
+  const render = (cam, at = null) => {
+    stop?.();
+    dlg.setAttribute('aria-label', `Webkamera ${cam.name}`);
+    const when = el('span', 'cam-when');
+    const fig = el('figure', 'cam', null, frame(cam, when), el('figcaption', null, null, el('strong', 'cam-name', cam.name), when));
+    list.replaceChildren(fig);
+    stop = cam.shots ? timeline(cam, fig, when, list, { at }) : null;
+    const src = cam.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
+    if (src) { src.href = cam.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
+    foot.replaceChildren(...[creditLine([cam]), src].filter(Boolean));
+  };
+  let sw = null;
+  if (cams.length > 1) {
+    sw = el('div', 'cam-switch');
+    sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Bytt kamera');
+    const btns = shortNames(cams.map((x) => x.name)).map((n, i) => {
+      const b = el('button', 'cam-switch-btn', null, camIcon(), el('span', null, n));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(cams[i] === c));
+      b.addEventListener('click', () => {
+        if (b.getAttribute('aria-pressed') === 'true') return;
+        btns.forEach((x, j) => x.setAttribute('aria-pressed', String(j === i)));
+        const all = (s.cameras || []);
+        chosen.set(s.id, all.indexOf(cams[i]));
+        render(cams[i], stop?.at?.() ?? null);
+      });
+      return b;
+    });
+    sw.append(...btns);
+  }
+  render(c);
   dlg.append(el('div', 'cam-head', null, el('h2', null, null, camIcon(), el('span', null, s.placeName || s.name)), close),
-    list, el('div', 'cam-foot pad', null, creditLine([c]), src));
+    ...(sw ? [sw] : []), list, foot);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { stop?.(); dlg.remove(); });
   document.body.append(dlg);
@@ -142,7 +171,7 @@ export function shotTime(at, now = Date.now()) {
   return `${d.getDate()}.${d.getMonth() + 1}. kl. ${clock(at)}`;
 }
 
-function timeline(c, fig, when, host) {
+function timeline(c, fig, when, host, { at: wantAt = null } = {}) {
   const img = fig.querySelector('img');
   const range = el('input', 'cam-range');
   range.type = 'range'; range.min = '0'; range.max = '0'; range.value = '0'; range.disabled = true;
@@ -246,9 +275,18 @@ function timeline(c, fig, when, host) {
       chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Periode');
       bar.after(chips);
     }
-    period(24);
+    if (wantAt == null) { period(24); return; }
+    // Fra et annet kamera: samme tidspunkt, i den korteste perioden som har det, og bildet nærmest i tid
+    const ago = (Date.now() - wantAt) / 3600e3;
+    period((opts.find(([h]) => h >= ago) || opts[opts.length - 1] || [24])[0]);
+    let best = 0;
+    shots.forEach((x, i) => { if (Math.abs(Date.parse(x.at) - wantAt) < Math.abs(Date.parse(shots[best].at) - wantAt)) best = i; });
+    if (shots.length) show(best);
   }).catch(() => { if (alive) label.textContent = 'Fikk ikke hentet tidslinja'; });
-  return () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
+  const stop = () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
+  // Tidspunktet som vises, eller null for bildet nå (brukes når kameraet byttes)
+  stop.at = () => (cur >= 0 && cur < last() ? Date.parse(shots[cur].at) : null);
+  return stop;
 }
 
 /** Bildene ved en stasjon, uten vannrett rulling. Brukes under raden, i kortet og på stasjonssiden. */
