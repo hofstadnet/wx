@@ -230,3 +230,22 @@ test('startstedene ved en stasjon: fra Flylogg innen 5 km, renset, og bare for d
   assert.equal((await takeoffsFor({ WX_DB: db }, 'st-start', { owner: viewerOf(basic) })).available, false);
   assert.deepEqual(cleanTakeoffs('x'), []);
 });
+
+test('kortet Flyvær: med klubb bare startstedene rundt hovedstarten', async () => {
+  const { outlookCard } = await import('../../src/produkt.js');
+  const now = Date.parse('2026-07-15T10:00:00Z');
+  const d = new Date(now).toISOString().slice(0, 10);
+  const site = (station, lat) => ({ station, name: station, lat, lon: 10, days: [{ date: d, score: 70 }] });
+  const ol = { sites: [site('nær', 60.1), site('langt', 65)] };
+  const lim = { historyAll: true, forecastAll: true };
+  const c = outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: [], lim, now, club: { lat: 60, lon: 10, name: 'Klubbstart' } });
+  assert.equal(c.title, 'Flyvær rundt Klubbstart');
+  assert.deepEqual(c.rows.map((r) => r.label), ['nær']);
+  assert.equal(outlookCard(ol, { visible: new Set(['nær', 'langt']), favs: [], lim, now }).rows.length, 2);
+});
+
+test('radiusen rundt klubben er den samme på kortet og på Flyvær', async () => {
+  const { NEAR_KM } = await import('../../src/outlookarea.js');
+  const src = (await import('node:fs')).readFileSync(new URL('../../src/produkt.js', import.meta.url), 'utf8');
+  assert.match(src, new RegExp(`CLUB_RADIUS_KM = ${NEAR_KM.default};`));
+});

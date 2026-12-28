@@ -370,7 +370,8 @@ async function produktData(part, url, user, env) {
   if (part === 'sok') return produktJson(search(user, list, String(url.searchParams.get('q') ?? '').slice(0, 60)));
   let outlook = null;
   if (env.FC) { try { outlook = await env.FC.outlook(); } catch { /* kortene kommer uten flyværet */ } }
-  return produktJson(cards(user, list, { favs: favList(url.searchParams.get('fav')), outlook }));
+  const club = outlook ? await clubOf(env, user) : null;
+  return produktJson(cards(user, list, { favs: favList(url.searchParams.get('fav')), outlook, club }));
 }
 
 export default {

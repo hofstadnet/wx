@@ -180,7 +180,7 @@ export const test = base.extend({
         state.outlookAsked.push(u.search);
         if (!state.areas) return r.fulfill({ json: outlook() });
         const area = parseArea(u.searchParams);
-        return area ? r.fulfill({ json: outlookForArea(outlook(), state.areas, area) }) : r.fulfill({ status: 400, json: { error: 'Ugyldig område' } });
+        return area ? r.fulfill({ json: outlookForArea(outlook(), state.areas, area, { club: state.club || null }) }) : r.fulfill({ status: 400, json: { error: 'Ugyldig område' } });
       }
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources, datasets: state.datasets } });
