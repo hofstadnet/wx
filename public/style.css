@@ -834,7 +834,8 @@ body.split #map { height: 100%; }
 .cam-mark { display: inline-flex; margin-left: 6px; color: var(--soft); font-size: 14px; vertical-align: 1px; }
 .cam-btn { position: relative; z-index: 1; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--soft); cursor: pointer; border-radius: 22px; display: grid; place-items: center; margin: -6px -6px 0 0; font-size: 22px; }
 .cam-btn:hover, .cam-btn:focus-visible { background: var(--surface-3); color: var(--ink); }
-.cam-dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--rule); border-radius: var(--r, 14px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-hi); overflow: auto; }
+/* Bildene er 1920×1080: arket blir så bredt at hele bildet med tidslinja får plass i høyden, høyst 1600 px */
+.cam-dialog { width: max(min(760px, calc(100vw - 24px)), min(1600px, calc(100vw - 48px), calc((100dvh - 300px) * 16 / 9 + 34px))); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--rule); border-radius: var(--r, 14px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-hi); overflow: auto; }
 .cam-dialog::backdrop { background: rgba(4, 12, 18, .62); }
 .cam-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .cam-head h2 { flex: 1; display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; color: var(--ink); min-width: 0; }
@@ -842,6 +843,10 @@ body.split #map { height: 100%; }
 .cam-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--ink); font-size: 26px; line-height: 1; cursor: pointer; }
 .cam-close:hover { background: var(--surface-3); }
 .cam-list { display: grid; gap: 14px; padding: 14px 16px; }
+.cam-switch { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; }
+.cam-switch-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--soft); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cam-switch-btn:hover { background: var(--surface-3); color: var(--ink); }
+.cam-switch-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .cam { margin: 0; display: grid; gap: 6px; }
 .cam figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cam-name { color: var(--ink); font-size: 15px; }

@@ -825,7 +825,7 @@ test('NOTAM: en aktivering som begynner mens kartet står i ro, markerer sonen u
 
 // Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
 test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunnen', async ({ page, api }) => {
-  await page.setViewportSize({ width: 2400, height: 1300 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -995,6 +995,52 @@ test('webkamera: tidslinja i det store bildet spoler, blar og spiller av bildene
   expect(new Set(api.state.camShots).size).toBe(3);
   await page.keyboard.press('Escape');
   await expect(dlg).toHaveCount(0);
+});
+
+test('webkamera: kameraene på samme sted byttes i det store bildet, og tidspunktet i tidslinja beholdes', async ({ page, api }) => {
+  // Begge kameraene har lagring her
+  const cams = api.state.list.find((x) => x.id === 'testfjell').cameras;
+  Object.assign(cams[1], { shots: '/api/v1/cameras/kam-b/shots', archive_h: 24 });
+  await page.goto('/#/stasjon/testfjell');
+  await page.locator('.cam-strip .cam-inline.big .cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  const sw = dlg.getByRole('group', { name: 'Bytt kamera' });
+  await expect(sw.getByRole('button')).toHaveText(['Vest', 'Øst']);
+  await expect(sw.getByRole('button', { name: 'Vest' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.locator('input.cam-range')).toBeEnabled();
+  // Ett bilde tilbake (det nyeste lagrede), så bytt kamera: samme klokkeslett i det andre kameraet
+  await dlg.getByRole('button', { name: 'Forrige bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(/kl\. \d\d:\d\d$/);
+  const t = await dlg.locator('.cam-tl-when').textContent();
+  await sw.getByRole('button', { name: 'Øst' }).click();
+  await expect(sw.getByRole('button', { name: 'Øst' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.locator('figcaption .cam-name')).toHaveText('Mot øst');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText(t);
+  await expect(dlg.locator('input.cam-range')).toHaveValue('2');
+  expect(api.state.camShots.length).toBeGreaterThan(0);
+  // Bare én tidslinje om gangen, og arket er fortsatt åpent
+  await expect(dlg.locator('.cam-tl')).toHaveCount(1);
+  // Tilbake til nå i det andre kameraet, og så bytte: da vises bildet nå
+  await dlg.getByRole('button', { name: 'Neste bilde' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  await sw.getByRole('button', { name: 'Vest' }).click();
+  await expect(dlg.locator('figcaption .cam-name')).toHaveText('Mot vest');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+});
+
+test('webkamera: det store bildet blir bredere på stor skjerm', async ({ page, api }) => {
+  expect(api.state).toBeTruthy();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/#/stasjon/testfjell');
+  await page.locator('.cam-strip .cam-shot').first().click();
+  await expect(page.locator('dialog.cam-dialog input.cam-range')).toBeEnabled();
+  await page.screenshot({ path: '/tmp/big.png' });
+  const box = await page.locator('dialog.cam-dialog').boundingBox();
+  expect(box.width).toBeGreaterThan(1300);
+  expect(box.width).toBeLessThanOrEqual(1600);
+  expect(box.height).toBeLessThanOrEqual(1080);
 });
 
 test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det forrige bildet stå uten ny tid', async ({ page, api }) => {

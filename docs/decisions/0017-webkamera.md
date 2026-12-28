@@ -26,6 +26,8 @@ steder. Bildene kan også vise folk, biler og hus.
    Kameraer fra en åpen kameraliste har ingen stasjon og er åpne. Samme regel gjelder lista, siste bilde og tidslinja.
 6. **Diskret på siden:** en kameraknapp ved stjerna. Peking viser siste bilde, et trykk åpner bildene under raden, og
    stasjonssiden har dem åpne. Bildene lastes først når de vises, og vinden står alltid først.
+   Det store bildet fyller skjermen så langt bildet tåler (høyst 1600 px bredt), og har stedet flere kameraer, byttes
+   de med knapper for retningen over bildet. Tidspunktet i tidslinja beholdes ved bytte, så retningene kan sammenlignes.
 7. **Åpne kameraer med posisjon** vises også ved stasjonene innenfor `near_m` meter. Nærheten avgjør bare hvor et
    kamera vises, aldri hvem som ser det. Kameralister (GeoJSON) hentes automatisk
    med feltnavnene i oppsettet, så koden ikke kjenner kilden.
@@ -45,5 +47,6 @@ steder. Bildene kan også vise folk, biler og hus.
 
 Kamerabildene kan vurderes av en bildemodell for å få tall om skyer, bølgeskyer og vinden på vannet ved siden av
 målingene. Det gjøres bare når det er dagslys og vinden er innenfor grensene for flyging, og én gang midt på dagen, med et
-tak per måned. Bildene sendes til tjenesten i oppsettet, men lagres ikke på nytt; bare svarene lagres. Personer,
+tak per måned som reserveres før hvert kall. Eieren kan i tillegg kjøre en prøve på lagrede bilder uten grensene for
+vær og dagslys, innenfor samme tak. Bildene sendes til tjenesten i oppsettet, men lagres ikke på nytt; bare svarene lagres. Personer,
 kjøretøy og bygninger skal ikke beskrives. Tjenesten, modellen og grensene står i databasen, nøkkelen i en hemmelighet.

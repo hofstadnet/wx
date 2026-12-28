@@ -22,7 +22,7 @@ import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
-import { visionJob, visionTrial, visionResults } from './vision.js';
+import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -303,10 +303,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       const p = url.searchParams;
       return json(await visionResults(env.WX_DB, p.get('camera'), p.get('from'), p.get('to')));
     }
+    if (req.method === 'GET' && path === '/api/admin/vision/usage') return json(await visionUsage(env.WX_DB));
     if (req.method === 'POST' && path === '/api/admin/vision/trial') {
       let b = {};
       try { b = await req.json(); } catch { b = {}; }
-      const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit });
+      const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, force: b.force === true });
       return json(r, r.error ? 400 : 200);
     }
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));

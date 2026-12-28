@@ -82,6 +82,9 @@ const TABLES = [
   // (flyable, noon, trial) og hvor mange tegn (tokens) det kostet. Bildene selv ligger i R2 og slettes som før.
   `CREATE TABLE IF NOT EXISTS vision_obs (camera TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT, model TEXT,
     data TEXT NOT NULL, tokens INTEGER, checked INTEGER, PRIMARY KEY (camera, at)) WITHOUT ROWID`,
+  // Forbruket i bildevurderingen per måned (YYYY-MM): reserverte kall (taket), vellykkede, feilede og tokens
+  `CREATE TABLE IF NOT EXISTS vision_usage (month TEXT PRIMARY KEY, reserved INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0)`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
 ];
