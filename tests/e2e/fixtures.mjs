@@ -196,13 +196,14 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/basemap') return r.fulfill({ json: BASEMAP });
       if (u.pathname === '/api/v1/camera-map') return r.fulfill({ json: state.cameraMap });
       // Tidslinja: tre oppdiktede bilder de siste timene (samme to bildefiler om hverandre)
-      if (u.pathname === '/api/v1/cameras/kam-a/shots') {
-        const t = Math.floor(Date.now() / 60e3) * 60e3;
+      const shotList = u.pathname.match(/^\/api\/v1\/cameras\/(kam-[ab])\/shots$/);
+      if (shotList) {
+        const id = shotList[1], t = Math.floor(Date.now() / 60e3) * 60e3;
         const mins = state.longShots ? [20 * 1440, 3 * 1440, 90, 60, 30] : [90, 60, 30];
-        const shots = mins.map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/kam-a/shots/${t - m * 60e3}` }));
-        return r.fulfill({ json: { camera: 'kam-a', archive_h: state.longShots ? 720 : 24, shots } });
+        const shots = mins.map((m) => ({ at: new Date(t - m * 60e3).toISOString(), image: `/api/v1/cameras/${id}/shots/${t - m * 60e3}` }));
+        return r.fulfill({ json: { camera: id, archive_h: state.longShots ? 720 : 24, shots } });
       }
-      const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-a\/shots\/(\d+)$/);
+      const shot = u.pathname.match(/^\/api\/v1\/cameras\/kam-[ab]\/shots\/(\d+)$/);
       if (shot && state.shotFail) { state.camShots.push(shot[1]); return r.fulfill({ status: 404, json: { error: 'Ikke funnet' } }); }
       if (shot) { state.camShots.push(shot[1]); return r.fulfill({ contentType: 'image/jpeg', body: CAM[state.camShots.length % 2 ? 'kam-b' : 'kam-a'] }); }
       const cam = u.pathname.match(/^\/api\/v1\/cameras\/([^/]+)\/image$/);

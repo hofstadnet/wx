@@ -26,6 +26,8 @@ steder. Bildene kan også vise folk, biler og hus.
    Kameraer fra en åpen kameraliste har ingen stasjon og er åpne. Samme regel gjelder lista, siste bilde og tidslinja.
 6. **Diskret på siden:** en kameraknapp ved stjerna. Peking viser siste bilde, et trykk åpner bildene under raden, og
    stasjonssiden har dem åpne. Bildene lastes først når de vises, og vinden står alltid først.
+   Det store bildet fyller skjermen så langt bildet tåler (høyst 1600 px bredt), og har stedet flere kameraer, byttes
+   de med knapper for retningen over bildet. Tidspunktet i tidslinja beholdes ved bytte, så retningene kan sammenlignes.
 7. **Åpne kameraer med posisjon** vises også ved stasjonene innenfor `near_m` meter. Nærheten avgjør bare hvor et
    kamera vises, aldri hvem som ser det. Kameralister (GeoJSON) hentes automatisk
    med feltnavnene i oppsettet, så koden ikke kjenner kilden.
