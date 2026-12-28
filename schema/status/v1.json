@@ -35,6 +35,11 @@
         "day": { "$ref": "#/$defs/day" }, "db_bytes": { "type": ["integer", "null"], "minimum": 0 }, "rows": { "type": ["integer", "null"], "minimum": 0 } } } },
       "harvest_days": { "type": "array", "maxItems": 31, "items": { "type": "object", "required": ["day", "runs", "new", "errors"], "additionalProperties": false, "properties": {
         "day": { "$ref": "#/$defs/day" }, "runs": { "$ref": "#/$defs/count" }, "new": { "$ref": "#/$defs/count" }, "errors": { "$ref": "#/$defs/count" } } } },
+      "backfill": { "type": "array", "maxItems": 10, "items": { "type": "object", "required": ["id", "done", "total"], "additionalProperties": false, "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "label": { "type": ["string", "null"], "maxLength": 60 },
+        "done": { "$ref": "#/$defs/count" }, "total": { "$ref": "#/$defs/count" }, "per_day": { "type": ["number", "null"], "minimum": 0 },
+        "rows_per_unit": { "type": ["number", "null"], "minimum": 0 }, "bytes_per_unit": { "type": ["number", "null"], "minimum": 0 },
+        "store": { "enum": ["d1", "r2", null] } } } },
       "jobs": { "type": "array", "maxItems": 40, "items": { "type": "object", "required": ["id", "state"], "additionalProperties": false, "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "state": { "enum": ["ok", "failed", "late", "never"] },
         "last_at": { "$ref": "#/$defs/timeOrNull" }, "ok_at": { "$ref": "#/$defs/timeOrNull" }, "next_at": { "$ref": "#/$defs/timeOrNull" },
@@ -64,6 +69,7 @@
         "areas_7d": [{ "area": "v1/stations", "requests": 9000, "errors": 1, "slow": 4, "avg_ms": 95, "max_ms": 2100, "last_error_at": "2026-07-14T08:00:00.000Z" }],
         "size_days": [{ "day": "2026-07-15", "db_bytes": 76000000, "rows": 770000 }],
         "harvest_days": [{ "day": "2026-07-15", "runs": 2800, "new": 39000, "errors": 3 }],
+        "backfill": [{ "id": "history", "label": "Historikk per time", "done": 3130, "total": 3896, "per_day": 1300, "rows_per_unit": 2400, "bytes_per_unit": 160000, "store": "d1" }],
         "jobs": [{ "id": "harvest", "state": "ok", "last_at": "2026-07-15T11:55:00.000Z", "ok_at": "2026-07-15T11:55:00.000Z", "ms": 4200, "error": null },
           { "id": "model", "state": "failed", "last_at": "2026-07-15T11:00:00.000Z", "ok_at": "2026-07-15T09:00:00.000Z", "ms": 900, "error": "TypeError: [adresse] svarte 503" }],
         "events": [{ "at": "2026-07-15T10:00:00.000Z", "kind": "audit", "action": "token.create", "by": "owner" },

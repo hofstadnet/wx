@@ -184,3 +184,26 @@ test('eksemplene i hofstadnet-status/1 følger skjemaet (statussiden sjekker de 
   const used = new Set(schema.examples.flatMap((e) => [e.state, ...Object.values(e.jobs), e.errors.api, e.backup?.state]));
   for (const s of [...schema.properties.state.enum, ...schema.properties.jobs.additionalProperties.enum, ...schema.properties.errors.properties.api.enum]) assert.ok(used.has(s), s);
 });
+
+test('henting bakover: ferdige av alle per del, tempo per døgn og størrelse per periode, uten stasjoner', async () => {
+  const { backfillProgress, backfillPace } = await import('../../src/status.js');
+  const db = await setup();
+  await db.prepare("UPDATE stations SET source_ref = 'elements:T1' WHERE id = 'st-a'").run();
+  await db.prepare("UPDATE stations SET source_ref = 'measurements:T2' WHERE id = 'st-b'").run();
+  const ins = (st, start, stop, done, tries = 0) => db.prepare('INSERT INTO backfill (station, start, stop, done, tries) VALUES (?, ?, ?, ?, ?)').bind(st, start, stop, done, tries).run();
+  await ins('st-a', '2024-01-01', '2024-01-11', 1);
+  await ins('st-a', '2024-01-11', '2024-01-21', 0);
+  await ins('st-a', '2024-01-21', '2024-01-31', 0, 5); // gitt opp: regnes som ferdig
+  await ins('st-b', '2024-01-01', '2024-01-02', 0);
+  const first = await backfillProgress(db, { at, bytesPerRow: 50 });
+  assert.deepEqual(first.map((p) => [p.id, p.done, p.total, p.rows_per_unit, p.bytes_per_unit, p.per_day]),
+    [['series', 2, 3, 240, 12000, null], ['archive', 0, 1, 24, 1200, null]]);
+  assert.ok(!JSON.stringify(first).includes('st-a'));
+  // Et døgn senere er én periode til ferdig
+  await db.prepare("UPDATE backfill SET done = 1 WHERE station = 'st-a' AND start = '2024-01-11'").run();
+  const next = await backfillProgress(db, { at: at + 86400 });
+  assert.equal(next.find((p) => p.id === 'series').per_day, 1);
+  // Uten lagret telling og før 6 timer: intet tempo, eller forrige
+  assert.deepEqual(backfillPace(null, { series: 1 }, at).per_day, {});
+  assert.equal(backfillPace({ at, done: { series: 1 }, per_day: { series: 3 } }, { series: 9 }, at + 3600).per_day.series, 3);
+});
