@@ -40,8 +40,10 @@ async function runJob(job, fn) {
 }
 
 /** Én gang i døgnet: stedene fra wx, nye forsøk for steder som feilet, og dager uten målinger sjekkes igjen ukentlig. */
+const DAILY_V = 2;
 async function daily(env, now) {
-  const db = env.FC_DB, day = new Date(now).toISOString().slice(0, 10);
+  // DAILY_V økes når utvalget av steder endres i koden, så det regnes på nytt med en gang etter publisering
+  const db = env.FC_DB, day = `${new Date(now).toISOString().slice(0, 10)}:${DAILY_V}`;
   const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'daily'").first();
   if (r && r.v === day) return { skipped: true };
   const s = await syncPoints(env, now);
@@ -61,8 +63,10 @@ async function runScheduled(env, now = Date.now()) {
   await runJob('fc-thermal-check', () => checkThermal(env, { now }));
   await runJob('fc-outlook', async () => {
     const o = await readOutlook(env.FC_DB);
-    // Nye grenser gir ny utregning med en gang
-    if (o && JSON.stringify(o.limits) === JSON.stringify(LIMITS) && now - Date.parse(o.generated) < REFRESH_S * 1000 - 60e3) return { skipped: true };
+    // Nye grenser, eller nye steder (syncPoints skriver «points-at»), gir ny utregning med en gang
+    const pointsAt = Number((await env.FC_DB.prepare("SELECT v FROM fc_kv WHERE k = 'points-at'").first())?.v) || 0;
+    if (o && JSON.stringify(o.limits) === JSON.stringify(LIMITS) && now - Date.parse(o.generated) < REFRESH_S * 1000 - 60e3
+      && Date.parse(o.generated) >= pointsAt) return { skipped: true };
     return buildOutlook(env, { now });
   });
   await runJob('fc-klaff', () => klaffJob(env, { now }));

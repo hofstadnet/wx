@@ -33,6 +33,7 @@ import { rollupHours, thinObs, backfillJob, archiveBackfillJob, precipFixJob } f
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
 import { geoJob, geoOf } from './geo.js';
+import { takeoffSectors } from './takeoffsectors.js';
 import { numberJob } from './numbers.js';
 import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
@@ -484,17 +485,11 @@ export class WxApi extends WorkerEntrypoint {
   /** Stasjonene innenfor km fra punktet, nærmest først, med distance_km. */
   async stationsNear(lat, lon, km) { return stationsNear(this.env.WX_DB, lat, lon, km, { owner: false }); }
   /**
-   * Retningene det kan startes i per startsted, fra Flylogg (FLIGHTS.launchSectors), til varselmodulen: [{ id, name,
-   * lat, lon, elevation_m, sectors }]. Tom liste når Flylogg ikke svarer innen 10 s. Ingenting om personer.
+   * Retningene det kan startes i per startsted, fra Flylogg (FLIGHTS.launchSectors), med fylke og kommune for stedet
+   * (src/takeoffsectors.js), til varselmodulen: [{ id, name, lat, lon, elevation_m, sectors, place }]. Tom liste når
+   * Flylogg ikke svarer innen 10 s. Ingenting om personer.
    */
-  async takeoffSectors() {
-    if (!this.env.FLIGHTS?.launchSectors) return [];
-    let t;
-    try {
-      const r = await Promise.race([this.env.FLIGHTS.launchSectors(), new Promise((res) => { t = setTimeout(() => res([]), 10e3); })]);
-      return Array.isArray(r) ? r.slice(0, 500) : [];
-    } catch { return []; } finally { clearTimeout(t); }
-  }
+  async takeoffSectors() { return takeoffSectors(this.env); }
   /**
    * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten
    * eier): { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller

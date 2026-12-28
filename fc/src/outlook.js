@@ -214,7 +214,8 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
   // Stasjoner med flybare sektorer: startsteder, og fjell- og kyststasjoner som står på et startsted (de har sektorer
   // bare når de er satt for flyging). Uten fjellstasjonene manglet hele områder, f.eks. der klubben flyr fra en fjelltopp.
   // Stasjoner som står på et startsted i Flylogg, er med uansett, med sektorene til stedet når de mangler egne.
-  const { results: pts } = await db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors, takeoff, takeoff_name FROM fc_points
+  // Startsteder uten stasjon er egne punkter (kind «takeoff», id «to-<startsted>») med stedet fra wx.
+  const { results: pts } = await db.prepare(`SELECT id, kind, name, lat, lon, elevation_m, sectors, takeoff, takeoff_name, place FROM fc_points
     WHERE active = 1 AND (site IN ('takeoff', 'mountain', 'coast') OR takeoff IS NOT NULL) AND sectors IS NOT NULL ORDER BY id`).all();
   const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
   const sites = [];
@@ -233,6 +234,10 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
     if (!days.length) continue;
     const site = { station: p.id, name: p.takeoff_name || p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days };
     if (p.takeoff) site.takeoff = { id: p.takeoff, name: p.takeoff_name || p.name };
+    if (p.kind === 'takeoff') {
+      site.kind = 'takeoff';
+      try { const pl = p.place ? JSON.parse(p.place) : null; if (pl && typeof pl === 'object') site.place = pl; } catch { /* uten sted */ }
+    }
     sites.push(site);
   }
   const data = { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: LIMITS, hours: DAY_HOURS, sites };

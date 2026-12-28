@@ -61,6 +61,14 @@ const facet = (rows, key) => {
  * synlige. lim: grensene fra nivået (dager utenfor tas bort). club: { lat, lon } for hovedstarten til klubben, eller null.
  */
 export function outlookForArea(outlook, meta, area, { lim, now = Date.now(), club = null } = {}) {
+  // Startsteder uten stasjon (kind «takeoff») er åpne for alle innloggede og har stedet med seg
+  meta = new Map(meta);
+  for (const s of Array.isArray(outlook?.sites) ? outlook.sites : []) {
+    if (s?.kind === 'takeoff' && !meta.has(s.station)) {
+      const p = s.place || {};
+      meta.set(s.station, { region: p.region || null, county: p.county || null, municipality: p.municipality || null, lat: s.lat, lon: s.lon });
+    }
+  }
   const sites = (Array.isArray(outlook?.sites) ? outlook.sites : []).filter((s) => meta.has(s.station));
   const known = sites.map((s) => ({ ...meta.get(s.station) }));
   const areas = Object.fromEntries(KINDS.map((k) => [k === 'county' ? 'counties' : k === 'region' ? 'regions' : 'municipalities', facet(known, k)]));

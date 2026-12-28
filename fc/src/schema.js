@@ -71,6 +71,8 @@ const COLUMNS = [
   // Startstedet i Flylogg stasjonen står på (fc/src/collect.js onTakeoff), og navnet på det
   ['fc_points', 'takeoff', 'TEXT'],
   ['fc_points', 'takeoff_name', 'TEXT'],
+  // Fylke, kommune osv. for punktene til startsteder uten stasjon (JSON fra wx), så flyværet kan velges per område
+  ['fc_points', 'place', 'TEXT'],
   // Læringen (src/collect.js, TRAIN): om wx har målinger ved stedet i sommerhalvåret (1/0, null ukjent), og neste dag
   // som skal hentes bakover ('done' når alle periodene er hentet)
   ['fc_points', 'train_obs', 'INTEGER'],

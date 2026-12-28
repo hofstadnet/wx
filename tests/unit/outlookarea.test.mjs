@@ -82,3 +82,11 @@ test('clubOf: bare posisjonen, null ved feil eller treg svar', async () => {
   assert.equal(await clubOf({ FLIGHTS: { clubArea: async () => null } }, { email: 'a@example.invalid' }), null);
   assert.equal(await clubOf({}, { email: 'a@example.invalid' }), null);
 });
+
+test('outlookForArea: startsteder uten stasjon er med for alle, med kommunen fra stedet', () => {
+  const out = { ...OUT, sites: [...OUT.sites, { ...site('to-start', 68.7, 16.4), kind: 'takeoff', place: { county: 'Nordfylket', region: 'Nord', municipality: 'Startby' } }] };
+  const r = outlookForArea(out, META, { kind: 'none' });
+  assert.ok(r.areas.municipalities.some((m) => m.name === 'Startby' && m.count === 1));
+  assert.deepEqual(outlookForArea(out, META, { kind: 'municipality', name: 'Startby' }).sites.map((s) => s.station), ['to-start']);
+  assert.equal(META.has('to-start'), false, 'metaen fra kallet endres ikke');
+});

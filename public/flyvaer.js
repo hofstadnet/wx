@@ -45,13 +45,14 @@ export function thermalLine(site, day) {
   if (t.wstar_ms != null) bits.push(`W* opptil ${num(t.wstar_ms)} m/s`);
   if (t.cape_max >= 300) bits.push('fare for byger');
   const link = el('a', null, 'Sounding ›');
-  link.href = `termikk.html#${encodeURIComponent(site.station)}`;
+  link.href = site.kind === 'takeoff' ? `termikk.html?lat=${site.lat.toFixed(4)}&lon=${site.lon.toFixed(4)}` : `termikk.html#${encodeURIComponent(site.station)}`;
   return [el('p', 'ol-thermal', `${bits.join(' · ')} (${modelLabel(t.model)}) `, link)];
 }
 
 /** Lenke til startstedet i Flylogg når stasjonen står på et. Uten egne sektorer brukes retningene derfra. */
 function takeoffLine(site) {
   if (!site.takeoff?.id) return [];
+  if (site.kind === 'takeoff') return [el('p', 'quiet ol-takeoff', 'Ingen stasjon på starten: regnet for startstedet, med retningene fra Flylogg.')];
   const a = el('a', null, `${site.takeoff.name || 'Startstedet'} i Flylogg ›`);
   a.href = takeoffHref(site.takeoff.id);
   return [el('p', 'quiet ol-takeoff', 'Stasjonen står på starten: ', a)];
@@ -62,7 +63,8 @@ export function siteRow(site, day) {
   const li = el('li', 'ol-row');
   const a = el('a', 'ol-name', site.name || site.station);
   if (site.distance_km != null) a.append(el('span', 'quiet ol-dist', `${num(site.distance_km, 0)} km`));
-  a.href = `./#/stasjon/${encodeURIComponent(site.station)}`;
+  // Startsted uten stasjon: lenken går til startstedet i Flylogg, ikke til en stasjon
+  a.href = site.kind === 'takeoff' && site.takeoff?.id ? takeoffHref(site.takeoff.id) : `./#/stasjon/${encodeURIComponent(site.station)}`;
   if (day.score == null) {
     li.append(el('div', 'ol-head', null, a, el('span', 'ol-score quiet', '–')), el('p', 'quiet ol-agree', REASON[day.reason] || 'ingen timer å vurdere'));
     return li;
