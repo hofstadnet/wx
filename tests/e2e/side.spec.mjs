@@ -195,14 +195,14 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('Testfjellet');
   await expect(rows.first()).toContainText('80 %');
   await expect(rows.first()).toContainText('innenfor grensene kl. 11–14');
-  await expect(rows.first()).toContainText('4 timer med dagslys vurdert');
+  await expect(rows.first()).toContainText('4 timer med lys vurdert');
   await expect(rows.first()).toContainText('(Modell D, Modell B, Modell A, Modell E)');
   await expect(rows.first()).toContainText('kast opptil 7,0 i minst én modell');
   // Stasjonen står på et startsted i Flylogg, og raden lenker dit
   await expect(rows.first().locator('.ol-takeoff a')).toHaveAttribute('href', /#\/flysted\/testfjell-start\?fane=info$/);
   await expect(rows.nth(1).locator('.ol-takeoff')).toHaveCount(0);
   await expect(rows.nth(1)).toContainText('modellene er uenige');
-  await expect(rows.nth(2)).toContainText('ingen timer med dagslys');
+  await expect(rows.nth(2)).toContainText('mørketid: for lite lys til å fly');
   await expect(page.locator('.ol-row.ol-good, .ol-row.ol-mid, .ol-row.ol-low')).toHaveCount(0);
   await expect(page.locator('#ol-foot')).toContainText('ikke med');
   await page.locator('.ol-days button', { hasText: 'I morgen' }).click();

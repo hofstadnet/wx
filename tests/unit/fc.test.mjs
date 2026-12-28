@@ -308,7 +308,7 @@ test('varselet framover lagres en time, har egen kvote og gir ingenting for ukje
 });
 
 // ---------- Flyværet ----------
-import { sectorFit, hourFit, rateSite, buildOutlook, readOutlook, osloOf, biasOf, sunTimes, daylit, meanDir, harsher, LIMITS } from '../../fc/src/outlook.js';
+import { sectorFit, hourFit, rateSite, buildOutlook, readOutlook, osloOf, biasOf, sunTimes, daylit, CIVIL_DEG, meanDir, harsher, LIMITS } from '../../fc/src/outlook.js';
 import { rankPoints } from '../../fc/src/collect.js';
 const outlookSchema = ajv.compile(load('outlook'));
 
@@ -367,6 +367,25 @@ test('soloppgang og solnedgang, mørketid og midnattssol', () => {
   assert.deepEqual(sunTimes(69.6, 18.9, '2026-06-21'), { day: true });
   assert.equal(daylit(Date.UTC(2026, 11, 25, 13), t), true, '13–14 norsk tid');
   assert.equal(daylit(Date.UTC(2026, 11, 25, 14), t), false, '14–15 norsk tid: sola går ned 14:33');
+});
+
+test('i mørketida vurderes timene midt på dagen med sola over −6°, merket som skumring', () => {
+  // Harstad 29.12.: sola står ikke opp, men borgerlig tussmørke varer et par timer rundt kl. 12
+  assert.deepEqual(sunTimes(68.8, 16.4, '2026-12-29'), { night: true });
+  const civil = sunTimes(68.8, 16.4, '2026-12-29', CIVIL_DEG);
+  assert.ok(civil.rise < Date.UTC(2026, 11, 29, 10, 0) && civil.set > Date.UTC(2026, 11, 29, 12, 0), 'lyst 11–13 norsk tid');
+  const site = { ...SITE, lat: 68.8, lon: 16.4 };
+  const now = Date.UTC(2026, 11, 28, 20);
+  const d = rateSite(site, fcHours(now), {}, now).find((x) => x.date === '2026-12-29');
+  assert.ok(d.hours_n >= 1 && d.score != null);
+  assert.equal(d.twilight, true);
+  // Lenger nord, uten noe lys å fly i: mørketid som før
+  const far = rateSite({ ...SITE, lat: 78.2, lon: 15.6 }, fcHours(now), {}, now).find((x) => x.date === '2026-12-29');
+  assert.equal(far.score, null);
+  assert.equal(far.reason, 'dark');
+  // Om sommeren er det ingen skumring blant timene
+  const summer = Date.UTC(2026, 6, 1, 4);
+  assert.equal(rateSite(SITE, fcHours(summer), {}, summer)[0].twilight, undefined);
 });
 
 test('vindretningen er vektorsnitt: 350° og 10° gir nord', () => {
@@ -431,21 +450,23 @@ test('rettingen gjør aldri varselet mildere, men kan gjøre det strengere', () 
 });
 
 test('timer uten dagslys og timer som har vært, er ikke med', () => {
-  // Trondheim 25. desember kl. 15:30 norsk tid: sola har gått ned, i dag har ingen timer igjen
+  // Trondheim 25. desember kl. 15:30 norsk tid: sola er under −6°, i dag har ingen timer igjen
   const site = { ...SITE, lat: 63.4, lon: 10.4 };
   const now = Date.UTC(2026, 11, 25, 14, 30);
   const d = rateSite(site, fcHours(now, { from: now - 12 * 3600e3 }), {}, now);
   assert.equal(d[0].today, true);
   assert.equal(d[0].score, null);
   assert.equal(d[0].reason, 'past');
-  // I morgen: bare timene 11–12, 12–13 og 13–14 ligger hele mellom soloppgang (10:03) og solnedgang (14:34)
-  assert.equal(d[1].hours_n, 3);
-  assert.deepEqual(d[1].best, [12, 14]);
-  // Kl. 12:30: bare 13 og 14 er igjen
+  // I morgen: timene 09–10 til 14–15 ligger hele mellom sola over −6° (ca. 09:10) og under −6° (ca. 15:25), og de
+  // første og siste er skumring
+  assert.equal(d[1].hours_n, 6);
+  assert.deepEqual(d[1].best, [10, 15]);
+  assert.equal(d[1].twilight, true);
+  // Kl. 12:30: 13, 14 og 15 er igjen
   const mid = rateSite(site, fcHours(now, { from: now - 12 * 3600e3 }), {}, Date.UTC(2026, 11, 25, 11, 30))[0];
-  assert.equal(mid.hours_n, 2);
-  // Mørketida: ingen timer, ingen poeng
-  const dark = rateSite({ ...SITE, lat: 69.6, lon: 18.9 }, fcHours(now, { from: now - 12 * 3600e3 }), {}, now)[1];
+  assert.equal(mid.hours_n, 3);
+  // Mørketid uten lys å fly i (Svalbard): ingen timer, ingen poeng
+  const dark = rateSite({ ...SITE, lat: 78.2, lon: 15.6 }, fcHours(now, { from: now - 12 * 3600e3 }), {}, now)[1];
   assert.equal(dark.score, null);
   assert.equal(dark.reason, 'dark');
 });

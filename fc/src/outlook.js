@@ -44,11 +44,15 @@ export function sectorFit(dir, sectors) {
   return best;
 }
 
+/** Sola over −6° (borgerlig tussmørke): lyst nok til å fly midt på dagen også i mørketida. */
+export const CIVIL_DEG = -6;
+
 /**
- * Soloppgang og solnedgang (ms UTC) for stedet og datoen (YYYY-MM-DD), med standardrefraksjon. Gir { rise, set },
- * { night: true } i mørketida eller { day: true } ved midnattssol. Nøyaktig til et par minutter.
+ * Når sola passerer høyden alt (grader, standard: soloppgang og solnedgang med refraksjon) for stedet og datoen
+ * (YYYY-MM-DD), i ms UTC. Gir { rise, set }, { night: true } når sola er under hele døgnet eller { day: true } når den
+ * er over. Nøyaktig til et par minutter.
  */
-export function sunTimes(lat, lon, date) {
+export function sunTimes(lat, lon, date, alt = -0.833) {
   const r = Math.PI / 180, jd = Date.parse(date + 'T12:00:00Z') / 864e5 + 2440587.5;
   const n = Math.round(jd - 2451545 + 0.0008), js = n - lon / 360;
   const m = (357.5291 + 0.98560028 * js) % 360;
@@ -56,14 +60,14 @@ export function sunTimes(lat, lon, date) {
   const l = (m + c + 180 + 102.9372) % 360;
   const transit = 2451545 + js + 0.0053 * Math.sin(m * r) - 0.0069 * Math.sin(2 * l * r);
   const sd = Math.sin(l * r) * Math.sin(23.4397 * r), cd = Math.cos(Math.asin(sd));
-  const cw = (Math.sin(-0.833 * r) - Math.sin(lat * r) * sd) / (Math.cos(lat * r) * cd);
+  const cw = (Math.sin(alt * r) - Math.sin(lat * r) * sd) / (Math.cos(lat * r) * cd);
   if (cw > 1) return { night: true };
   if (cw < -1) return { day: true };
   const w = Math.acos(cw) / r / 360, ms = (j) => Math.round((j - 2440587.5) * 864e5);
   return { rise: ms(transit - w), set: ms(transit + w) };
 }
 
-/** Om timen som slutter ved t (ms), ligger hele mellom soloppgang og solnedgang. */
+/** Om timen som slutter ved t (ms), ligger hele mellom rise og set fra sunTimes. */
 export function daylit(t, sun) {
   if (sun.day) return true;
   if (sun.night) return false;
@@ -137,16 +141,18 @@ export function rateSite(p, hours, bias, now = Date.now()) {
   const uniq = [...new Set(dates)];
   const out = [];
   uniq.forEach((date, lead) => {
-    const sun = sunTimes(p.lat, p.lon, date);
+    // Timene med lys nok til å fly: sola over −6°. twilight = minst én av timene er uten sol over horisonten
+    const sun = sunTimes(p.lat, p.lon, date), light = sunTimes(p.lat, p.lon, date, CIVIL_DEG);
     const byModel = new Map(), seen = new Set();
-    let anyLight = false;
+    let anyLight = false, twilight = false;
     for (const h of hours) {
       const t = Date.parse(h.valid), o = osloOf(t);
       if (o.date !== date) continue;
       seen.add(h.model);
-      if (o.hour < DAY_HOURS[0] || o.hour > DAY_HOURS[1] || !daylit(t, sun)) continue;
+      if (o.hour < DAY_HOURS[0] || o.hour > DAY_HOURS[1] || !daylit(t, light)) continue;
       anyLight = true;
       if (t < now) continue; // timer som har vært, er ute
+      if (!daylit(t, sun)) twilight = true;
       const b = bias?.[h.model]?.[Math.min(lead, 3)] || {};
       const c = { ...h, wind_ms: harsher(h.wind_ms, b.wind), gust_ms: harsher(h.gust_ms, b.gust) };
       const f = hourFit(c, { sectors: p.sectors, elevation: p.elevation_m });
@@ -185,6 +191,7 @@ export function rateSite(p, hours, bias, now = Date.now()) {
       wind_ms: w.length ? [r1(Math.min(...w)), r1(median(w)), r1(Math.max(...w))] : null,
       gust_max_ms: g.length ? r1(Math.max(...g)) : null,
       dir_deg: meanDir(all('d')), reason: score >= 50 ? null : reason, corrected: ms.some((m) => m.corrected),
+      ...(twilight ? { twilight: true } : {}),
     });
   });
   return out;
@@ -198,10 +205,10 @@ export async function addThermal(env, p, days, { now = Date.now(), fetcher } = {
   let s = null;
   try { s = await sounding(env, p.id, { model: defaultThermal(), maxAge: OUTLOOK_S, now, ...(fetcher ? { fetcher } : {}) }); } catch { s = null; }
   for (const d of days) {
-    const sun = sunTimes(p.lat, p.lon, d.date);
+    const light = sunTimes(p.lat, p.lon, d.date, CIVIL_DEG);
     const hs = (s?.hours || []).filter((h) => {
       const t = Date.parse(h.valid), o = osloOf(t);
-      return o.date === d.date && o.hour >= DAY_HOURS[0] && o.hour <= DAY_HOURS[1] && daylit(t, sun);
+      return o.date === d.date && o.hour >= DAY_HOURS[0] && o.hour <= DAY_HOURS[1] && daylit(t, light);
     });
     d.thermal = thermalDay(hs, p.elevation_m, (v) => osloOf(Date.parse(v)).hour);
   }

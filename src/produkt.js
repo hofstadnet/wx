@@ -149,7 +149,7 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
   const sites = `${inArea === 1 ? 'det ene startstedet' : `de ${inArea} startstedene`} ${where}`;
   const status = (note) => ({ ...base, kind: 'status', tone: 'calm', note });
   if (!inArea) return status(`Ingen startsteder med flyvær ${where}.`);
-  if (!best.length && dark === inArea) return status(`Mørketid: ingen timer med dagslys de neste dagene ved ${sites}.`);
+  if (!best.length && dark === inArea) return status(`Mørketid: for lite lys til å fly de neste dagene ved ${sites}.`);
   if (!best.length) return status(`Varselet har ingen dager å vurdere ennå ved ${sites}.`);
   if (!rows.length) return status(`Ingen dager innenfor grensene de neste dagene ved ${sites}.`);
   return {

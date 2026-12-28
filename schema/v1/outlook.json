@@ -378,6 +378,10 @@
                       "pattern": "^[a-z0-9-]{1,20}$"
                     }
                   }
+                },
+                "twilight": {
+                  "type": "boolean",
+                  "description": "Minst én av timene som er vurdert, er i skumring: sola er under horisonten, men over −6° (borgerlig tussmørke). Bare med når det gjelder"
                 }
               }
             }

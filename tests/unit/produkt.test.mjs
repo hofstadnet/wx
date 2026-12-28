@@ -296,7 +296,7 @@ test('kortet Flyvær: sier fra om mørketid i stedet for at startstedene mangler
   ] };
   const c = outlookCard(ol, { visible: new Set(), favs: [], lim, now, club });
   assert.equal(c.kind, 'status');
-  assert.equal(c.note, 'Mørketid: ingen timer med dagslys de neste dagene ved de 2 startstedene innen 50 km fra Klubbstart.');
+  assert.equal(c.note, 'Mørketid: for lite lys til å fly de neste dagene ved de 2 startstedene innen 50 km fra Klubbstart.');
   ol.sites[0].days.push({ date: '2026-12-30', score: 0 });
   assert.equal(outlookCard(ol, { visible: new Set(), favs: [], lim, now, club }).note,
     'Ingen dager innenfor grensene de neste dagene ved de 2 startstedene innen 50 km fra Klubbstart.');
