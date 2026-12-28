@@ -506,7 +506,7 @@
         },
         "places": {
           "type": "array",
-          "description": "Startstedene brukeren ser, til valget av fast sted",
+          "description": "Startstedene brukeren ser, til valget av fast sted og kartet: posisjon (tre desimaler) og beste andel timer innenfor grensene de neste dagene",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -520,6 +520,26 @@
               },
               "name": {
                 "type": "string"
+              },
+              "lat": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lon": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "score": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
               }
             }
           }

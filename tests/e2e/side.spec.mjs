@@ -1490,3 +1490,22 @@ test('kilder og lisenser står i bunnlinja på forsiden og undersidene', async (
   await expect(page.locator('#app-foot a[href="#/kilder"]')).toHaveCount(1);
   await expect(page.locator('.hn-foot a[href="#/kilder"]')).toHaveCount(1);
 });
+
+test('flyværet: velg på kart, med startstedene som merker, et fast sted som huskes og et punkt som ikke huskes', async ({ page, api }) => {
+  api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Velg på kart' }).click();
+  await expect(page.locator('#ol-map-box')).toBeVisible();
+  await expect(page.locator('.ol-pin')).toHaveCount(3);
+  await page.locator('.leaflet-marker-icon[title^="Testfjellet"]').click({ force: true });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('wx.flyvaerArea'))?.station)).toBe('testfjell');
+  await expect(page.locator('.ol-ring')).toHaveCount(1);
+  await expect(page.locator('.ol-pin.on')).toHaveCount(1);
+  // Et punkt på kartet: near= med to desimaler, og valget i nettleseren er det samme som før
+  const box = await page.locator('.ol-map').boundingBox();
+  await page.mouse.click(box.x + 30, box.y + box.height - 40);
+  await expect.poll(() => api.state.outlookAsked.at(-1)).toMatch(/near=-?\d+\.\d{1,2}%2C-?\d+\.\d{1,2}/);
+  await expect(page.locator('#ol-area-note')).toContainText('punktet du valgte på kartet');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.flyvaerArea'))?.station)).toBe('testfjell');
+});
