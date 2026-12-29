@@ -602,7 +602,8 @@ async function runJob(env, job, fn, { quiet = false } = {}) {
     if (!quiet) console.log(JSON.stringify({ job, ...(typeof r === 'object' && r && !Array.isArray(r) ? r : { n: Array.isArray(r) ? r.length : r }) }));
   } catch (e) {
     error = cleanError(e);
-    console.log(JSON.stringify({ job, error: 'feil', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e) }));
+    // Flate nøkler: «error.type» ved siden av «error» blir slått sammen i loggen, så typen forsvant
+    console.log(JSON.stringify({ job, error: 'feil', error_type: errorCode(e), error_kind: errorKind(e), code_function: errorAt(e) }));
   }
   await saveJob(env.WX_DB, job, { at, ms: Date.now() - t, error, info: r }).catch(() => {});
 }

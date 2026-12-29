@@ -1701,7 +1701,18 @@ test('flyværet: velg på kart, med startstedene som merker, et fast sted som hu
 });
 
 // GIF-en: antall bilder er antall «graphic control»-blokker (0x21 0xF9 0x04)
-const gifFrames = (b) => { let n = 0; for (let i = 0; i + 2 < b.length; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 0x04) n++; return n; };
+// Antall bilder i en GIF, ved å gå gjennom blokkene. Å lete etter bytene for et bildehode kan også treffe inne i de
+// komprimerte bildedataene, og da teller man for mange.
+const gifFrames = (b) => {
+  const skipSub = (i) => { while (b[i]) i += b[i] + 1; return i + 1; };
+  let i = 13 + (b[10] & 0x80 ? 3 * 2 ** ((b[10] & 7) + 1) : 0), n = 0;
+  while (i < b.length && b[i] !== 0x3b) {
+    if (b[i] === 0x21) i = skipSub(i + 2);
+    else if (b[i] === 0x2c) { n++; const f = b[i + 9]; i += 10 + (f & 0x80 ? 3 * 2 ** ((f & 7) + 1) : 0) + 1; i = skipSub(i); }
+    else throw new Error(`ukjent blokk ${b[i]} ved ${i}`);
+  }
+  return n;
+};
 const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return Buffer.concat(chunks); };
 
 test('del bilde: kartet som PNG med kopi og nedlasting, uten private stasjoner, og GIF gjennom timene i termikkartet', async ({ page, context, api }) => {
@@ -1749,6 +1760,9 @@ test('del bilde: kartet som PNG med kopi og nedlasting, uten private stasjoner, 
 test('del bilde: soundingen som PNG og som GIF gjennom timene den dagen', async ({ page, api }) => {
   await page.goto('/termikk.html#testfjell');
   await expect(page.locator('#snd-chart svg.snd')).toBeVisible();
+  // Neste dag har alltid timene 06–21. I dag kan ha bare én time igjen om kvelden, og da finnes ingen GIF av timene
+  await page.locator('#snd-days button').nth(1).click();
+  await expect(page.locator('#snd-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#snd-img').click();
   await expect(page.locator('#snd-snap .snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
   const [png] = await Promise.all([page.waitForEvent('download'), page.locator('#snd-snap').getByRole('button', { name: 'Last ned bilde' }).click()]);
