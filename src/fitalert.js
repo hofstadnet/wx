@@ -56,13 +56,16 @@ export function windowsOf(site) {
 }
 
 /** Én linje per sted: «- Heia: kl. 11–15, vind 4 m/s fra SV, kast opptil 7 m/s». */
+/** Navnet på stedet som én linje uten kontrolltegn: det kommer fra registeret over startsteder og står i emnefeltet. */
+export const plainName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Ukjent sted';
+
 export function lineOf(s) {
   const parts = s.windows.map((w) => {
     const wind = [w.wind_ms != null ? `vind ${r0(w.wind_ms)} m/s${w.dir_deg != null ? ` fra ${compass(w.dir_deg)}` : ''}` : null,
       w.gust_ms != null ? `kast opptil ${r0(w.gust_ms)} m/s` : null].filter(Boolean).join(', ');
     return `kl. ${clock(w.from)}–${clock(w.to)}${wind ? `, ${wind}` : ''}`;
   });
-  return `- ${s.name}${parts.length ? `: ${parts.join('; ')}` : ''}`;
+  return `- ${plainName(s.name)}${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }
 
 const DAY = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('nb-NO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
@@ -70,7 +73,7 @@ const DAY = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('nb-NO', 
 /** Emne og tekst i e-posten. */
 export function mailOf(list, date, site) {
   const w = list[0]?.windows?.[0];
-  const subject = list.length === 1 ? `Flyvær i morgen: ${list[0].name} kan passe${w ? ` kl. ${clock(w.from)}–${clock(w.to)}` : ''}`
+  const subject = list.length === 1 ? `Flyvær i morgen: ${plainName(list[0].name)} kan passe${w ? ` kl. ${clock(w.from)}–${clock(w.to)}` : ''}`
     : `Flyvær i morgen: ${list.length} av favorittene kan passe`;
   const text = [`Kan passe i morgen, ${DAY(date)}, etter værmodellene:`, '', ...list.map(lineOf), '',
     'Dette er modeller, ikke målinger, og ikke et klarsignal. Vind i høyden, byger og turbulens er ikke med. Se på målingene og vurder selv før du drar.',
@@ -96,9 +99,9 @@ export async function fitAlertJob(env, { now = Date.now(), fetcher } = {}) {
 /** Teksten i varselet i nettleseren: { title, body }. Uten steder en nøytral tekst. */
 export function noticeOf(sites) {
   if (!sites?.length) return { title: 'Flyvær', body: 'Åpne Flyvær for å se de neste dagene.' };
-  const parts = sites.slice(0, 4).map((x) => (x.windows?.[0] ? `${x.name} kl. ${clock(x.windows[0].from)}–${clock(x.windows[0].to)}` : x.name));
+  const parts = sites.slice(0, 4).map((x) => (x.windows?.[0] ? `${plainName(x.name)} kl. ${clock(x.windows[0].from)}–${clock(x.windows[0].to)}` : plainName(x.name)));
   const more = sites.length > 4 ? ` og ${sites.length - 4} til` : '';
-  return { title: sites.length === 1 ? `${sites[0].name} kan passe i morgen` : `${sites.length} favoritter kan passe i morgen`,
+  return { title: sites.length === 1 ? `${plainName(sites[0].name)} kan passe i morgen` : `${sites.length} favoritter kan passe i morgen`,
     body: `${parts.join(', ')}${more}. Etter værmodellene, ikke et klarsignal.` };
 }
 

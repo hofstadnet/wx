@@ -93,7 +93,7 @@ function forecast(id, now = Date.now()) {
   return out;
 }
 /** Termikk og sounding fra én oppdiktet modell: tre døgn, stabilere om natta, cumulus fra kl. 15 norsk tid i morgen. */
-function thermal(id, model, now = Date.now()) {
+export function thermal(id, model, now = Date.now()) {
   const hours = [], h0 = now - (now % 3600e3);
   for (let t = h0 + 3600e3; t <= h0 + 60 * 3600e3; t += 3600e3) {
     const hr = +new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', hourCycle: 'h23' });

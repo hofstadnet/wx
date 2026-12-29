@@ -81,6 +81,14 @@ export async function stationVisible(db, id, owner = false) {
   return !!(await db.prepare(`SELECT 1 AS ok FROM stations s WHERE s.id = ?5 AND ${VISIBLE}`).bind(...visArgs(viewerOf(owner)), String(id)).first());
 }
 
+/** Om brukeren kan dele bilder av stasjonen (som share i stasjonslista): false for stasjoner bare eieren ser, og etter stations.share. */
+export async function stationShareable(db, id, owner = false) {
+  if (!ID.test(String(id))) return false;
+  const v = viewerOf(owner);
+  const r = await db.prepare('SELECT share, visibility FROM stations WHERE id = ?1').bind(String(id)).first();
+  return !!r && (r.visibility === 'all' || r.visibility === 'vip') && shareOk(r.share, v, true);
+}
+
 /**
  * Timeverdiene (obs_hour) for én eller flere stasjoner, høyst 20 stasjoner, 366 dager og MAX_STATION_HOURS stasjoner ×
  * timer per kall. Stasjoner brukeren ikke ser, er ikke med. Gir { stasjon: [timer] }.
