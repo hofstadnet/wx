@@ -6,11 +6,11 @@
 // - Bare timer med dagslys ved stedet (hele timen mellom soloppgang og solnedgang), innenfor
 //   DAY_HOURS norsk tid, og ikke timer som har vært. score er null når ingen timer er igjen.
 // - En time er innenfor grensene når retningen er i en sektor (gul sektor teller halvt, også i svak vind), vinden er
-//   høyst WIND_MAX m/s, kastene høyst GUST_MAX, det ikke regner, og skybasen er minst BASE_MARGIN m over stedet. Kast
-//   over GUST_MAX og høyst GUST_HARD teller halvt, som gul sektor. Mangler vind, retning, kast, nedbør eller skybase, er
-//   timen ukjent og teller som utenfor.
-// - Forskjellen mellom kast og snittvind er ikke med (beslutning 0020): i varslene for dager det ble fløyet, lå kastene
-//   i snitt 4–6 m/s over vinden, like mye som andre dager, så den stoppet nesten alle flydagene uten å skille dem ut.
+//   høyst WIND_MAX m/s, kastene høyst GUST_MAX og høyst GUST_SPREAD over vinden, det ikke regner, og skybasen er minst
+//   BASE_MARGIN m over stedet. Kast over GUST_MAX og høyst GUST_HARD teller halvt, som gul sektor. Mangler vind, retning,
+//   kast, nedbør eller skybase, er timen ukjent og teller som utenfor.
+// - GUST_SPREAD er 6, ikke 3 (beslutning 0020): i varslene for dager det ble fløyet, lå kastene i snitt 4–6 m/s over
+//   vinden, like mye som andre dager. 6 holder de fleste dagene med målt sterk vind ute uten å stoppe flydagene.
 // - Rettingen for kjent feil gjør bare varselet strengere: har modellen varslet for lite vind eller kast ved stedet
 //   (snitt over minst MIN_N timer siste år, samme ledetid), legges det til. Varslet den for mye, trekkes ingenting fra.
 // - score er snittet av andelen timer innenfor grensene i hver modell (0–100). agree er hvor mange modeller som har minst
@@ -21,7 +21,7 @@ import { sounding, OUTLOOK_S } from './sounding.js';
 import { thermalDay } from './thermal.js';
 import { modelName as contractName, defaultThermal, loadModels } from './models.js';
 
-export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, RAIN_MM: 0.2, BASE_MARGIN: 200 };
+export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200 };
 export const DAY_HOURS = [10, 18]; // norsk tid, begge med
 export const DAYS = 3;
 export const MIN_N = 100;
@@ -85,7 +85,7 @@ export function hourFit(h, { sectors, elevation }) {
   const why = [], soft = [];
   const miss = [h.wind_ms, h.dir_deg, h.gust_ms, h.precip_mm, h.cloudbase_m].some((v) => v == null || !Number.isFinite(v));
   if (h.wind_ms != null && h.wind_ms > LIMITS.WIND_MAX) why.push('wind');
-  if (h.gust_ms != null && h.gust_ms > LIMITS.GUST_HARD) why.push('gust');
+  if (h.gust_ms != null && (h.gust_ms > LIMITS.GUST_HARD || (h.wind_ms != null && h.gust_ms - h.wind_ms > LIMITS.GUST_SPREAD))) why.push('gust');
   else if (h.gust_ms != null && h.gust_ms > LIMITS.GUST_MAX) soft.push('gust');
   if (h.precip_mm != null && h.precip_mm >= LIMITS.RAIN_MM) why.push('rain');
   if (h.cloudbase_m != null && Number.isFinite(elevation) && h.cloudbase_m < elevation + LIMITS.BASE_MARGIN) why.push('base');
