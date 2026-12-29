@@ -30,7 +30,8 @@
   },
   "properties": {
     "v": { "const": 1 },
-    "takeoff": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "takeoff": { "type": ["string", "null"], "pattern": "^[a-z0-9-]{1,64}$", "description": "null for en posisjon (fitAt)" },
+    "near_km": { "type": "number", "minimum": 0, "description": "Bare fra fitAt: avstanden til punktet varselet er hentet for" },
     "generated": { "$ref": "#/$defs/time" },
     "issued": { "type": ["string", "null"], "description": "Når varselet ble hentet" },
     "elevation_m": { "type": ["number", "null"] },

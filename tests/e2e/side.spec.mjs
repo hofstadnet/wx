@@ -1880,3 +1880,17 @@ test('del bilde: kartet i Flyvær med startstedene som PNG', async ({ page, api 
   await page.locator('#ol-map-btn').click();
   await expect(panel).toBeHidden();
 });
+
+test('lenkene til Kunnskap vises bare for dem som har tilgang dit', async ({ page, api }) => {
+  api.set({ meBody: { owner: false, learn: false } });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row').first()).toBeVisible();
+  await expect(page.locator('a.learn:visible')).toHaveCount(0);
+  api.set({ meBody: { owner: false, learn: true } });
+  await page.goto('/flyvaer.html');
+  const link = page.getByRole('link', { name: 'Slik leser du varslene' });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', '../kunnskap/#/leksjon/varsel');
+  await page.goto('/termikk.html');
+  await expect(page.getByRole('link', { name: 'Lær å lese soundingen' })).toHaveAttribute('href', '../kunnskap/#/leksjon/sounding');
+});

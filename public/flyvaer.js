@@ -7,6 +7,7 @@ import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
 import { showAreaMap, updateAreaMap, shareAreaMap } from './flyvaer-map.js';
 import { setupAlert, alertChanged } from './push.js';
+import { setCanLearn } from './learn.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -305,7 +306,7 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       load();
     });
     load();
-    setupAlert();
+    setupAlert({ onMe: setCanLearn });
     startSync((keys) => { if (keys.includes('fitAlert')) alertChanged(); if (keys.includes('flyvaerArea')) here = null; load(); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });

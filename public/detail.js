@@ -4,6 +4,7 @@ import { el, svgEl, num, clock, get, HttpError, mergeRows, sinceLast, takeoffHre
 export { takeoffHref };
 import { compass, parseSectors } from './wind.js';
 import { loadModels, modelLabel, modelClass, creditNode, BLEND } from './models.js';
+import { learnLink } from './learn.js';
 
 const DAY = 86400e3;
 
@@ -419,6 +420,9 @@ export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) 
     t.href = `termikk.html#${encodeURIComponent(s.id)}`;
     parts.push(el('p', null, null, t));
   }
+  // Til Kunnskap, bare for dem som har den (public/learn.js)
+  const learn = [learnLink('varsel', 'Slik leser du varslene'), learnLink('vind', 'Hva vind er, og hvordan du leser den')].filter(Boolean);
+  if (learn.length) { const p = el('p', 'learn-row'); for (const a of learn) p.append(a, ' '); parts.push(p); }
   if (!models.length) {
     box.replaceChildren(...parts, el('p', 'quiet', 'Ingen varsler for denne stasjonen ennå.'));
     return;

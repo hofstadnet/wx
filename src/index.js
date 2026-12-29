@@ -13,7 +13,7 @@ import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, 
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { userFor, sameSiteWrite } from './access.js';
+import { userFor, sameSiteWrite, canLearn } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
 import { fieldsInfo, fieldTile } from './fields.js';
 import { gridModels, gridStep } from './gridmaps.js';
@@ -95,7 +95,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Varsler i nettleseren (src/webpush.js, beslutning 0022): nøkkelen, abonnementet for denne enheten og teksten i
     // varselet. Personen er Konto-id-en, aldri adressen.
     if (path === '/api/push' || path === '/api/push/melding') return pushApi(req, env, user, path);
-    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), thermal: hasRight(user, 'thermal'), version: VERSION });
+    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), thermal: hasRight(user, 'thermal'), learn: await canLearn(user, env), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
       // Hurtiglager per visning; feiler databasen, gis forrige liste i inntil ti minutter (src/stationcache.js)
@@ -592,6 +592,15 @@ export class WxApi extends WorkerEntrypoint {
   async takeoffFit(takeoff) {
     if (!this.env.FC) return null;
     return this.env.FC.siteFit(String(takeoff ?? ''));
+  }
+  /**
+   * «Kan det passe nå?» for et eget startsted i Flylogg: { lat, lon, elevation_m, sectors } (schema/v1/sitefit.json med
+   * takeoff null og near_km). null når ingen punkter er nær nok eller varslene er av. Posisjonen lagres ikke.
+   */
+  async positionFit(place) {
+    if (!this.env.FC) return null;
+    const p = place && typeof place === 'object' ? place : {};
+    return this.env.FC.fitAt({ lat: p.lat, lon: p.lon, elevation_m: p.elevation_m ?? null, sectors: p.sectors });
   }
   /**
    * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten

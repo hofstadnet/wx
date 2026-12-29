@@ -93,10 +93,12 @@ async function turnOn() {
 /** Kalles når valget kan ha endret seg på en annen enhet (sync.js). */
 export function alertChanged() { if (me) show(); }
 
-export function setupAlert() {
+/** onMe får svaret fra api/me, så siden slipper å hente det to ganger. */
+export function setupAlert({ onMe = () => {} } = {}) {
   const box = $('#ol-alert');
-  if (!box) return;
   get('api/me').then(async (m) => {
+    onMe(m);
+    if (!box) return;
     me = m;
     box.hidden = false;
     $('#ol-alert-on').addEventListener('change', async (e) => {
