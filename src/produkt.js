@@ -16,7 +16,8 @@ const CLUB_RADIUS_KM = 50; // NEAR_KM.default i src/outlookarea.js (ikke importe
 export const PRODUKT_VERSION = 1;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MAX_FAV = 20;
-// Samme grenser som flyværet i varselmodulen (fc/src/outlook.js LIMITS): snittvind, kast og forskjellen mellom dem
+// Grensene for målt vind nå: snittvind, kast og forskjellen mellom dem. Flyværet (fc/src/outlook.js LIMITS) bruker ikke
+// forskjellen for varslet, fordi kastene i modellene ligger 4–6 m/s over snittet også på flydager (beslutning 0020)
 export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_SPREAD: 3, WIND_BAD: 9, GUST_BAD: 12 };
 // En måling eldre enn dette er ikke «nå»
 export const FRESH_S = 3600;

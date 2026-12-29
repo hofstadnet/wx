@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:sitefit",
+  "title": "Kan det passe nå? for ett startsted",
+  "description": "RPC siteFit(takeoff): timene de neste span_h timene med dagslys mellom day_hours norsk tid, vurdert med samme regel som Flyvær (fc/src/sitefit.js, beslutning 0020). state: yes = kan passe, maybe = kan være vanskelig, no = passer trolig ikke. Et grunnlag for egen vurdering, aldri et klarsignal. null når startstedet ikke har retninger i Flyvær.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "takeoff", "generated", "issued", "elevation_m", "sectors", "limits", "day_hours", "span_h", "hours", "verdict"],
+  "$defs": {
+    "state": { "enum": ["yes", "maybe", "no"] },
+    "reason": { "enum": ["dir", "wind", "gust", "rain", "base", "unknown", "dark", null] },
+    "time": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  },
+  "properties": {
+    "v": { "const": 1 },
+    "takeoff": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "generated": { "$ref": "#/$defs/time" },
+    "issued": { "type": ["string", "null"], "description": "Når varselet ble hentet" },
+    "elevation_m": { "type": ["number", "null"] },
+    "sectors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "quality"],
+        "properties": { "from": { "type": "number" }, "to": { "type": "number" }, "quality": { "enum": ["good", "marginal"] } }
+      }
+    },
+    "limits": { "type": "object", "additionalProperties": { "type": "number" } },
+    "day_hours": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 23 }, "minItems": 2, "maxItems": 2 },
+    "span_h": { "type": "integer" },
+    "hours": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["valid", "state", "share", "models", "wind_ms", "gust_ms", "dir_deg", "why"],
+        "properties": {
+          "valid": { "$ref": "#/$defs/time", "description": "Timen slutter her" },
+          "state": { "$ref": "#/$defs/state" },
+          "share": { "type": "number", "minimum": 0, "maximum": 1, "description": "Snittet av hvor godt timen passer i modellene" },
+          "models": { "type": "integer", "minimum": 1 },
+          "wind_ms": { "type": ["number", "null"], "description": "Median av modellene" },
+          "gust_ms": { "type": ["number", "null"], "description": "Høyeste kast i modellene" },
+          "dir_deg": { "type": ["integer", "null"], "description": "Vinden kommer fra (snitt), null når modellene spriker" },
+          "why": { "$ref": "#/$defs/reason" }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "from", "to", "reason", "windows"],
+      "properties": {
+        "state": { "$ref": "#/$defs/state" },
+        "from": { "type": ["string", "null"] },
+        "to": { "type": ["string", "null"] },
+        "reason": { "$ref": "#/$defs/reason" },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "state"],
+            "properties": { "from": { "$ref": "#/$defs/time" }, "to": { "$ref": "#/$defs/time" }, "state": { "enum": ["yes", "maybe"] } }
+          }
+        }
+      }
+    }
+  }
+}

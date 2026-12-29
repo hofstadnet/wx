@@ -553,6 +553,15 @@ export class WxApi extends WorkerEntrypoint {
    */
   async takeoffSectors() { return takeoffSectors(this.env); }
   /**
+   * «Kan det passe nå?» for et startsted i Flylogg (fc/src/sitefit.js, schema/v1/sitefit.json): varselet de neste to
+   * døgnene mot retningene på stedet, med samme regel som Flyvær. null når stedet ikke har retninger eller varslene
+   * ikke er slått på. Bare startstedet går inn, ingenting om hvem som spør.
+   */
+  async takeoffFit(takeoff) {
+    if (!this.env.FC) return null;
+    return this.env.FC.siteFit(String(takeoff ?? ''));
+  }
+  /**
    * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten
    * eier): { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller
    * null for ukjent, skjult og når kilden ikke svarer. Adressen til kilden går aldri ut.
