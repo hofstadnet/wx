@@ -472,6 +472,12 @@ export default {
     return res;
   },
   async scheduled(event, env, ctx) {
+    // Størrelsesmålingen i en egen kjøring: kjøringen hvert minutt gjør hundrevis av spørringer, og 51 over ble grensen
+    // for spørringer per kjøring nådd, så både målingen og innsamleren feilet uten å lagre noe (29.12.2026).
+    if (event.cron === MEASURE_CRON) {
+      ctx.waitUntil(measureDue(env.WX_DB).then((due) => due && runJob(env, 'measure', () => measure(env.WX_DB))).catch(() => {}));
+      return;
+    }
     // Innsamleren hvert minutt. Utfallet telles per format (src/status.js), aldri per adresse.
     ctx.waitUntil(runJob(env, 'harvest', async () => {
       const out = await harvest(env);
@@ -520,8 +526,8 @@ export default {
     if (min === 33) ctx.waitUntil(runJob(env, 'daytext', () => daytextJob(env), { quiet: true }));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
-    // Målingen går 03:51 UTC, og tas igjen 51 over hver time samme dag hvis den ikke ble lagret (src/status.js)
-    if (min === 51) ctx.waitUntil(measureDue(env.WX_DB).then((due) => due && runJob(env, 'measure', () => measure(env.WX_DB))).catch(() => {}));
+    // Målingen går 03:51 UTC i sin egen kjøring (MEASURE_CRON), og tas igjen 51 over hver time samme dag hvis den ikke
+    // ble lagret (src/status.js)
     // Sammendraget til den felles statussiden hvert femte minutt (bare når bindingen STATUS finnes)
     if (min % 5 === 4) ctx.waitUntil(runJob(env, 'report', () => sendStatus(env, { version: VERSION }), { quiet: true }));
   },
@@ -585,6 +591,8 @@ export class WxApi extends WorkerEntrypoint {
 
 // Kjører en fast jobb, logger utfallet og lagrer det i app_kv «job:<id>» for statussiden (src/status.js). En feil stopper
 // ikke de andre jobbene. Feilteksten lagres uten adresser, og loggen får bare «feil».
+const MEASURE_CRON = '51 * * * *';
+
 async function runJob(env, job, fn, { quiet = false } = {}) {
   const at = Math.floor(Date.now() / 1000), t = Date.now();
   let r, error = null;
@@ -594,7 +602,7 @@ async function runJob(env, job, fn, { quiet = false } = {}) {
     if (!quiet) console.log(JSON.stringify({ job, ...(typeof r === 'object' && r && !Array.isArray(r) ? r : { n: Array.isArray(r) ? r.length : r }) }));
   } catch (e) {
     error = cleanError(e);
-    console.log(JSON.stringify({ job, error: 'feil' }));
+    console.log(JSON.stringify({ job, error: 'feil', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e) }));
   }
   await saveJob(env.WX_DB, job, { at, ms: Date.now() - t, error, info: r }).catch(() => {});
 }
