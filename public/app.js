@@ -727,6 +727,10 @@ const mapSrcSet = (k, v) => { import('./map.js').then((m) => { m.mapSrc[k] = v; 
 function renderOverlayBar() {
   const i = overlay.info, on = mapMode() === 'thermal';
   $('#map-mode button[data-mode="thermal"]').hidden = !i?.days?.length;
+  // Navnet på knappen kommer fra oppsettet (laget heter etter kilden). Hjelpeteksten sier alltid at det er termikk.
+  const tb = $('#map-mode button[data-mode="thermal"]');
+  tb.textContent = i?.label || 'Termikk';
+  tb.title = i?.label ? `Termikkvarsel fra ${i.label}` : 'Termikkvarsel';
   $('#map-ov').hidden = !on;
   if (!on) { mapSrcSet('overlay', null); return null; }
   if (!i.days.some((d) => d.day === overlay.day)) overlay.day = i.days[0].day;

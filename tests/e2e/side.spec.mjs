@@ -468,6 +468,19 @@ test('termikkartet: ny time byttes inn i ett når flisene er lastet, og avspilli
   await page.locator('#ov-play').click();
 });
 
+test('termikkartet: knappen heter som i oppsettet, ellers Termikk, og hjelpeteksten sier at det er termikk', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  const b = page.locator('#map-mode button[data-mode="thermal"]');
+  await expect(b).toHaveText('Termikk');
+  await expect(b).toHaveAttribute('title', 'Termikkvarsel');
+  api.state.overlayLabel = 'Testlag';
+  await page.reload();
+  await expect(b).toHaveText('Testlag');
+  await expect(b).toHaveAttribute('title', 'Termikkvarsel fra Testlag');
+  await b.click();
+  await expect(page.locator('#ov-title')).toHaveText('Teststyrke');
+});
+
 test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
