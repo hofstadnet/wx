@@ -149,6 +149,7 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, `lat`/`lon` med `near_m` (åpne kameraer vises også ved stasjonene innenfor så mange meter, standard 1500, høyst 10 000, som «I nærheten» når de er over 500 m unna), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 720 (30 dager); bare med ja fra eieren eller vilkår som tillater det; R2 sletter `cam/` etter 31 dager uansett), `audience` (`station` = følger stasjonen, standard; `all` = alle innloggede, bare etter ja fra eieren), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
 | `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
 | `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
+| `app_kv` `daytext` | «Dagen forklart» (`src/daytext.js`, en prøve): `{ url, models, auth, headers, effort, max_month }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`) og hemmeligheten `AI_TEXT_KEY`. Se under |
 | `app_kv` `camera_map` | Lenken «Webkameraer i nærheten»: `{ url (med {lat} og {lon}), label, credit, credit_url }` |
 | `app_kv` `camera_sweep` | Markøren til feiingen i tidslinja (`cam/` i R2), skrives av jobben `camera-archive`. Tom = start på nytt |
 | `app_kv` `format-alias` | Bare under et bytte: eldre format-id → ny, så kilder virker mens `feeds.format` endres |
@@ -216,4 +217,21 @@ uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `V
   høyst seks slike. Jobben kjører den
   ved neste hele time (minutt 8) og sletter raden.
 - Nøkkelen legges inn med `gh secret set VISION_KEY --repo hofstadnet/wx --env production` (verdien vises ikke), og
+  kommer med ved neste publisering.
+
+## «Dagen forklart» (prøve)
+
+En prøve (`src/daytext.js`) på en kort tekst om hvorfor flydagen ser bra eller dårlig ut. Koden vurderer hvert tall mot
+grensene først (trekker opp, trekker ned, ellers), og språkmodellen skriver bare teksten ut fra de vurderte faktaene. I
+prøven 29.12.2026 tolket modellene rå tall feil i halvparten av tekstene, men ingen tall var oppdiktet når koden hadde
+vurdert dem. Hver tekst kontrolleres etterpå: alle tall må stå i faktaene, ingen ord som lover noe om sikkerhet, og
+lengden er begrenset (`issues` i svaret). Ingenting er koblet til Flyværet, og ingenting går av seg selv.
+
+- `max_month` er taket for antall kall i måneden (standard 50), reservert i `daytext_usage` før hvert kall, adskilt fra
+  taket for bildevurderingen. Av uten `app_kv` `daytext`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `AI_TEXT_KEY`.
+- Prøve: `POST /api/admin/daytext/trial` med `{ model, items: [{ id, facts: { omrade, dato, trekker_opp, trekker_ned, ellers } }] }`
+  (høyst 12), forbruket: `GET /api/admin/daytext/usage` (bare eieren).
+- Eller bestill prøven i databasen: `app_kv` `daytext_trial` = `{ model, items }` eller en liste med høyst fire slike.
+  Jobben kjører den ved minutt 33, sletter raden og legger svaret i `app_kv` `daytext_trial_result`.
+- Nøkkelen legges inn med `gh secret set AI_TEXT_KEY --repo hofstadnet/wx --env production` (verdien vises ikke), og
   kommer med ved neste publisering.

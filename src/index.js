@@ -23,6 +23,7 @@ import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
+import { daytextJob, daytextTrial, usage as daytextUsage } from './daytext.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -310,6 +311,14 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, force: b.force === true });
       return json(r, r.error ? 400 : 200);
     }
+    // «Dagen forklart» (src/daytext.js), en prøve: tekster for fakta som sendes med, og forbruket. Bare eieren.
+    if (req.method === 'GET' && path === '/api/admin/daytext/usage') return json(await daytextUsage(env.WX_DB));
+    if (req.method === 'POST' && path === '/api/admin/daytext/trial') {
+      let b = {};
+      try { b = await req.json(); } catch { b = {}; }
+      const r = await daytextTrial(env, { model: b.model, items: b.items });
+      return json(r, r.error ? 400 : 200);
+    }
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
     if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
@@ -489,6 +498,8 @@ export default {
     if (min % 5 === 2) ctx.waitUntil(runJob(env, 'camera-archive', () => cameraArchiveJob(env)));
     // Bildevurderingen én gang i timen, rett etter at bildene er lagret (av uten oppsett og nøkkel)
     if (min === 8) ctx.waitUntil(runJob(env, 'vision', () => visionJob(env)));
+    // «Dagen forklart»: bare en bestilt prøve (app_kv 'daytext_trial'), ellers ingenting (src/daytext.js)
+    if (min === 33) ctx.waitUntil(runJob(env, 'daytext', () => daytextJob(env), { quiet: true }));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
     // Målingen går 03:51 UTC, og tas igjen 51 over hver time samme dag hvis den ikke ble lagret (src/status.js)
