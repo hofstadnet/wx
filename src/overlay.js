@@ -7,6 +7,7 @@
 // - tile: adressen til en flis, med {day} {z} {x} {y} {hour} og {g} (kjøringen).
 // - link: lenke til kilden ved et sted, med {lat} og {lon}. name og url vises som kilde på laget.
 // - title og legend (valgfrie): hva fargene i flisene betyr, [{ color: '#rrggbb', label }], vist som skala under kartet.
+// - label (valgfri): kort navn på knappen for laget på kartet (høyst 20 tegn). Uten den heter knappen «Termikk».
 //
 // - Flisene hentes gjennom Workeren, så siden bare laster fra egen opprinnelse (CSP), brukerens IP og nettleser sendes
 //   aldri dit, og hver flis hentes bare én gang per kjøring hos dem (Cloudflare-hurtiglageret, nøkkel med kjøringen).
@@ -30,6 +31,7 @@ export async function overlayConf(db, now = Date.now()) {
         name: c.name.slice(0, 80), url: c.url, info: c.info, tile: c.tile, link: https(c.link) ? c.link : null,
         days: Math.min(7, Math.max(1, +c.days || 4)), hours: Array.isArray(c.hours) ? c.hours.filter((h) => Number.isInteger(h) && h >= 0 && h <= 23) : [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
         minZoom: +c.minZoom || 3, maxZoom: +c.maxZoom || 8,
+        label: typeof c.label === 'string' && c.label.trim() ? c.label.trim().slice(0, 20) : null,
         title: typeof c.title === 'string' ? c.title.slice(0, 40) : null,
         legend: Array.isArray(c.legend) ? c.legend.filter((x) => x && /^#[0-9a-f]{6}$/i.test(x.color) && typeof x.label === 'string').slice(0, 10)
           .map((x) => ({ color: x.color.toLowerCase(), label: x.label.slice(0, 20) })) : [],
@@ -61,7 +63,7 @@ function get(env, url, ttl, fetcher) {
   return fetcher(url, { headers, cf: { cacheTtl: ttl, cacheEverything: true }, signal: AbortSignal.timeout(10e3) });
 }
 
-/** Det siden trenger: { enabled, name, url, link, minZoom, maxZoom, title, legend, days: [{ day, date, calculated, generated, hours }] }. */
+/** Det siden trenger: { enabled, name, url, link, label, minZoom, maxZoom, title, legend, days: [{ day, date, calculated, generated, hours }] }. */
 export async function overlayInfo(env, { fetcher = fetch, now = Date.now() } = {}) {
   const c = await overlayConf(env.WX_DB, now);
   if (!c) return { enabled: false, days: [] };
@@ -75,7 +77,7 @@ export async function overlayInfo(env, { fetcher = fetch, now = Date.now() } = {
       if (i && i.hours.length && (!days.length || i.date > days[days.length - 1].date)) days.push({ day: d, ...i });
     } catch { /* dagen mangler */ }
   }
-  return { enabled: true, name: c.name, url: c.url, link: c.link, minZoom: c.minZoom, maxZoom: c.maxZoom, title: c.title, legend: c.legend, days };
+  return { enabled: true, name: c.name, url: c.url, link: c.link, label: c.label, minZoom: c.minZoom, maxZoom: c.maxZoom, title: c.title, legend: c.legend, days };
 }
 
 /** Én flis som png, null når adressen er ugyldig, eller 404 når laget er av eller kilden ikke har flisen. */
