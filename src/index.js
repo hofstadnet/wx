@@ -13,7 +13,7 @@ import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, 
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { userFor, sameSiteWrite } from './access.js';
+import { userFor, sameSiteWrite, canLearn } from './access.js';
 import { overlayInfo, overlayTile } from './overlay.js';
 import { fieldsInfo, fieldTile } from './fields.js';
 import { gridModels, gridStep } from './gridmaps.js';
@@ -91,7 +91,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req, env)) return json({ error: 'Ingen tilgang' }, 403);
   try {
-    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), thermal: hasRight(user, 'thermal'), version: VERSION });
+    if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), thermal: hasRight(user, 'thermal'), learn: await canLearn(user, env), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
       // Hurtiglager per visning; feiler databasen, gis forrige liste i inntil ti minutter (src/stationcache.js)

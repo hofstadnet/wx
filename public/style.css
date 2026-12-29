@@ -1093,3 +1093,9 @@ body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-
 .chart-title:not(:has(.chart-wide)) .chart-share { margin-left: auto; }
 .chart-share-panel { margin: 8px 4px 0; }
 .cam-share .snap-inline { margin-top: 8px; }
+
+/* Lenker til leksjonene i Kunnskap (public/learn.js), bare for dem som har tilgang dit */
+.learn-row { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 6px 0 10px; }
+.learn-row:not(:has(a:not([hidden]))) { display: none; }
+a.learn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line, rgba(127,127,127,.3)); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+a.learn::before { content: ''; width: 14px; height: 14px; flex: none; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z'/%3E%3Cpath d='M12 6v13.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z'/%3E%3Cpath d='M12 6v13.5'/%3E%3C/svg%3E") center / contain no-repeat; }

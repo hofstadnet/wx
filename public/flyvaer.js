@@ -6,6 +6,7 @@ import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
 import { showAreaMap, updateAreaMap, shareAreaMap } from './flyvaer-map.js';
+import { setCanLearn } from './learn.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -273,6 +274,7 @@ function setupAlert() {
   const box = $('#ol-alert');
   if (!box) return;
   get('api/me').then((m) => {
+    setCanLearn(m);
     if (!m?.owner) return;
     box.hidden = false;
     showAlert();
