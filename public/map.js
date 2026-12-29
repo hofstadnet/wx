@@ -1049,6 +1049,8 @@ function markerFor(x) {
     if (!node) return;
     node.setAttribute('aria-label', label);
     node.setAttribute('aria-describedby', 'map-peek');
+    // Stasjoner som ikke alle med tilgang ser (eierens og VIP), er ikke med i bildet som deles (public/snap.js)
+    if ([s, ...(s.also || [])].some((a) => a.visibility && a.visibility !== 'all')) node.dataset.snapSkip = '1';
     node.addEventListener('focus', () => schedulePeek(x, 0));
     node.addEventListener('blur', () => hidePeek(x));
   });
@@ -1147,4 +1149,50 @@ export function legend(view = 'wind') {
     el('li', 'lg-item', null, el('span', 'lg-sym lg-num', '⚠'), el('span', 'lg-text', 'Usikker måling: fastlåst, mulig ising, eller målerne på samme sted spriker'))));
   mode = was;
   return out;
+}
+
+// --- Bilde av kartet til deling (public/snap.js) ---
+
+/** Venter til flisene i alle lagene er lastet og gamle prognoselag er tatt bort (høyst wait ms). */
+export async function settled(wait = 10e3) {
+  await ready;
+  const t0 = Date.now();
+  const busy = () => {
+    let loading = false;
+    map.eachLayer((l) => { if (l instanceof L.GridLayer && l.isLoading?.()) loading = true; });
+    // Et nytt prognoselag ligger skjult (ov-wait) til flisene er lastet og det er byttet inn (tileSwap), og et nytt
+    // kart fra modellfilene står over det gamle til bildet er lastet
+    const c = map.getContainer();
+    return loading || layersBusy() || !!c.querySelector('.ov-wait') || c.querySelectorAll('.grid-layer').length > 1;
+  };
+  await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+  while (busy() && Date.now() - t0 < wait) await new Promise((ok) => setTimeout(ok, 100));
+  // Markørene tegnes etter at kartet har flyttet seg (render i setTimeout), og bildelaget dekodes
+  await new Promise((ok) => setTimeout(ok, 120));
+}
+
+/** Kartet slik det vises nå, som lerret (uten knapper og paneler, og uten stasjoner som ikke alle ser). */
+export async function snapshot({ scale = 1 } = {}) {
+  await ready;
+  hidePeek();
+  const { paintMap } = await import('./snap.js');
+  return paintMap(map.getContainer(), { scale });
+}
+
+/** Krediteringen for det kartet viser, som tekst i bildet. Navnene kommer fra API-et (D1), aldri fra koden. */
+export function snapCredit(layers = basemap || [], src = mapSrc) {
+  const parts = [];
+  const dark = document.documentElement.dataset.theme === 'dark', fc = map?.getContainer().classList.contains('fc-on');
+  const maps = layers.filter((x) => x.credit).map((x) => (x.credit.includes('©') ? x.credit : `© ${x.credit}`));
+  if (maps.length) parts.push(`Kart: ${maps.join(', ')}${dark ? ' (farger snudd)' : ''}${fc ? ' (gråtonet)' : ''}`);
+  if (src.overlay?.label) parts.push(`Termikk: ${src.overlay.label}`);
+  if (src.fields?.label) parts.push(`Varselkart: ${src.fields.label}`);
+  if (src.airspace?.credit?.label) parts.push(`Luftrom: ${src.airspace.credit.label}${src.airspace.credit.license ? `, ${src.airspace.credit.license}` : ''}`);
+  if (src.notam?.label) parts.push(`NOTAM: ${src.notam.label}`);
+  return parts.join(' · ');
+}
+
+/** Om noen av markørene i utsnittet er holdt utenfor bildet (private stasjoner). */
+export function snapSkipped() {
+  return !!map?.getContainer().querySelector('.leaflet-marker-pane [data-snap-skip]');
 }

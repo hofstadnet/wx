@@ -43,6 +43,14 @@
       <span id="snd-when" class="snd-when"></span>
       <button id="snd-next" type="button" aria-label="En time fram">+1 t ›</button>
     </div>
+    <div class="snd-tools"><button id="snd-img" type="button" class="chip-btn" aria-expanded="false" aria-controls="snd-snap">Del bilde eller GIF</button></div>
+    <section id="snd-snap" class="snap-inline" hidden aria-label="Del soundingen">
+      <div class="lg-head"><strong>Del soundingen</strong><button id="snd-snap-close" type="button" class="icon-btn" aria-label="Lukk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <p class="snap-status" role="status" aria-live="polite"></p>
+      <div class="snap-acts"></div>
+      <p class="quiet">Bildet viser timen som er valgt, med tegnforklaring og kilde. GIF-en går gjennom alle timene den dagen.
+        Det lages på enheten din og sendes ikke noe sted før du deler det.</p>
+    </section>
     <p id="snd-sum" class="snd-sum" aria-live="polite"></p>
     <p id="snd-layers" class="snd-layers"></p>
     <figure class="snd-fig">

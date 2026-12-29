@@ -417,6 +417,57 @@ function renderVerify() {
 }
 
 /** Navnet på et fritt punkt: grader med én desimal og høyden. */
+// --- Del soundingen som bilde eller GIF gjennom timene (public/snap.js) ---
+// Diagrammet tegnes på nytt i fast størrelse utenfor skjermen, så bildet blir likt på mobil og PC.
+const SNAP_W = 640, SNAP_H = 500;
+async function snapHour(h, scale) {
+  const snap = await import('./snap.js');
+  const stage = el('div', 'snap-stage');
+  document.body.append(stage);
+  try {
+    const svg = skewT(h, { width: SNAP_W, height: SNAP_H });
+    stage.append(svg);
+    const css = getComputedStyle(document.documentElement);
+    const img = await snap.svgImage(svg, { fonts: await snap.fontFaces(), scale });
+    const pad = 8 * scale;
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(SNAP_W * scale + 2 * pad); cv.height = Math.round(SNAP_H * scale + 2 * pad);
+    const g = cv.getContext('2d');
+    g.fillStyle = css.getPropertyValue('--surface').trim() || '#14222C';
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(img, pad, pad, SNAP_W * scale, SNAP_H * scale);
+    const d = state.data, today = local(new Date().toISOString()).date, t = local(h.valid);
+    const c = (k) => css.getPropertyValue(k).trim() || '#888';
+    const legend = [['Temperatur', '--temp'], ['Duggpunkt', '--dew'], ['Boble fra bakken', '--sun'], ['Termikktopp', '--ok'], ['Skybase', '--base'], ['Inversjon og vindskjær', '--warn']]
+      .map(([label, k]) => ({ label, color: c(k) }));
+    return snap.framed(cv, {
+      title: $('#snd-title').textContent,
+      sub: `${dayName(t.date, today)} kl. ${pad2(t.hour)} · ${modelLabel(d.model)}`,
+      legend,
+      note: `Kl. ${pad2(t.hour - 1 < 0 ? 23 : t.hour - 1)}–${pad2(t.hour)}: ${summary(h)} ${layersText(h)} Modell, ikke måling: se på målingene og vurder selv.`,
+      credit: $('#snd-foot').textContent,
+      scale,
+    });
+  } finally { stage.remove(); }
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+async function openSnap(open = $('#snd-snap').hidden) {
+  $('#snd-snap').hidden = !open;
+  $('#snd-img').setAttribute('aria-expanded', String(open));
+  if (!open || !state.hour) return;
+  const snap = await import('./snap.js');
+  const hours = (state.data?.hours || []).filter((h) => local(h.valid).date === state.day);
+  snap.sharePanel($('#snd-snap'), {
+    what: 'termikk', title: document.title,
+    make: async () => snap.pngBlob(await snapHour(state.hour, Math.min(2, devicePixelRatio || 1))),
+    makeGif: hours.length > 1 ? async (progress) => {
+      const frames = [];
+      for (const [i, h] of hours.entries()) { progress(i + 1, hours.length); frames.push(snap.fit(await snapHour(h, 1), 640)); }
+      return snap.gifBlob(frames);
+    } : null,
+  }).run('png');
+}
+
 export const placeName = (d) => `${num(d.lat, 2)}° N ${num(d.lon, 2)}° Ø`;
 
 /** Én time fram eller tilbake, også over til neste dag. */
@@ -483,6 +534,8 @@ if (typeof document !== 'undefined' && document.querySelector('#snd-chart')) {
     state.day = null; state.hour = null;
     writeUrl(); load();
   });
+  $('#snd-img').addEventListener('click', () => openSnap().catch(() => {}));
+  $('#snd-snap-close').addEventListener('click', () => openSnap(false));
   $('#snd-prev').addEventListener('click', () => step(-1));
   $('#snd-next').addEventListener('click', () => step(1));
   $('#snd-share').addEventListener('click', async () => {

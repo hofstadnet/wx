@@ -1043,6 +1043,107 @@ function toggleLegend(open = $('#lg-box').hidden) {
   $('#lg-btn').setAttribute('aria-expanded', String(open));
   if (open) renderLegend().then(() => $('#lg-close').focus()); else $('#lg-btn').focus();
 }
+// --- Del kartet som bilde eller GIF (public/snap.js) ---
+// Bildet er det kartet viser nå, med tittel, tid, tegnforklaring og kreditering, så det kan sendes til folk uten
+// innlogging. Stasjoner som ikke alle med tilgang ser, er ikke med (map.js merker dem). GIF-en går gjennom timene i
+// termikk- eller varselpanelet.
+const hh = (h) => String(h).padStart(2, '0');
+const pressedText = (sel) => $(`${sel} button[aria-pressed="true"]`)?.textContent || '';
+/** Navnet på den nærmeste stasjonen alle ser, midt i utsnittet, til undertittelen («rundt …»). */
+async function snapPlace() {
+  const { mapBbox } = await import('./map.js');
+  const b = mapBbox();
+  if (!b) return '';
+  const lat = (b[1] + b[3]) / 2, lon = (b[0] + b[2]) / 2;
+  let best = null, bd = Infinity;
+  for (const x of stations) {
+    if (x.visibility !== 'all' || !Number.isFinite(x.lat) || x.lat < b[1] || x.lat > b[3] || x.lon < b[0] || x.lon > b[2]) continue;
+    const d = (x.lat - lat) ** 2 + ((x.lon - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
+    if (d < bd) { bd = d; best = x; }
+  }
+  return best ? `rundt ${best.name}` : `rundt ${lat.toFixed(2).replace('.', ',')}° N ${lon.toFixed(2).replace('.', ',')}° Ø`;
+}
+// Fargene i tegnforklaringen leses fra stilarket, så bildet har de samme fargene som kartet
+function cssColor(cls, prop) {
+  const x = el('span', cls);
+  x.hidden = true;
+  document.body.append(x);
+  const v = getComputedStyle(x).getPropertyValue(prop).trim();
+  x.remove();
+  return v;
+}
+function snapLegend(mode) {
+  if (mode === 'thermal') return overlay.info?.legend || [];
+  if (mode === 'fc') return fcView.fields?.layers?.find((l) => l.id === fcView.field)?.legend || [];
+  if (mode === 'temp') {
+    const t = ['≤ −10', '−10 til −3', '−3 til 1', '1 til 6', '6 til 12', '12 til 20', 'over 20 °C'];
+    return t.map((label, i) => ({ label, color: getComputedStyle(document.documentElement).getPropertyValue(`--t${i + 1}`).trim() || '#888' }));
+  }
+  return [['calm', 'Under 2 m/s'], ['ok', '2–6'], ['warn', '6–9'], ['bad', 'Fra 9 m/s']].map(([k, label]) => ({ label, color: cssColor(`mk lvl-${k}`, '--mk-c') || '#888' }));
+}
+async function snapFrame(scale) {
+  const m = await import('./map.js');
+  await m.settled();
+  const mode = mapMode();
+  const cv = await m.snapshot({ scale });
+  const now = new Date().toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const title = mode === 'thermal' ? `${overlay.info?.title || 'Termikk'} · ${pressedText('#ov-days')} kl. ${hh(overlay.hour)}`
+    : mode === 'fc' ? `Varsel ${modelLabel(fcModel())}${fcView.field ? ` · ${pressedText('#fc-fields')}` : ''} · ${pressedText('#fc-days')} kl. ${hh(fcView.hour)}`
+      : `${mode === 'temp' ? 'Temperatur' : 'Vind'} målt ${now}`;
+  const note = [mode === 'thermal' || mode === 'fc' ? 'Modell, ikke måling: se på målingene og vurder selv.' : 'Snitt (kast) i m/s ved stasjonene.',
+    m.snapSkipped() ? 'Private stasjoner er ikke med.' : ''].filter(Boolean).join(' ');
+  const { framed } = await import('./snap.js');
+  return framed(cv, { title, sub: `Været ${await snapPlace()}${mode === 'thermal' || mode === 'fc' ? ` · laget ${now}` : ''}`, legend: snapLegend(mode), note, credit: m.snapCredit(), scale });
+}
+/** Timene i panelet for termikk eller varsel, eller null når kartet ikke har noe tidsforløp. */
+function snapHours() {
+  const mode = mapMode();
+  if (mode === 'thermal') return overlay.info?.days?.find((d) => d.day === overlay.day)?.hours || null;
+  if (mode !== 'fc') return null;
+  const r = $('#fc-hour'), out = [];
+  for (let h = Number(r.min); h <= Number(r.max); h++) out.push(h);
+  return out.length > 1 ? out : null;
+}
+async function snapGif(progress) {
+  const mode = mapMode(), st = mode === 'thermal' ? overlay : fcView, hours = snapHours();
+  if (!hours) throw new Error('kartet har ingen timer å gå gjennom');
+  if (mode === 'thermal') stopPlay(); else stopFcPlay();
+  const { fit, gifBlob } = await import('./snap.js');
+  const was = st.hour, frames = [];
+  document.body.classList.add('snap-busy');
+  try {
+    for (const [i, h] of hours.entries()) {
+      progress(i + 1, hours.length);
+      st.hour = h;
+      await renderMap();
+      frames.push(fit(await snapFrame(1), 640));
+    }
+  } finally {
+    st.hour = was;
+    document.body.classList.remove('snap-busy');
+    await renderMap().catch(() => {});
+  }
+  return gifBlob(frames);
+}
+let snapUi = null;
+async function openSnap(open = $('#snap-box').hidden) {
+  $('#snap-box').hidden = !open;
+  $('#snap-btn').setAttribute('aria-expanded', String(open));
+  if (!open) { $('#snap-btn').focus(); return; }
+  if (!$('#lp-box').hidden) toggleLayers(false);
+  if (!$('#lg-box').hidden) toggleLegend(false);
+  const { sharePanel, pngBlob } = await import('./snap.js');
+  snapUi = sharePanel($('#snap-box'), {
+    what: 'kart', title: 'Været',
+    make: async () => pngBlob(await snapFrame(Math.min(2, devicePixelRatio || 1))),
+    makeGif: snapHours() ? snapGif : null,
+  });
+  $('#snap-close').focus();
+  snapUi.run('png');
+}
+$('#snap-btn').addEventListener('click', () => openSnap().catch(() => {}));
+$('#snap-close').addEventListener('click', () => openSnap(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#snap-box').hidden) openSnap(false); });
 $('#lg-btn').addEventListener('click', () => toggleLegend());
 $('#lg-close').addEventListener('click', () => toggleLegend(false));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#lg-box').hidden) toggleLegend(false); });
