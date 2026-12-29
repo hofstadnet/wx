@@ -1,0 +1,104 @@
+// «Dagen forklart» (src/daytext.js). Oppdiktede områder, fakta, adresser og svar, ingen nettverk.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resetKvConf } from '../../src/kvconf.js';
+import { resetAuthSpecs } from '../../src/auth.js';
+import { checkDaytextConf, cleanFacts, checkText, daytextTrial, daytextJob, usage } from '../../src/daytext.js';
+import { ensureSchema } from '../../src/schema.js';
+import { memoryD1 } from './helpers.mjs';
+
+const CONF = { url: 'https://tekst.example.invalid/v1/skriv', models: ['modell-a', 'modell-b'], auth: 'AI_TEXT_KEY', headers: { 'x-versjon': '2026-01-01' }, max_month: 3 };
+const FACTS = { omrade: 'Testfjellet', dato: '2026-06-10', trekker_opp: ['termikktopp 1400 moh'], trekker_ned: ['kast 9 m/s, over grensen 8'], ellers: [] };
+const ANSWER = { tittel: 'Termikk, men kast', tekst: 'Termikken når 1400 moh, men kastene på 9 m/s er over grensen 8.' };
+
+async function setup(conf = CONF) {
+  resetKvConf(); resetAuthSpecs();
+  const db = await memoryD1();
+  await ensureSchema(db);
+  await db.prepare("INSERT INTO auth_keys (name, host, mode, param) VALUES ('AI_TEXT_KEY', 'tekst.example.invalid', 'header', 'x-nokkel')").run();
+  if (conf) await db.prepare("INSERT INTO app_kv (k, v) VALUES ('daytext', ?)").bind(JSON.stringify(conf)).run();
+  return { WX_DB: db, AI_TEXT_KEY: 'test-nokkel' };
+}
+function fakeApi(answer = ANSWER, status = 200) {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }], usage: { input_tokens: 700, output_tokens: 90 } }), { status });
+  };
+  return { calls, fetcher };
+}
+
+test('oppsettet: bare https, gyldige modeller og nøkkelnavn, tak 50 som standard', () => {
+  assert.equal(checkDaytextConf({ ...CONF, url: 'http://tekst.example.invalid/' }), null);
+  assert.equal(checkDaytextConf({ ...CONF, models: ['ugyldig modell'] }), null);
+  assert.equal(checkDaytextConf({ ...CONF, auth: 'nøkkel' }), null);
+  const c = checkDaytextConf({ ...CONF, max_month: undefined, headers: { 'x-versjon': '2026-01-01', 'Bad Header': 'x' } });
+  assert.equal(c.max_month, 50); assert.equal(c.effort, 'low');
+  assert.deepEqual(c.headers, { 'x-versjon': '2026-01-01' });
+});
+
+test('faktaene: tekst renses, og uten noe som trekker opp eller ned er det ingenting å skrive', () => {
+  assert.equal(cleanFacts({ ...FACTS, trekker_opp: [], trekker_ned: [] }), null);
+  assert.equal(cleanFacts({ ...FACTS, dato: '10.06.2026' }), null);
+  assert.equal(cleanFacts({ ...FACTS, omrade: '<b>Testfjellet</b>' }).omrade, 'b Testfjellet /b');
+});
+
+test('kontrollen: oppdiktede tall, ord om sikkerhet og lengde stoppes', () => {
+  const f = cleanFacts(FACTS);
+  assert.deepEqual(checkText(f, ANSWER), []);
+  assert.deepEqual(checkText(f, { tittel: 'Dag 10.06', tekst: 'Termikk til 1400 moh.' }), [], 'datoen teller');
+  assert.match(checkText(f, { tittel: 'x', tekst: 'Termikk til 1500 moh.' })[0], /1500/);
+  assert.match(checkText(f, { tittel: 'x', tekst: 'Det er trygt i dag.' }).join(), /trygt/);
+  assert.match(checkText(f, { tittel: 'x', tekst: 'a'.repeat(400) }).join(), /for lang/);
+  assert.match(checkText(f, { tittel: 'x', tekst: ' ' }).join(), /tom tekst/);
+});
+
+test('prøven: nøkkelen går bare til verten i oppsettet, og taket holder', async () => {
+  const env = await setup();
+  const { calls, fetcher } = fakeApi();
+  const now = Date.parse('2026-06-10T08:00:00Z');
+  const r = await daytextTrial(env, { model: 'modell-b', items: [1, 2, 3, 4].map((i) => ({ id: `d${i}`, facts: FACTS })), fetcher, now });
+  assert.equal(r.model, 'modell-b');
+  assert.equal(calls.length, 3, 'taket er 3');
+  assert.equal(calls[0].url, CONF.url);
+  assert.equal(calls[0].headers['x-nokkel'], 'test-nokkel');
+  assert.equal(calls[0].body.model, 'modell-b');
+  assert.deepEqual(r.results[0].issues, []);
+  assert.equal(r.results[3].error, 'Taket for måneden er nådd');
+  const u = await usage(env.WX_DB, now);
+  assert.equal(u.reserved, 3); assert.equal(u.done, 3); assert.equal(u.tokens, 3 * 790);
+});
+
+test('prøven: av uten oppsett eller nøkkel, ukjent modell avvises, og annen vert får ikke nøkkelen', async () => {
+  const { calls, fetcher } = fakeApi();
+  assert.ok((await daytextTrial(await setup(null), { items: [{ facts: FACTS }], fetcher })).error);
+  const env = await setup();
+  assert.ok((await daytextTrial({ ...env, AI_TEXT_KEY: '' }, { items: [{ facts: FACTS }], fetcher })).error);
+  assert.equal((await daytextTrial(env, { model: 'annen', items: [{ facts: FACTS }], fetcher })).error, 'Ukjent modell');
+  const other = await setup({ ...CONF, url: 'https://annen.example.invalid/v1' });
+  const r = await daytextTrial(other, { items: [{ id: 'a', facts: FACTS }], fetcher });
+  assert.equal(r.results[0].error, 'nøkkelen hører til en annen vert');
+  assert.equal(calls.length, 0);
+});
+
+test('prøven: feilsvar telles som feilet', async () => {
+  const env = await setup();
+  const { fetcher } = fakeApi(ANSWER, 500);
+  const now = Date.parse('2026-06-10T08:00:00Z');
+  const r = await daytextTrial(env, { items: [{ id: 'a', facts: FACTS }], fetcher, now });
+  assert.equal(r.results[0].error, 'svar 500');
+  assert.equal((await usage(env.WX_DB, now)).failed, 1);
+});
+
+test('jobben: en bestilt prøve kjøres én gang, slettes og svaret lagres', async () => {
+  const env = await setup();
+  const { calls, fetcher } = fakeApi();
+  assert.equal(await daytextJob(env, { fetcher }), null);
+  await env.WX_DB.prepare("INSERT INTO app_kv (k, v) VALUES ('daytext_trial', ?)").bind(JSON.stringify([{ model: 'modell-a', items: [{ id: 'a', facts: FACTS }] }, { model: 'modell-b', items: [{ id: 'a', facts: FACTS }] }])).run();
+  assert.deepEqual(await daytextJob(env, { fetcher }), { trial: 2, failed: 0 });
+  assert.equal(calls.length, 2);
+  assert.equal(await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'daytext_trial'").first(), null);
+  const res = JSON.parse((await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'daytext_trial_result'").first()).v);
+  assert.equal(res.runs.length, 2); assert.equal(res.runs[1].model, 'modell-b');
+  assert.equal(await daytextJob(env, { fetcher }), null);
+});
