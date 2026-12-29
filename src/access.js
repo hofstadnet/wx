@@ -90,8 +90,9 @@ export async function userFor(req, env) {
 
 const KONTO_TTL_MS = 60 * 1000;
 const kontoCache = new Map();
+const learnCache = new Map();
 /** Bare for testene. */
-export const clearKontoCache = () => kontoCache.clear();
+export const clearKontoCache = () => { kontoCache.clear(); learnCache.clear(); };
 
 /**
  * Gir { email, owner, level, rights, deny } når adressen har tilgang nå, ellers null. Eieren alltid, alle andre bare
@@ -115,6 +116,24 @@ export async function accessFor(email, env, { strict = false } = {}) {
   if (kontoCache.size > 500) kontoCache.clear();
   kontoCache.set(email, { at: Date.now(), user });
   return user;
+}
+
+/**
+ * Om personen har tilgang til Kunnskap (kurset i meteorologi på den samlede siden), så Været bare viser lenkene dit for
+ * dem som kan åpne dem. Eieren alltid. Svaret huskes 60 s. Feil eller ingen svar fra Konto betyr nei: da vises bare
+ * ingen lenker.
+ */
+export async function canLearn(user, env) {
+  if (user?.owner) return true;
+  const email = String(user?.email || '').toLowerCase();
+  if (!email || !env.ACCOUNT?.access) return false;
+  const hit = learnCache.get(email);
+  if (hit && Date.now() - hit.at < KONTO_TTL_MS) return hit.ok;
+  let ok = false;
+  try { const r = await env.ACCOUNT.access(email, 'kunnskap'); ok = !!(r?.ok && r.allowed); } catch { return false; }
+  if (learnCache.size > 500) learnCache.clear();
+  learnCache.set(email, { at: Date.now(), ok });
+  return ok;
 }
 
 /** Skriving krever JSON og at nettleseren sier at forespørselen kommer fra samme opprinnelse (eller ikke sier noe).

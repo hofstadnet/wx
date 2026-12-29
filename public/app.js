@@ -7,6 +7,7 @@ import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, f
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
 import { loadMeasurements, loadForecast, loadTakeoffs, setCanThermal } from './detail.js';
+import { setCanLearn } from './learn.js';
 import { loadModels as loadModelInfo, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
 
@@ -1371,7 +1372,7 @@ async function main() {
     if (Array.isArray(r?.sources)) { useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []); }
   }).catch(() => {});
   const meP = get('api/me').then((m) => {
-    me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner; setCanThermal(m.thermal);
+    me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner; setCanThermal(m.thermal); setCanLearn(m);
     // Nivået fra Konto: uten all historikk kan egne datoer bare velges for de siste dagene (serveren håndhever det også)
     const days = m?.limits?.history_days;
     if (days) for (const i of document.querySelectorAll('#custom-range input[type=date]')) i.min = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);

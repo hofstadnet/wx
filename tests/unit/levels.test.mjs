@@ -106,6 +106,16 @@ test('Basic: målinger bare 7 døgn bakover og varsel bare i dag og i morgen', a
   }
 });
 
+test('lenkene til Kunnskap: bare med eget kryss for Kunnskap i Konto, og nei når Konto ikke svarer', async () => {
+  const { env } = await setup([]);
+  const me = async (access) => { clearKontoCache(); return (await (await worker.fetch(get('/api/me'), { ...env, ACCOUNT: { access } })).json()); };
+  const yes = { ok: true, allowed: true, level: { id: 'basic' }, rights: [], deny: [] };
+  assert.equal((await me(async () => yes)).learn, true);
+  assert.equal((await me(async (e, site) => (site === 'kunnskap' ? { ok: true, allowed: false } : yes))).learn, false);
+  assert.equal((await me(async (e, site) => { if (site === 'kunnskap') throw new Error('nede'); return yes; })).learn, false);
+  assert.equal((await (await worker.fetch(get('/api/me'), { ...env, DEV_USER: 'eier@example.invalid' })).json()).learn, true);
+});
+
 test('med termikk i nivået: en dag utenfor nivået finnes ikke', async () => {
   const { env } = await setup(['thermal']);
   const r = await worker.fetch(get('/api/v1/stations/apen-1/thermal?date=2020-01-01'), env);
