@@ -43,7 +43,7 @@ import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
-import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, health, status, sendStatus, areaOf } from './status.js';
+import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, whenFree, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
 import { isTokenPath, tokenRoutes } from './tokenapi.js';
@@ -614,5 +614,6 @@ async function runJob(env, job, fn, { quiet = false } = {}) {
     // Flate nøkler: «error.type» ved siden av «error» blir slått sammen i loggen, så typen forsvant
     console.log(JSON.stringify({ job, error: 'feil', error_type: errorCode(e), error_kind: errorKind(e), code_function: errorAt(e) }));
   }
-  await saveJob(env.WX_DB, job, { at, ms: Date.now() - t, error, info: r }).catch(() => {});
+  // Tilstanden lagres også når databasen er opptatt et øyeblikk, ellers ser det ut som om jobben aldri gikk
+  await whenFree(() => saveJob(env.WX_DB, job, { at, ms: Date.now() - t, error, info: r }), { tries: 3 }).catch(() => {});
 }
