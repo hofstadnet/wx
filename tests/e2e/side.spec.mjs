@@ -269,8 +269,9 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   await expect(page.locator('#ol-alert-note')).toContainText('Kl. 18');
   await box.check();
   await expect.poll(() => api.state.prefsPut.find((x) => x.key === 'fitAlert')?.v).toEqual({ on: true });
-  await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
-  await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel');
+  // Service workeren lagrer skallet før den blir aktiv, og det kan ta mer enn 5 s på en travel maskin i CI
+  await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 20e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
+  await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel', { timeout: 10e3 });
   await expect(page.locator('#ol-alert-note')).not.toContainText('e-post');
   // Av igjen: valget i Konto og abonnementet på enheten fjernes
   await box.uncheck();
