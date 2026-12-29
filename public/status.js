@@ -3,6 +3,13 @@
 
 import { $, el, num, svgEl, ageText, get, send, HttpError, ownSiteOnly } from './lib.js';
 
+// Driften for alle delene står i Status › Avansert: under den samlede siden /status/ der, ellers status.<domene>
+{
+  const a = $('#st-all');
+  if (a) a.href = /^\/vaeret\//.test(location.pathname) ? '../status/#/avansert'
+    : /^wx\./.test(location.hostname) ? `https://${location.hostname.replace(/^wx\./, 'status.')}/#/avansert` : '#';
+}
+
 const JOB_TEXT = {
   harvest: 'Innsamling fra kildene', model: 'Modellvær', rollup: 'Timeverdier', health: 'Kontroll av stasjonene og varsel',
   fresh: 'Måling av ferske kilder', backup: 'Sikkerhetskopi', backfill: 'Historikk bakover',

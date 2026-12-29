@@ -1,6 +1,8 @@
 # Driftsstatus
 
-Statussiden for eieren ligger på `/status.html` (menyen → Status og drift). Tallene kommer fra `src/status.js`
+Statussiden for eieren ligger på `/status.html`. Den står ikke i menyen: driften for alle delene har én inngang,
+Status › Avansert (også fra Admin i Konto), og kortet for Været der lenker hit for det bare Været har (hver kilde nå og
+innsamlingen per dag). Siden lenker tilbake øverst (`#st-all`). Tallene kommer fra `src/status.js`
 ([beslutning 0012](decisions/0012-driftsstatus.md)).
 
 | Del | Hva | Hvor det lagres |
