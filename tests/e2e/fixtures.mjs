@@ -222,7 +222,7 @@ export const test = base.extend({
       }
       if (u.pathname === '/api/v1/overlay') {
         const date = (i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
-        return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8, title: 'Teststyrke',
+        return r.fulfill({ json: { enabled: true, name: 'Testkartet', url: 'https://kart.example.invalid/', link: 'https://kart.example.invalid/?lat={lat}&lon={lon}', minZoom: 3, maxZoom: 8, title: 'Teststyrke', label: state.overlayLabel ?? null,
           legend: [['#3366cc', 'svak'], ['#33aa33', 'middels'], ['#ddcc33', 'god'], ['#dd3333', 'sterk']].map(([color, label]) => ({ color, label })),
           days: [0, 1].map((d) => ({ day: d, date: date(d), calculated: `${date(0)} 06:40`, generated: String(1000 + d), hours: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] })) } });
       }

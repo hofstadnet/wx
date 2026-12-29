@@ -39,6 +39,7 @@ test('dagene hentes med hurtiglager, og flisene går gjennom Workeren uten noe f
   const i = await overlayInfo(env, { fetcher });
   assert.equal(i.enabled, true);
   assert.equal(i.name, 'Testkartet');
+  assert.equal(i.label, null, 'uten navn på knappen heter den Termikk på siden');
   assert.equal(i.days.length, 1);
   assert.equal(i.days[0].generated, '1798177421');
   assert.ok(asked[0].o.cf.cacheTtl > 0);
@@ -71,4 +72,11 @@ test('fargeskalaen fra oppsettet: bare gyldige farger, kort tekst, og tom når d
   assert.equal(c.title, 'Teststyrke');
   assert.deepEqual(c.legend, [{ color: '#8888ff', label: 'svak' }, { color: '#44ff44', label: 'x'.repeat(20) }]);
   assert.deepEqual((await overlayConf(await db())).legend, []);
+});
+
+test('navnet på knappen kommer fra oppsettet, kort og uten tomme verdier', async () => {
+  const fetcher = async () => new Response(INFO);
+  assert.equal((await overlayInfo({ WX_DB: await db({ ...CONF, label: '  Testlag  ' }) }, { fetcher })).label, 'Testlag');
+  assert.equal((await overlayInfo({ WX_DB: await db({ ...CONF, label: 'x'.repeat(40) }) }, { fetcher })).label.length, 20);
+  assert.equal((await overlayInfo({ WX_DB: await db({ ...CONF, label: '   ' }) }, { fetcher })).label, null);
 });
