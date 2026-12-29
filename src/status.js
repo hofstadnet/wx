@@ -148,6 +148,15 @@ export async function measure(db, at = nowS()) {
   return d;
 }
 
+/**
+ * Om dagens måling mangler etter kl. 03 UTC. Målingen går 03:51, men en kjøring som stoppes uten å lagre (29.12.2026
+ * ble ingenting lagret, verken resultat eller feil), skal tas igjen ved neste hele time i stedet for neste natt.
+ */
+export async function measureDue(db, at = nowS()) {
+  if (new Date(at * 1000).getUTCHours() < 3) return false;
+  return !(await db.prepare('SELECT 1 AS x FROM metrics_daily WHERE day = ?').bind(dayOf(at)).first());
+}
+
 // ---- De faste jobbene ----
 
 // Hvor mange timer det kan gå mellom to vellykkede kjøringer før noe er galt. Takten står i src/index.js (scheduled).
