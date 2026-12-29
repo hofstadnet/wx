@@ -446,6 +446,12 @@
             "minimum": 1,
             "maximum": 720,
             "description": "Hvor mange timer bildene tas vare på"
+          },
+          "near_m": {
+            "type": "integer",
+            "minimum": 501,
+            "maximum": 10000,
+            "description": "Bare når kameraet hører til et annet sted: avstanden fra stasjonen i meter. Siden viser det som «I nærheten»."
           }
         }
       }

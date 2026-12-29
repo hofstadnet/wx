@@ -62,6 +62,14 @@ function imageFor(c) {
   return p;
 }
 
+/** «I nærheten · 4,7 km» når kameraet hører til et annet sted enn stasjonen (near_m fra API-et), ellers null. */
+export function nearText(c) {
+  if (!Number.isFinite(c?.near_m)) return null;
+  const km = c.near_m / 1000;
+  return `I nærheten · ${km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)} km`;
+}
+const nearTag = (c) => (nearText(c) ? el('span', 'cam-near-tag', nearText(c)) : null);
+
 const whenText = (lm) => {
   if (lm == null) return null;
   const a = ageText(new Date(lm).toISOString());
@@ -89,7 +97,7 @@ function frame(c, when) {
 function linkRow(c) {
   const when = el('span', 'cam-when', every(c.refresh_s) ? `Oppdateres ${every(c.refresh_s)}` : null);
   const row = el(c.page_url ? 'a' : 'div', 'cam-row', null, camIcon('cam-ico big'),
-    el('span', 'cam-row-t', null, el('strong', 'cam-name', c.name), when), el('span', 'cam-ext', '↗'));
+    el('span', 'cam-row-t', null, el('strong', 'cam-name', c.name), nearTag(c), when), el('span', 'cam-ext', '↗'));
   if (c.page_url) { row.href = c.page_url; row.rel = 'noopener noreferrer'; row.target = '_blank'; }
   return row;
 }
@@ -124,7 +132,7 @@ function openBig(s, c) {
     stop?.();
     dlg.setAttribute('aria-label', `Webkamera ${cam.name}`);
     const when = el('span', 'cam-when');
-    const fig = el('figure', 'cam', null, frame(cam, when), el('figcaption', null, null, el('strong', 'cam-name', cam.name), when));
+    const fig = el('figure', 'cam', null, frame(cam, when), el('figcaption', null, null, el('strong', 'cam-name', cam.name), nearTag(cam), when));
     list.replaceChildren(fig);
     stop = cam.shots ? timeline(cam, fig, when, list, { at }) : null;
     const src = cam.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
@@ -302,7 +310,7 @@ export function camStrip(s, { big = false } = {}) {
     let item;
     if (hasImage(c)) {
       const when = el('span', 'cam-when');
-      item = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), when));
+      item = el('button', 'cam-shot', null, frame(c, when), el('span', 'cam-cap', null, el('strong', 'cam-name', c.name), nearTag(c), when));
       item.type = 'button';
       item.setAttribute('aria-label', c.shots ? `Vis større bilde og tidslinje fra ${c.name}` : `Vis større bilde fra ${c.name}`);
       if (c.shots) item.querySelector('.cam-frame')?.append(el('span', 'cam-tl-tag', `◷ ${c.archive_h >= 48 ? `${Math.round(c.archive_h / 24)} d` : `${c.archive_h} t`}`));
@@ -367,7 +375,7 @@ function showPop(btn, s) {
   const img = s.cameras.find(hasImage);
   if (img) {
     const when = el('span', 'cam-when');
-    pop.append(frame(img, when), el('p', 'cam-cap', null, el('strong', 'cam-name', img.name), when));
+    pop.append(frame(img, when), el('p', 'cam-cap', null, el('strong', 'cam-name', img.name), nearTag(img), when));
   }
   const rest = s.cameras.filter((c) => c !== img);
   if (rest.length) pop.append(el('p', 'cam-pop-more', `${img ? 'Også: ' : ''}${rest.map((c) => c.name).join(', ')}${img ? '' : ' (hos kilden)'}`));
@@ -419,6 +427,6 @@ export function cameraStrip(s) {
   }
   const box = el('section', 'cam-strip');
   box.setAttribute('aria-label', 'Webkamera');
-  box.append(el('h2', 'cam-strip-h', null, camIcon(), el('span', null, s.cameras.length > 1 ? 'Webkameraer' : 'Webkamera')), camStrip(s, { big: true }));
+  box.append(el('h2', 'cam-strip-h', null, camIcon(), el('span', null, `${s.cameras.length > 1 ? 'Webkameraer' : 'Webkamera'}${s.cameras.every((c) => c.near_m) ? ' i nærheten' : ''}`)), camStrip(s, { big: true }));
   return box;
 }

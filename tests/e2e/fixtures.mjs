@@ -153,12 +153,15 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 })));
 
 /**
- * api.set({ me, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, offline = alle kall feiler som uten nett,
+ * api.set({ me, meBody, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, meBody = svaret fra /api/me, offline = alle kall feiler som uten nett,
  * stationsFail = stasjonslista svarer 500,
  * fail = id-er der målingene svarer 503.
  */
 export const test = base.extend({
   api: async ({ page }, use) => {
+    // PW_THROTTLE=4 gjør nettleseren fire ganger tregere, som en travel maskin i CI. Brukes for å finne tester som
+    // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
+    if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
     const state = { prefs: null, prefsPut: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
@@ -175,7 +178,7 @@ export const test = base.extend({
         if (v == null) delete state.prefs[key]; else state.prefs[key] = { v, at: Date.now() };
         return r.fulfill({ json: { ok: true, at: Date.now() } });
       }
-      if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
+      if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: state.meBody || { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
       // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.
       if (u.pathname === '/api/v1/stations' && state.stationsFail) return r.fulfill({ status: 500, json: { error: 'Intern feil', trace_id: 'ab12cd34'.repeat(4), code: 'ab12cd34' } });
       if (u.pathname === '/api/v1/stations') return r.fulfill({ json: u.searchParams.has('since') ? { built: ++state.built, full: true, stations: state.list } : state.list });

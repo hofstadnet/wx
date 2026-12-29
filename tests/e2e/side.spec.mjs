@@ -3,11 +3,51 @@ import { test, expect, stations } from './fixtures.mjs';
 
 /** Zoomer inn til luftrommet er tegnet, og venter til det står stille. Kartet tegner sonene på nytt 250 ms etter at det
  *  har stoppet (moveend), og kan hente igjen, så et omriss målt for tidlig kan være byttet ut når testen trykker. */
+// Luftrommet og NOTAM hentes fra zoom 7 (AS_MIN_ZOOM i public/map.js). Kartet skriver zoomnivået i data-zoom når en
+// zoom er ferdig. Testene zoomer ett trinn om gangen og venter på det nivået, aldri på tid: på en treg maskin kom
+// sonene etter neste klikk, kartet havnet for langt inne, og trykket i sonen traff utenfor eller under en boks.
+const AS_MIN_ZOOM = 7;
+// Venter til kartet står stille: samme zoom to ganger på rad og ingen zoom i gang (den første tilpasningen etter
+// stasjonene kan fortsatt være i gang når merkene vises). Med falsk klokke (clock) går tiden fram mellom hver sjekk.
+async function mapSettled(page, { clock = false } = {}) {
+  const map = page.locator('#map');
+  let last = null;
+  await expect.poll(async () => {
+    if (clock) await page.clock.runFor(300);
+    const k = await map.evaluate((e) => (e.classList.contains('leaflet-zoom-anim') ? null : e.dataset.zoom));
+    const same = k != null && k === last;
+    last = k;
+    return same;
+  }, { intervals: [300], timeout: 15000 }).toBe(true);
+  return Number(last);
+}
+/** Zoomer ett trinn (inn eller ut) og venter til kartet er på det nye nivået. */
+async function zoomStep(page, dir, { clock = false } = {}) {
+  const z = await mapSettled(page, { clock });
+  await page.getByRole('button', { name: dir > 0 ? 'Zoom inn' : 'Zoom ut' }).click();
+  await expect.poll(async () => {
+    if (clock) await page.clock.runFor(100);
+    return Number(await page.locator('#map').getAttribute('data-zoom'));
+  }, { timeout: 15000 }).toBe(z + dir);
+  return mapSettled(page, { clock });
+}
+/** Zoomer inn til luftrommet hentes (zoom 7), og ikke lenger. */
+async function zoomToAirspace(page, opts = {}) {
+  let z = await mapSettled(page, opts);
+  while (z < AS_MIN_ZOOM) z = await zoomStep(page, 1, opts);
+  return z;
+}
+/** Venter til henting av det større området i bakgrunnen er gjort: det siste kallet dekker det forrige. */
+async function airspaceWideDone(page, api, { clock = false } = {}) {
+  await expect.poll(async () => {
+    if (clock) await page.clock.runFor(300);
+    const a = api.state.airspaceAsked.slice(-2).map((k) => k.split(',').map(Number));
+    return a.length === 2 && a[1][0] < a[0][0] && a[1][2] > a[0][2];
+  }, { intervals: [300], timeout: 15000 }).toBe(true);
+}
 async function zoomToZones(page) {
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToAirspace(page);
+  await expect(page.locator('path.as-zone').first()).toBeAttached();
   let last = null;
   await expect.poll(async () => {
     const b = await page.locator('path.as-zone').first().boundingBox(), k = JSON.stringify(b), same = !!b && k === last;
@@ -244,6 +284,15 @@ test('termikken: sounding per time, bytte av modell og time, og lenke fra flyvæ
   await expect(page.locator('#snd-models button[aria-pressed="true"]')).toHaveText('Modell C');
   await page.goto('/#/stasjon/testfjell');
   await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', 'termikk.html#testfjell');
+});
+
+test('uten termikk i nivået (Basic): ingen lenke til termikken ved stasjonen, og termikksiden sier hvorfor med en gang', async ({ page, api }) => {
+  api.set({ meBody: { owner: false, level: 'basic', thermal: false, limits: { history_days: 7, forecast_until: null } } });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#fc-box')).toContainText('Varsel fra værmodellene');
+  await expect(page.locator('a.fc-thermal')).toHaveCount(0);
+  await page.goto('/termikk.html');
+  await expect(page.locator('#snd-status')).toHaveText('Termikk er med fra nivået Premium. Spør eieren om du vil ha det.');
 });
 
 test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er dårlig, og lenke bare for eieren', async ({ page, api }) => {
@@ -807,22 +856,21 @@ test('NOTAM: en aktivering som begynner mens kartet står i ro, markerer sonen u
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('path.as-zone').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.clock.runFor(400);
-  }
+  await zoomToAirspace(page, { clock: true });
   await expect(page.locator('path.as-zone')).toHaveCount(1);
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
-  // Henting av det større området i bakgrunnen kan komme litt etter at sonen er tegnet: tell først når det står stille
-  let prev = -1;
-  await expect.poll(async () => { await page.clock.runFor(500); const n = api.state.airspaceAsked.length, same = n === prev; prev = n; return same; }, { intervals: [200], timeout: 10000 }).toBe(true);
+  // Det større området hentes i bakgrunnen etter at sonen er tegnet: tell først når det kallet er gjort
+  await airspaceWideDone(page, api, { clock: true });
+  await page.clock.runFor(1000);
   const asked = api.state.airspaceAsked.length;
   // Kl. 12.01 UTC: aktiveringen har begynt, og kartet viser det uten at noe hentes på nytt
   await page.clock.runFor(3.5 * 60e3);
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(1);
   expect(api.state.airspaceAsked.length).toBe(asked);
-  // Kl. 16.01: over igjen
-  await page.clock.runFor(4 * 3600e3);
+  // Kl. 16.01: over igjen. Hopp fram i tid i stedet for å kjøre fire timer med tidtakere (hver halve minutt hentes
+  // stasjonene på nytt, og det tok over 20 sekunder på en treg maskin), så la tidtakeren for ny tegning gå én gang.
+  await page.clock.fastForward(4 * 3600e3);
+  await page.clock.runFor(31e3);
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
 });
 
@@ -832,13 +880,7 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  // Zoom inn til første henting (zoom 7), og ikke videre: på en treg maskin kommer sonene etter neste klikk
-  // Kartet kan alt være på zoom 7 når siden åpnes, og da er første kall gjort
-  for (let i = 0; i < 6 && api.state.airspaceAsked.length === 0; i++) {
-    const asked = page.waitForRequest((r) => r.url().includes('/api/v1/airspace'), { timeout: 2500 }).then(() => true, () => false);
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    if (await asked) break;
-  }
+  await zoomToAirspace(page);
   await expect(page.locator('path.as-zone')).toHaveCount(5);
   const view = await page.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return r.width; });
   expect(view).toBeGreaterThan(1500);
@@ -873,10 +915,7 @@ test('luftrommet mangler: siden sier at det mangler, aldri at det ikke finnes no
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler'); i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToAirspace(page);
   await expect(page.locator('#as-note .as-note-text')).toHaveText('Luftrommet mangler nå: tjenesten svarer ikke. AIP og NOTAM gjelder.');
 });
 
@@ -885,10 +924,7 @@ test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noe
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('.notam-part').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToAirspace(page);
   await expect(page.locator('.notam-part')).toContainText('NOTAM vises ikke her ennå.');
   await expect(page.locator('.notam-part')).toContainText('Sjekk alltid offisielle NOTAM før flyging.');
   await expect(page.locator('.notam-part')).not.toContainText('ingen NOTAM');
@@ -896,10 +932,7 @@ test('NOTAM mangler eller er gamle: siden sier det, aldri at det ikke finnes noe
   // Det som er hentet, huskes i 10 minutter, så siden lastes på nytt
   await page.reload();
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && (await page.locator('.notam-part').count()) === 0; i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToAirspace(page);
   await expect(page.locator('.notam-part')).toContainText(/NOTAM kan være utdatert \(oppdatert kl\. \d\d:\d\d\)\./);
   await expect(page.locator('.notam-part')).toContainText('Fant ingen NOTAM i utsnittet i våre data, men de kan mangle.');
 });
@@ -915,16 +948,12 @@ test('luftrommet: ukjent dekning sies fra om, og et område som feilet, spørres
   await page.route('**/api/v1/airspace?*', (r) => (down ? r.fulfill({ status: 503, json: { error: 'nede' } }) : r.fallback()));
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
-  for (let i = 0; i < 6 && !(await page.locator('#as-note').textContent()).includes('mangler nå'); i++) {
-    await page.getByRole('button', { name: 'Zoom inn' }).click();
-    await page.waitForTimeout(400);
-  }
+  await zoomToAirspace(page);
   await expect(page.locator('#as-note')).toContainText('Luftrommet mangler nå');
   // Tjenesten er tilbake: samme utsnitt igjen etter at kartet er flyttet litt fram og tilbake spørres på nytt
   down = false;
-  await page.getByRole('button', { name: 'Zoom ut' }).click();
-  await page.waitForTimeout(400);
-  await page.getByRole('button', { name: 'Zoom inn' }).click();
+  await zoomStep(page, -1);
+  await zoomStep(page, 1);
   await expect(page.locator('#as-note')).toContainText('Dekningen er ukjent her, så soner kan mangle.');
 });
 
@@ -1042,11 +1071,26 @@ test('webkamera: det store bildet blir bredere på stor skjerm', async ({ page, 
   await page.goto('/#/stasjon/testfjell');
   await page.locator('.cam-strip .cam-shot').first().click();
   await expect(page.locator('dialog.cam-dialog input.cam-range')).toBeEnabled();
-  await page.screenshot({ path: '/tmp/big.png' });
   const box = await page.locator('dialog.cam-dialog').boundingBox();
   expect(box.width).toBeGreaterThan(1300);
   expect(box.width).toBeLessThanOrEqual(1600);
   expect(box.height).toBeLessThanOrEqual(1080);
+});
+
+test('webkamera: et kamera som hører til et annet sted, står som «I nærheten» med avstanden', async ({ page, api }) => {
+  api.state.list.find((x) => x.id === 'off-1').cameras = [
+    { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: null, credit: 'Testkameraeieren', credit_url: null, refresh_s: 600, near_m: 4700 },
+  ];
+  await page.goto('/#/stasjon/off-1');
+  await expect(page.locator('.cam-strip-h')).toHaveText('Webkamera i nærheten');
+  await expect(page.locator('.cam-strip .cam-near-tag')).toHaveText('I nærheten · 4,7 km');
+  await page.locator('.cam-strip .cam-shot').first().click();
+  await expect(page.locator('dialog.cam-dialog figcaption .cam-near-tag')).toHaveText('I nærheten · 4,7 km');
+  // Ved stasjonens egne kameraer står det ikke
+  await page.keyboard.press('Escape');
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('.cam-strip-h')).toHaveText('Webkameraer');
+  await expect(page.locator('.cam-strip .cam-near-tag')).toHaveCount(0);
 });
 
 test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det forrige bildet stå uten ny tid', async ({ page, api }) => {

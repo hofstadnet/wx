@@ -28,8 +28,9 @@ steder. Bildene kan også vise folk, biler og hus.
    stasjonssiden har dem åpne. Bildene lastes først når de vises, og vinden står alltid først.
    Det store bildet fyller skjermen så langt bildet tåler (høyst 1600 px bredt), og har stedet flere kameraer, byttes
    de med knapper for retningen over bildet. Tidspunktet i tidslinja beholdes ved bytte, så retningene kan sammenlignes.
-7. **Åpne kameraer med posisjon** vises også ved stasjonene innenfor `near_m` meter. Nærheten avgjør bare hvor et
-   kamera vises, aldri hvem som ser det. Kameralister (GeoJSON) hentes automatisk
+7. **Åpne kameraer med posisjon** vises også ved stasjonene innenfor `near_m` meter (høyst 10 km). Nærheten avgjør bare hvor et
+   kamera vises, aldri hvem som ser det. Ved en annen stasjon enn sin egen står kameraet som «I nærheten» med
+   avstanden (feltet `near_m` i API-et), så det ikke ser ut som stasjonens eget. Innenfor 500 m regnes det som eget. Kameralister (GeoJSON) hentes automatisk
    med feltnavnene i oppsettet, så koden ikke kjenner kilden.
 
 ## Konsekvenser

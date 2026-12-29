@@ -16,8 +16,10 @@
 // - Hvem som ser kameraet (audience): 'station' (standard) betyr at det følger stasjonen eller stedet det hører til, så
 //   et kamera ved en privat stasjon er like privat som stasjonen. 'all' betyr alle som er logget inn, og settes bare når
 //   eieren har sagt ja. Kameraer fra en kameraliste (app_kv 'camera_sources') har ingen stasjon og er åpne.
-// - Åpne kameraer med posisjon (lat, lon) vises også ved stasjonene innenfor near_m meter (standard 1500). Nærheten
-//   avgjør bare hvor kameraet vises, aldri hvem som ser det: et kamera med audience 'station' vises aldri via nærhet.
+// - Åpne kameraer med posisjon (lat, lon) vises også ved stasjonene innenfor near_m meter (standard 1500, høyst 10 km).
+//   Nærheten avgjør bare hvor kameraet vises, aldri hvem som ser det: et kamera med audience 'station' vises aldri via
+//   nærhet. Ved en annen stasjon enn sin egen får kameraet near_m (avstanden), og siden viser det som «I nærheten».
+//   Innenfor 500 m regnes det som stasjonens eget.
 // - Samme regel gjelder lista, siste bilde og tidslinja (isOpen, visibleCamera).
 
 import { VISIBLE, viewerOf, visArgs } from './viewer.js';
@@ -73,8 +75,8 @@ export async function camerasFor(db, rows) {
   const cams = list.filter((c) => ID.test(String(c.id))).map((c) => ({ ...c, out: toCamera(c) }))
     .filter((c) => c.out.image || c.out.page_url);
   const fixed = cams.filter((c) => c.station || c.place);
-  const add = (id, c) => { const l = out.get(id) || []; if (l.length < 12 && !l.includes(c.out)) l.push(c.out); out.set(id, l); };
-  for (const r of rows) for (const c of fixed) if (c.station === r.id || (c.place && c.place === r.place)) add(r.id, c);
+  const add = (id, cam) => { const l = out.get(id) || []; if (l.length < 12 && !l.some((x) => x.id === cam.id)) l.push(cam); out.set(id, l); };
+  for (const r of rows) for (const c of fixed) if (c.station === r.id || (c.place && c.place === r.place)) add(r.id, c.out);
   // Kameraer med posisjon: stasjonene i et rutenett (ca. 2 km), så hvert kamera bare ser på stasjonene rundt seg
   const geo = cams.filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon) && isOpen(c));
   if (geo.length) {
@@ -88,22 +90,23 @@ export async function camerasFor(db, rows) {
     // Rutene er ca. 2,2 × 2,3 km, så near_m over 2 km trenger flere ruter rundt
     const hits = new Map();
     for (const c of geo) {
-      const near = Math.min(5000, Math.max(50, c.near_m || NEAR_M));
+      const near = Math.min(10000, Math.max(50, c.near_m || NEAR_M));
       const la = Math.floor(c.lat * 50), lo = Math.floor(c.lon * 20), n = Math.ceil(near / 2000);
       for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
         for (const r of grid.get(`${la + i}:${lo + j}`) || []) {
           const d = meters(c, r);
-          if (d <= near) (hits.get(r.id) || hits.set(r.id, []).get(r.id)).push([d, c]);
+          if (d <= near && r.id !== c.station && !(c.place && c.place === r.place)) (hits.get(r.id) || hits.set(r.id, []).get(r.id)).push([d, c]);
         }
       }
     }
     // Nærmeste først ved hver stasjon
-    for (const [id, l] of hits) for (const [, c] of l.sort((a, b) => a[0] - b[0])) add(id, c);
+    for (const [id, l] of hits) for (const [d, c] of l.sort((a, b) => a[0] - b[0])) add(id, d <= OWN_M ? c.out : { ...c.out, near_m: Math.round(d) });
   }
   return out;
 }
 
 const NEAR_M = 1500;
+const OWN_M = 500; // nærmere enn dette er kameraet i praksis ved stasjonen
 /** Åpent for alle som er logget inn: eieren har sagt ja (audience 'all'), eller kameraet hører ikke til en stasjon. */
 export const isOpen = (c) => c.audience === 'all' || (!c.station && !c.place);
 const rad = (d) => (d * Math.PI) / 180;

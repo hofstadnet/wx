@@ -927,8 +927,11 @@ async function setup(container, onPick) {
     topoLayer(layers).addTo(map);
     for (const c of document.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit(layers));
     fitBelowBanner();
+    // Zoomnivået står på kartet (data-zoom) når zoomen er ferdig, så nettlesertestene kan vente på det i stedet for tid
+    map.on('zoomend', () => { container.dataset.zoom = String(map.getZoom()); });
     // Et utsnitt fra start, så markører kan legges til før stasjonene er hentet (kartet åpnet direkte)
     map.setView([64, 12], 4);
+    container.dataset.zoom = String(map.getZoom());
     layer = L.layerGroup().addTo(map);
     const zoom = el('div', 'map-zoom');
     const btn = (t, label, f) => { const b = el('button', 'icon-btn', t); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', f); return b; };

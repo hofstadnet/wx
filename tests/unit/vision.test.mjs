@@ -68,7 +68,12 @@ test('når et bilde vurderes: dagslys og vind innenfor grensene, og alltid ved m
   assert.equal(dueReason(c, { ...pos, wind: { wind: 6, gust: 14 } }, summer), null, 'for sterke kast');
   assert.equal(dueReason(c, { ...pos, wind: null }, summer), null, 'uten målinger');
   assert.equal(dueReason(c, { ...pos, wind: { wind: 3, gust: 4 } }, Date.parse('2026-12-21T08:20:00Z')), null, 'mørketid');
-  assert.equal(dueReason(c, { ...pos, wind: { wind: 20, gust: 30 } }, Date.parse('2026-12-21T11:10:00Z')), 'noon', 'ett bilde hver dag');
+  assert.equal(dueReason(c, { ...pos, wind: { wind: 20, gust: 30 } }, Date.parse('2026-12-21T11:10:00Z')), 'noon', 'ett bilde hver dag');  // Hver time i dagslys uansett vind, med tussmørke som grense i mørketida
+  const h = checkVisionConf({ ...CONF, hourly: true, sun_min_deg: -6 });
+  assert.equal(dueReason(h, { ...pos, wind: { wind: 20, gust: 25 } }, summer), 'hour');
+  assert.equal(dueReason(h, { ...pos, wind: null }, Date.parse('2026-12-21T10:10:00Z')), 'hour', 'tussmørke midt på dagen');
+  assert.equal(dueReason(h, { ...pos, wind: null }, Date.parse('2026-12-21T16:10:00Z')), null, 'mørkt');
+  assert.equal(checkVisionConf({ ...CONF, hourly: 'ja' }).hourly, false);
 });
 
 test('jobben: sender det siste bildet med nøkkelen bare til verten i oppsettet, og lagrer svaret', async () => {
