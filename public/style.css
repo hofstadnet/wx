@@ -1045,6 +1045,9 @@ a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
 .ol-area #ol-area-pick { flex: 1 1 220px; min-width: 0; }
 .ol-area .busy { opacity: .6; }
 .ol-area [aria-pressed="true"] { outline: 2px solid var(--hn-accent, currentColor); }
+.ol-alert { margin: 6px 0 10px; }
+.ol-alert label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
+.ol-alert p { margin: 2px 0 0; font-size: .9em; }
 .ol-dist { margin-left: 6px; }
 
 /* iOS zoomer inn når et felt med skrift under 16 px får fokus. På berøringsskjermer har feltene derfor minst 16 px.

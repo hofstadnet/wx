@@ -6,7 +6,7 @@
   "entrypoint": "AccountApi",
   "common": {
     "ok": "true, eller false når Konto feilet. Metodene kaster aldri. ok: false betyr ukjent, aldri ja: siden slipper da bare inn eieren.",
-    "site": "flylogg | vaeret | status"
+    "site": "flylogg | vaeret | status | kunnskap"
   },
   "methods": {
     "access": {
@@ -30,6 +30,12 @@
         "who"
       ],
       "returns": "Response for /konto/ (filer, who uten e-post) og /api/konto/ (who = { email, site } etter at siden har sjekket JWT-en fra Access)."
+    },
+    "ownerPrefs": {
+      "args": [
+        "site"
+      ],
+      "returns": "{ ok, prefs: { nøkkel: { v, at } } }: innstillingene til eieren på siden, som GET /api/konto/prefs gir eieren. Bare eieren, for jobber uten innlogget person (e-posten kvelden før i Været). Ukjent side eller feil gir ok: false og tom prefs."
     }
   }
 }

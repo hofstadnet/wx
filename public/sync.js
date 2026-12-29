@@ -1,4 +1,4 @@
-// Favorittene og valget i Flyvær følger personen mellom enheter og adresser (wx.hofstad.net og app.hofstad.net).
+// Favorittene, valget i Flyvær og e-posten kvelden før (bare eieren) følger personen mellom enheter og adresser (wx.hofstad.net og app.hofstad.net).
 //
 // Konto lagrer dem per person (api/konto/prefs, hofstadnet/account). Nettleseren har alltid en kopi i localStorage,
 // så siden virker som før uten nett og når Konto er nede. Endringer sendes straks, og på nytt når nettet er tilbake.
@@ -7,7 +7,7 @@
 // - Logger en annen person inn på samme enhet, tar enheten den personens valg og slår ikke sammen.
 // Posisjonen lagres aldri: «Nær meg» i Flyvær er bare valget og avstanden (public/flyvaer.js).
 
-export const KEYS = { favorites: 'wx.favorites', flyvaerArea: 'wx.flyvaerArea' };
+export const KEYS = { favorites: 'wx.favorites', flyvaerArea: 'wx.flyvaerArea', fitAlert: 'wx.fitAlert' };
 const META = 'wx.sync';
 const URL_BASE = 'api/konto/prefs';
 const MAX_FAV = 200;
@@ -19,6 +19,8 @@ const okId = (x) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(x);
 export function clean(key, v) {
   if (key === 'favorites') return Array.isArray(v) ? [...new Set(v.filter(okId))].slice(0, MAX_FAV) : null;
   if (key === 'flyvaerArea') return v && typeof v === 'object' && !Array.isArray(v) && typeof v.kind === 'string' ? v : null;
+  // E-posten kvelden før om favorittene (src/fitalert.js): bare på eller av
+  if (key === 'fitAlert') return v && typeof v === 'object' && typeof v.on === 'boolean' ? { on: v.on } : null;
   return null;
 }
 

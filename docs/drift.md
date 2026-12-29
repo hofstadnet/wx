@@ -88,6 +88,17 @@ inn, må Workeren publiseres på nytt (kjør `ci.yml` på main).
 Testvarsel: legg `app_kv` `notify:test` (hvilken som helst verdi) i databasen. Neste kontroll (min 13) sender én
 e-post merket TESTVARSEL og sletter nøkkelen.
 
+### Kvelden før om favorittene
+
+Samme adresse og binding brukes til e-posten kvelden før når en favorittstasjon ved et startsted kan passe i morgen
+(`src/fitalert.js`, [beslutning 0021](decisions/0021-epost-kvelden-for.md)). Eieren slår den på under Flyvær (valget
+`fitAlert` i Konto). Egen utløser `37 16-19 * * *`: jobben `fit-alert` sender mellom kl. 18 og 20 norsk tid, høyst én
+gang per kveld (`app_kv` `notify:fit` er datoen som er sjekket). Svarer ikke Konto (`error: konto`), prøves det igjen
+neste time. Svaret er raden kvelden før i `fc_fit_log` i wx-fc (`FcApi.favoritesFit`); mangler noen av favorittene der, venter
+jobben til neste time (`skipped: venter`), og kl. 20 sendes det som finnes. Utfallet i `job:fit-alert`: `sent`,
+`places`, `checked`, `missing` eller `skipped` (`av`, `sjekket`, `ikke nå`, `venter`, `ingen favoritter`).
+Sende på nytt samme kveld: slett `notify:fit`.
+
 ## Skrevne rader
 
 Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften

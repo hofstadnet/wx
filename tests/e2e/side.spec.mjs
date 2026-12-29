@@ -250,6 +250,24 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
 });
 
+test('flyværet: e-posten kvelden før om favorittene er bare for eieren, og valget går til Konto', async ({ page, api }) => {
+  api.state.prefs = {};
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  const box = page.locator('#ol-alert-on');
+  await expect(box).toBeVisible();
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect.poll(() => api.state.prefsPut.find((x) => x.key === 'fitAlert')?.v).toEqual({ on: true });
+  await page.reload();
+  await expect(page.locator('#ol-alert-on')).toBeChecked();
+  // Andre enn eieren ser ikke valget
+  api.set({ meBody: { owner: false } });
+  await page.reload();
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await expect(page.locator('#ol-alert')).toBeHidden();
+});
+
 test('flyværet: «Dagen forklart» vises merket som KI når den finnes, og ikke uten tilgang', async ({ page, api }) => {
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);

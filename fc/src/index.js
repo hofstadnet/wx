@@ -17,6 +17,7 @@ import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
 import { siteFit } from './sitefit.js';
 import { logFit, checkFit, importFitDays, fitTrack } from './fitlog.js';
+import { favoritesFit } from './favfit.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
 import { soundingAt } from './point.js';
 import { areaAhead } from './area.js';
@@ -169,6 +170,15 @@ export class FcApi extends WorkerEntrypoint {
     if ((since != null && !DAY.test(String(since))) || (takeoff != null && !/^[a-z0-9-]{1,64}$/.test(String(takeoff)))) throw new RangeError('ugyldig');
     await ensureSchema(this.env.FC_DB);
     return fitTrack(this.env.FC_DB, { ...(since ? { since } : {}), takeoff });
+  }
+
+  /**
+   * Favorittstasjonene som kan passe på datoen (YYYY-MM-DD), etter raden kvelden før i treffsikkerheten, for e-posten
+   * til eieren (src/fitalert.js i wx): { checked, missing, sites: [{ takeoff, name, hours, windows }] }.
+   */
+  async favoritesFit(ids, date) {
+    await ready(this.env.FC_DB);
+    return favoritesFit(this.env, ids, date);
   }
 
   /** Treffsikkerheten ved en stasjon (schema/v1/verify.json), for månedene fra og med since (YYYY-MM). */

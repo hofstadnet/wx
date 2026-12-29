@@ -1,0 +1,112 @@
+// E-post til eieren kvelden før når en av favorittstasjonene kan passe i morgen (beslutning 0021).
+//
+// - Samme svar som «Kan det passe nå?» i Flylogg: raden kvelden før i treffsikkerheten (fc/src/favfit.js,
+//   FcApi.favoritesFit), så e-posten varsler det som måles. Bare «kan passe» (minst tre timer på rad) tas med.
+//   «Kan være vanskelig» gir ingen e-post.
+// - Favorittene og valget (wx.favorites og wx.fitAlert, public/sync.js) står i Konto og hentes med ACCOUNT.ownerPrefs.
+//   Bare eieren: e-posten går til ALERT_TO, den bekreftede mottakeradressen i e-postrutingen (som src/notify.js).
+// - Av som standard. Eieren slår den på under Flyvær (public/flyvaer.js).
+// - Kjøres i egen cron (FIT_CRON i src/index.js) mellom SEND_HOURS norsk tid. Høyst én e-post per kveld: datoen som er
+//   sjekket, står i app_kv 'notify:fit'. Svarer ikke Konto, prøves det igjen neste time. Varselmodulen lagrer svarene fra
+//   kl. 18 og noen steder om gangen, så mangler noen av favorittene ennå, ventes det til neste time (til siste forsøk).
+// - Bare favoritter ved et startsted kan vurderes, høyst MAX_POINTS. Ett kall til varselmodulen per forsøk.
+// Loggene har bare antall, aldri adresser eller steder.
+
+export const SEND_HOURS = [18, 20]; // norsk tid, begge med: første forsøk kl. 18, siste kl. 20
+export const MAX_POINTS = 20;
+export const KV = 'notify:fit';
+const OSLO = 'Europe/Oslo';
+const OK_ID = /^[\w.:-]{1,64}$/;
+
+/** Datoen (åååå-mm-dd) og timen i Norge for et tidspunkt. */
+export function oslo(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: OSLO, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+export const nextDate = (date) => new Date(Date.parse(`${date}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+const clock = (iso) => new Intl.DateTimeFormat('nb-NO', { timeZone: OSLO, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+const r0 = (x) => (x == null ? null : Math.round(x));
+const DIRS = ['N', 'NØ', 'Ø', 'SØ', 'S', 'SV', 'V', 'NV'];
+export const compass = (deg) => (deg == null ? null : DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]);
+
+/**
+ * Vind, kast og retning i hvert tidsrom fra timene til stedet: [{ from, to, wind_ms, gust_ms, dir_deg }].
+ * Uten tidsrom (varselet er ikke lagret lenger) en tom liste: e-posten sier da bare at stedet kan passe.
+ */
+export function windowsOf(site) {
+  return (site?.windows || []).map((w) => {
+    const hs = (site.hours || []).filter((h) => h.valid > w.from && h.valid <= w.to);
+    const dirs = hs.map((h) => h.dir_deg).filter((d) => d != null);
+    // Retningen som snitt av vektorene, så 350° og 10° gir nord og ikke sør
+    const x = dirs.reduce((a, d) => a + Math.sin((d * Math.PI) / 180), 0), y = dirs.reduce((a, d) => a + Math.cos((d * Math.PI) / 180), 0);
+    const gusts = hs.map((h) => h.gust_ms).filter((v) => v != null);
+    return { from: w.from, to: w.to, wind_ms: median(hs.map((h) => h.wind_ms).filter((v) => v != null)),
+      gust_ms: gusts.length ? Math.max(...gusts) : null,
+      dir_deg: dirs.length ? (Math.round((Math.atan2(x, y) * 180) / Math.PI) + 360) % 360 : null };
+  });
+}
+
+/** Én linje per sted: «- Heia: kl. 11–15, vind 4 m/s fra SV, kast opptil 7 m/s». */
+export function lineOf(s) {
+  const parts = s.windows.map((w) => {
+    const wind = [w.wind_ms != null ? `vind ${r0(w.wind_ms)} m/s${w.dir_deg != null ? ` fra ${compass(w.dir_deg)}` : ''}` : null,
+      w.gust_ms != null ? `kast opptil ${r0(w.gust_ms)} m/s` : null].filter(Boolean).join(', ');
+    return `kl. ${clock(w.from)}–${clock(w.to)}${wind ? `, ${wind}` : ''}`;
+  });
+  return `- ${s.name}${parts.length ? `: ${parts.join('; ')}` : ''}`;
+}
+
+const DAY = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('nb-NO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+
+/** Emne og tekst i e-posten. */
+export function mailOf(list, date, site) {
+  const w = list[0]?.windows?.[0];
+  const subject = list.length === 1 ? `Flyvær i morgen: ${list[0].name} kan passe${w ? ` kl. ${clock(w.from)}–${clock(w.to)}` : ''}`
+    : `Flyvær i morgen: ${list.length} av favorittene kan passe`;
+  const text = [`Kan passe i morgen, ${DAY(date)}, etter værmodellene:`, '', ...list.map(lineOf), '',
+    'Dette er modeller, ikke målinger, og ikke et klarsignal. Vind i høyden, byger og turbulens er ikke med. Se på målingene og vurder selv før du drar.',
+    '', site ? `Flyvær: ${site}flyvaer.html` : '', '',
+    'Du får denne e-posten fordi den er slått på under Flyvær. Slå den av samme sted.'].join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  return { subject: subject.slice(0, 120), text };
+}
+
+/** Favorittene som kan sjekkes: gyldige id-er, uten like, høyst MAX_POINTS. */
+export function favoritesOf(prefs) {
+  const v = prefs?.favorites?.v;
+  return Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && OK_ID.test(x)))].slice(0, MAX_POINTS) : [];
+}
+export const isOn = (prefs) => prefs?.fitAlert?.v?.on === true;
+
+/**
+ * Jobben. Gir { sent, places } eller { skipped } med grunnen, eller { error } når Konto ikke svarte (prøves igjen neste
+ * time). now kan settes i testene.
+ */
+export async function fitAlertJob(env, { now = Date.now() } = {}) {
+  const db = env.WX_DB;
+  if (!env.EMAIL || !env.ALERT_TO || !env.ALERT_FROM) return { skipped: 'ikke satt opp' };
+  if (!env.ACCOUNT?.ownerPrefs || !env.FC?.favoritesFit) return { skipped: 'mangler binding' };
+  const { date: today, hour } = oslo(now);
+  if (hour < SEND_HOURS[0] || hour > SEND_HOURS[1]) return { skipped: 'ikke nå' };
+  const done = await db.prepare('SELECT v FROM app_kv WHERE k = ?1').bind(KV).first().catch(() => null);
+  if (done?.v === today) return { skipped: 'sjekket' };
+  const mark = () => db.prepare('INSERT INTO app_kv (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(KV, today).run();
+  const r = await env.ACCOUNT.ownerPrefs('vaeret').catch(() => null);
+  if (!r?.ok) return { error: 'konto' };
+  if (!isOn(r.prefs)) { await mark(); return { skipped: 'av' }; }
+  const favs = favoritesOf(r.prefs);
+  if (!favs.length) { await mark(); return { skipped: 'ingen favoritter' }; }
+  const date = nextDate(today);
+  const fit = await env.FC.favoritesFit(favs, date).catch(() => null);
+  if (!fit) return { error: 'varsel' };
+  if (fit.missing && hour < SEND_HOURS[1]) return { skipped: 'venter', missing: fit.missing };
+  const list = (fit.sites || []).map((s) => ({ name: s.name || 'Favoritt', windows: windowsOf(s) }));
+  if (list.length) {
+    const site = env.WX_HOSTNAME ? `https://${env.WX_HOSTNAME}/` : null;
+    const m = mailOf(list, date, site);
+    await env.EMAIL.send({ from: env.ALERT_FROM, to: env.ALERT_TO, subject: m.subject, text: m.text });
+  }
+  await mark();
+  return { sent: list.length ? 1 : 0, places: list.length, checked: fit.checked, missing: fit.missing };
+}

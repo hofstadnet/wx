@@ -54,8 +54,9 @@
     { "name": "IP_LIMIT", "namespace_id": "4343", "simple": { "limit": 300, "period": 60 } }
   ],
   // Innsamleren ser hvert minutt etter kilder som er klare (feeds.next_at). Takten læres per kilde (src/schedule.js).
-  // Størrelsesmålingen har sin egen utløser, så den får egne grenser for antall spørringer per kjøring (src/index.js)
-  "triggers": { "crons": ["* * * * *", "51 * * * *"] },
+  // Størrelsesmålingen har sin egen utløser, så den får egne grenser for antall spørringer per kjøring (src/index.js).
+  // Det samme for e-posten kvelden før om favorittene (37 over kl. 16–19 UTC, src/fitalert.js).
+  "triggers": { "crons": ["* * * * *", "51 * * * *", "37 16-19 * * *"] },
   // Logger uten IP, nettleserinfo og adresser. invocation_logs og traces tar med hele adressen og er av.
   "observability": {
     "enabled": true,
