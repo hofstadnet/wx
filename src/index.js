@@ -41,7 +41,8 @@ import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
-import { fitAlertJob } from './fitalert.js';
+import { fitAlertJob, latestNotice } from './fitalert.js';
+import { vapidKeys, saveSub, deleteSub } from './webpush.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, whenFree, health, status, sendStatus, areaOf } from './status.js';
@@ -91,6 +92,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req, env)) return json({ error: 'Ingen tilgang' }, 403);
   try {
+    // Varsler i nettleseren (src/webpush.js, beslutning 0022): nøkkelen, abonnementet for denne enheten og teksten i
+    // varselet. Personen er Konto-id-en, aldri adressen.
+    if (path === '/api/push' || path === '/api/push/melding') return pushApi(req, env, user, path);
     if (req.method === 'GET' && path === '/api/me') return json({ owner: user.owner, level: user.owner ? 'admin' : (user.level || null), limits: limitsOut(limitsOf(user)), thermal: hasRight(user, 'thermal'), learn: await canLearn(user, env), version: VERSION });
     // Datakontrakten, versjon 1 (docs/kontrakt.md). En endring som bryter den, får /api/v2/.
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/v1/stations') {
@@ -388,6 +392,28 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     console.error({ 'event.name': 'hofstadnet.api.failed', severity_text: 'ERROR', 'service.name': 'wx', 'error.type': errorCode(e), 'error.kind': errorKind(e), 'code.function': errorAt(e), 'http.route': areaOf(path), ...traceFields(trace) });
     return json({ error: 'Intern feil', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
   }
+}
+
+/** Konto-id-en til den innloggede, eller null når Konto ikke svarer. Lokalt uten Konto: eieren. */
+async function personOf(env, user) {
+  if (!env.ACCOUNT?.access) return user?.owner ? 'eier' : null;
+  try { const r = await env.ACCOUNT.access(user.email, KONTO_SITE); return r?.ok && r.allowed && typeof r.id === 'string' ? r.id : null; } catch { return null; }
+}
+
+async function pushApi(req, env, user, path) {
+  const db = env.WX_DB;
+  if (req.method === 'GET' && path === '/api/push') return json({ key: (await vapidKeys(db)).pub });
+  const person = await personOf(env, user);
+  if (!person) return json({ error: 'Kan ikke sjekke kontoen akkurat nå, prøv igjen om litt' }, 503);
+  if (req.method === 'GET' && path === '/api/push/melding') return json(await latestNotice(db, person));
+  if (path !== '/api/push' || (req.method !== 'PUT' && req.method !== 'DELETE')) return json({ error: 'Ikke funnet' }, 404);
+  const t = await req.text();
+  if (t.length > 4096) return json({ error: 'For stor' }, 413);
+  let body;
+  try { body = JSON.parse(t || '{}'); } catch { return json({ error: 'Ugyldig JSON' }, 400); }
+  if (req.method === 'DELETE') return json({ ok: await deleteSub(db, person, body?.endpoint) });
+  const id = await saveSub(db, person, body?.endpoint);
+  return id ? json({ ok: true }) : json({ error: 'Ukjent push-tjeneste' }, 400);
 }
 
 /** Valgene til personen i Konto (api/konto/prefs), med JWT-en fra forespørselen: favorittene og området på Flyvær. Tomt ved feil. */

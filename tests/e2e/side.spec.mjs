@@ -250,22 +250,40 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
 });
 
-test('flyværet: e-posten kvelden før om favorittene er bare for eieren, og valget går til Konto', async ({ page, api }) => {
+test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og valget går til Konto', async ({ page, api }) => {
+  // Push-tjenesten finnes ikke i testene: abonnementet er oppdiktet, og lov til varsler er gitt
+  await page.context().grantPermissions(['notifications']);
+  await page.addInitScript(() => {
+    let sub = null;
+    const fake = (ep) => ({ endpoint: ep, options: { applicationServerKey: null }, unsubscribe: async () => { sub = null; return true; } });
+    // Den hodeløse nettleseren i CI sier «denied» selv når lov er gitt, så lovet er også oppdiktet
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    Notification.requestPermission = async () => 'granted';
+    PushManager.prototype.getSubscription = async function () { return sub; };
+    PushManager.prototype.subscribe = async function () { sub = fake('https://fcm.googleapis.com/fcm/send/oppdiktet'); return sub; };
+  });
   api.state.prefs = {};
+  api.set({ meBody: { owner: false } });
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
   const box = page.locator('#ol-alert-on');
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
+  await expect(page.locator('#ol-alert-note')).toContainText('Kl. 18');
   await box.check();
   await expect.poll(() => api.state.prefsPut.find((x) => x.key === 'fitAlert')?.v).toEqual({ on: true });
+  await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 10e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
+  await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel');
+  await expect(page.locator('#ol-alert-note')).not.toContainText('e-post');
+  // Av igjen: valget i Konto og abonnementet på enheten fjernes
+  await box.uncheck();
+  await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: false });
+  await expect.poll(() => api.state.pushSent.some((x) => x.method === 'DELETE')).toBe(true);
+  // Eieren får vite at e-posten også kommer
+  api.set({ meBody: { owner: true } });
   await page.reload();
-  await expect(page.locator('#ol-alert-on')).toBeChecked();
-  // Andre enn eieren ser ikke valget
-  api.set({ meBody: { owner: false } });
-  await page.reload();
-  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
-  await expect(page.locator('#ol-alert')).toBeHidden();
+  await page.locator('#ol-alert-on').check();
+  await expect(page.locator('#ol-alert-note')).toContainText('Du får også e-post');
 });
 
 test('flyværet: «Dagen forklart» vises merket som KI når den finnes, og ikke uten tilgang', async ({ page, api }) => {

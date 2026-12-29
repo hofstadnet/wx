@@ -26,6 +26,8 @@ export const PLAN = {
   sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy', places: 'copy', vision_obs: 'copy', vision_usage: 'copy', daytext_usage: 'copy',
   model_need: 'rebuild',
   daytext_cache: 'discard', konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
+  // Abonnementene hører til nøkkelparet i app_kv 'notify:vapid', som ikke er med; siden abonnerer på nytt (src/webpush.js)
+  push_subs: 'discard', fit_notices: 'discard',
 };
 export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge

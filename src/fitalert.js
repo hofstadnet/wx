@@ -1,4 +1,5 @@
-// E-post til eieren kvelden før når en av favorittstasjonene kan passe i morgen (beslutning 0021).
+// Beskjed kvelden før når en av favorittstasjonene kan passe i morgen: e-post til eieren (beslutning 0021) og varsel i
+// nettleseren til alle som har slått det på (beslutning 0022, src/webpush.js).
 //
 // - Samme svar som «Kan det passe nå?» i Flylogg: raden kvelden før i treffsikkerheten (fc/src/favfit.js,
 //   FcApi.favoritesFit), så e-posten varsler det som måles. Bare «kan passe» (minst tre timer på rad) tas med.
@@ -10,10 +11,16 @@
 //   sjekket, står i app_kv 'notify:fit'. Svarer ikke Konto, prøves det igjen neste time. Varselmodulen lagrer svarene fra
 //   kl. 18 og noen steder om gangen, så mangler noen av favorittene ennå, ventes det til neste time (til siste forsøk).
 // - Bare favoritter ved et startsted kan vurderes, høyst MAX_POINTS. Ett kall til varselmodulen per forsøk.
+// - Varsler i nettleseren: personene som har valget på (ACCOUNT.prefsWith, uten adresser) og minst én enhet i push_subs.
+//   Svaret per person og dag lagres i fit_notices, så hver får høyst ett varsel per kveld, og service workeren henter
+//   teksten derfra (/api/push/melding). Høyst MAX_PEOPLE personer per kjøring; resten tas neste time.
 // Loggene har bare antall, aldri adresser eller steder.
+
+import { pushTo } from './webpush.js';
 
 export const SEND_HOURS = [18, 20]; // norsk tid, begge med: første forsøk kl. 18, siste kl. 20
 export const MAX_POINTS = 20;
+export const MAX_PEOPLE = 40;
 export const KV = 'notify:fit';
 const OSLO = 'Europe/Oslo';
 const OK_ID = /^[\w.:-]{1,64}$/;
@@ -82,11 +89,74 @@ export function favoritesOf(prefs) {
 }
 export const isOn = (prefs) => prefs?.fitAlert?.v?.on === true;
 
+/** Jobben: e-posten til eieren og varslene i nettleseren, hver for seg, så en feil i den ene ikke stopper den andre. */
+export async function fitAlertJob(env, { now = Date.now(), fetcher } = {}) {
+  const mail = await ownerMailJob(env, { now }).catch(() => ({ error: 'feil' }));
+  const push = await pushJob(env, { now, ...(fetcher ? { fetcher } : {}) }).catch(() => ({ error: 'feil' }));
+  return { mail, push };
+}
+
+/** Teksten i varselet i nettleseren: { title, body }. Uten steder en nøytral tekst. */
+export function noticeOf(sites) {
+  if (!sites?.length) return { title: 'Flyvær', body: 'Åpne Flyvær for å se de neste dagene.' };
+  const parts = sites.slice(0, 4).map((x) => (x.windows?.[0] ? `${plainName(x.name)} kl. ${clock(x.windows[0].from)}–${clock(x.windows[0].to)}` : plainName(x.name)));
+  const more = sites.length > 4 ? ` og ${sites.length - 4} til` : '';
+  return { title: sites.length === 1 ? `${plainName(sites[0].name)} kan passe i morgen` : `${sites.length} favoritter kan passe i morgen`,
+    body: `${parts.join(', ')}${more}. Etter værmodellene, ikke et klarsignal.` };
+}
+
 /**
- * Jobben. Gir { sent, places } eller { skipped } med grunnen, eller { error } når Konto ikke svarte (prøves igjen neste
- * time). now kan settes i testene.
+ * Varslene i nettleseren. Gir { people, sent, devices, waiting } eller { skipped } / { error }. fetcher går til
+ * pushTo (testene).
  */
-export async function fitAlertJob(env, { now = Date.now() } = {}) {
+export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
+  const db = env.WX_DB;
+  if (!env.ACCOUNT?.prefsWith || !env.FC?.favoritesFit) return { skipped: 'mangler binding' };
+  const { date: today, hour } = oslo(now);
+  if (hour < SEND_HOURS[0] || hour > SEND_HOURS[1]) return { skipped: 'ikke nå' };
+  const date = nextDate(today);
+  await db.prepare('DELETE FROM fit_notices WHERE date < ?1').bind(today).run();
+  const { results: subs } = await db.prepare('SELECT DISTINCT person FROM push_subs').all();
+  if (!subs.length) return { skipped: 'ingen enheter' };
+  const r = await env.ACCOUNT.prefsWith('vaeret', 'fitAlert').catch(() => null);
+  if (!r?.ok) return { error: 'konto' };
+  const { results: done } = await db.prepare('SELECT person FROM fit_notices WHERE date = ?1').bind(date).all();
+  const has = new Set(subs.map((x) => x.person)), seen = new Set(done.map((x) => x.person));
+  const todo = (r.people || []).filter((p) => p?.id && has.has(p.id) && !seen.has(p.id) && isOn(p.prefs)).slice(0, MAX_PEOPLE);
+  let people = 0, sent = 0, devices = 0, waiting = 0;
+  for (const p of todo) {
+    const favs = favoritesOf(p.prefs);
+    let sites = [];
+    if (favs.length) {
+      const fit = await env.FC.favoritesFit(favs, date).catch(() => null);
+      if (!fit) continue; // prøves igjen neste time
+      if (fit.missing && hour < SEND_HOURS[1]) { waiting++; continue; }
+      sites = (fit.sites || []).map((x) => ({ name: x.name || 'Favoritt', windows: windowsOf(x) }));
+    }
+    await db.prepare('INSERT INTO fit_notices (person, date, sites, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING')
+      .bind(p.id, date, JSON.stringify(sites), Math.floor(now / 1000)).run();
+    people++;
+    if (!sites.length) continue;
+    const x = await pushTo(env, p.id, { now, ...(fetcher ? { fetcher } : {}) });
+    sent++; devices += x.sent;
+  }
+  return { people, sent, devices, waiting };
+}
+
+/** Varselet personen sist fikk for i dag eller senere, til service workeren: { title, body, url }. */
+export async function latestNotice(db, person, now = Date.now()) {
+  const row = await db.prepare(`SELECT date, sites FROM fit_notices WHERE person = ?1 AND date >= ?2 AND sites <> '[]'
+    ORDER BY date DESC LIMIT 1`).bind(person, oslo(now).date).first();
+  let sites = [];
+  try { sites = row ? JSON.parse(row.sites) : []; } catch { sites = []; }
+  return { ...noticeOf(sites), url: 'flyvaer.html' };
+}
+
+/**
+ * E-posten til eieren. Gir { sent, places } eller { skipped } med grunnen, eller { error } når Konto ikke svarte
+ * (prøves igjen neste time). now kan settes i testene.
+ */
+export async function ownerMailJob(env, { now = Date.now() } = {}) {
   const db = env.WX_DB;
   if (!env.EMAIL || !env.ALERT_TO || !env.ALERT_FROM) return { skipped: 'ikke satt opp' };
   if (!env.ACCOUNT?.ownerPrefs || !env.FC?.favoritesFit) return { skipped: 'mangler binding' };

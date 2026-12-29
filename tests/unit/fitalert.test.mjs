@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import './models-fixture.mjs';
 import assert from 'node:assert/strict';
-import { fitAlertJob, windowsOf, mailOf, plainName, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
+import { ownerMailJob as fitAlertJob, fitAlertJob as wholeJob, pushJob, latestNotice, noticeOf, windowsOf, mailOf, plainName, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
+import { cleanEndpoint, saveSub, deleteSub, pushTo, vapidKeys, vapidAuth, MAX_SUBS } from '../../src/webpush.js';
 import { favoritesFit } from '../../fc/src/favfit.js';
 import { ensureSchema as fcSchema } from '../../fc/src/schema.js';
 import { clean } from '../../public/sync.js';
@@ -135,4 +136,105 @@ test('navnet på stedet blir én linje i emnefeltet og teksten', () => {
   const m = mailOf([{ name: 'A\nB', windows: [] }], '2026-12-30');
   assert.ok(!/[\r\n]/.test(m.subject));
   assert.ok(m.text.includes('- A B'));
+});
+
+// Varsler i nettleseren (src/webpush.js og pushJob)
+const EP = (n) => `https://fcm.googleapis.com/fcm/send/enhet-${n}`;
+async function pushEnv({ people, fit = { checked: 1, missing: 0, sites: [site('Heia', 'heia')] }, ok = true } = {}) {
+  const e = await env({ fit });
+  const calls = [];
+  e.ACCOUNT.prefsWith = async (s, key) => { calls.push([s, key]); return ok ? { ok: true, people } : { ok: false, people: [] }; };
+  e.pushed = [];
+  e.fetcher = async (url, init) => { e.pushed.push({ url, init }); return new Response(null, { status: url.includes('borte') ? 410 : 201 }); };
+  e.calls = calls;
+  return e;
+}
+const on = (favs = ['a']) => ({ favorites: { v: favs }, fitAlert: { v: { on: true } } });
+
+test('webpush: bare adresser hos push-tjenestene, høyst ti enheter per person, og sletting bare egne', async () => {
+  assert.equal(cleanEndpoint(EP(1)), EP(1));
+  assert.ok(cleanEndpoint('https://web.push.apple.com/abc'));
+  assert.ok(cleanEndpoint('https://wns2-db5p.notify.windows.com/w/?token=x'));
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.example.invalid/x', 'https://example.invalid/x', `https:/${'/'}u:p@fcm.googleapis.com/x`, 'https://fcm.googleapis.com:8443/x', 7, 'x'.repeat(2000)]) assert.equal(cleanEndpoint(bad), null, String(bad).slice(0, 60));
+  const e = await env();
+  assert.equal(await saveSub(e.WX_DB, 'p1', 'https://example.invalid/x'), null);
+  for (let i = 0; i < MAX_SUBS + 2; i++) await saveSub(e.WX_DB, 'p1', EP(i), Date.UTC(2026, 11, 1) + i * 1000);
+  const { results } = await e.WX_DB.prepare('SELECT endpoint FROM push_subs WHERE person = ?1').bind('p1').all();
+  assert.equal(results.length, MAX_SUBS);
+  assert.ok(!results.some((r) => r.endpoint === EP(0)), 'den eldste går ut');
+  assert.equal(await deleteSub(e.WX_DB, 'p2', EP(5)), false, 'andre kan ikke slette');
+  assert.equal(await deleteSub(e.WX_DB, 'p1', EP(5)), true);
+});
+
+test('webpush: VAPID-nøkkelen lages én gang, og signaturen kan kontrolleres med den offentlige nøkkelen', async () => {
+  const e = await env();
+  const k = await vapidKeys(e.WX_DB);
+  assert.deepEqual(await vapidKeys(e.WX_DB), k);
+  const h = await vapidAuth(k, EP(1), 'https://wx.example.invalid/', NOW);
+  const m = h.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/);
+  assert.ok(m);
+  const dec = (x) => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((x.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const claims = JSON.parse(new TextDecoder().decode(dec(m[2])));
+  assert.equal(claims.aud, 'https://fcm.googleapis.com');
+  assert.equal(claims.sub, 'https://wx.example.invalid/');
+  assert.ok(claims.exp > NOW / 1000);
+  const pub = await crypto.subtle.importKey('raw', dec(m[4]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, dec(m[3]), new TextEncoder().encode(`${m[1]}.${m[2]}`)));
+});
+
+test('webpush: tomt varsel til alle enhetene, og et abonnement som er borte, slettes', async () => {
+  const e = await pushEnv({ people: [] });
+  await saveSub(e.WX_DB, 'p1', EP(1)); await saveSub(e.WX_DB, 'p1', 'https://fcm.googleapis.com/fcm/send/borte');
+  const r = await pushTo(e, 'p1', { now: NOW, fetcher: e.fetcher });
+  assert.deepEqual(r, { sent: 1, gone: 1, failed: 0 });
+  assert.equal(e.pushed[0].init.headers['Content-Length'], '0');
+  assert.equal(e.pushed[0].init.body, undefined, 'ikke noe innhold');
+  assert.equal((await e.WX_DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first()).n, 1);
+});
+
+test('pushJob: varsler dem som har valget på og en enhet, én gang per kveld, med teksten til service workeren', async () => {
+  const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }, { id: 'p2', prefs: on() }, { id: 'p3', prefs: { favorites: { v: ['a'] }, fitAlert: { v: { on: false } } } }] });
+  await saveSub(e.WX_DB, 'p1', EP(1)); await saveSub(e.WX_DB, 'p3', EP(3)); // p2 har ingen enhet
+  let r = await pushJob(e, { now: NOW, fetcher: e.fetcher });
+  assert.deepEqual(r, { people: 1, sent: 1, devices: 1, waiting: 0 });
+  assert.deepEqual(e.calls, [['vaeret', 'fitAlert']]);
+  assert.equal(e.pushed.length, 1);
+  assert.ok(e.pushed[0].url.endsWith('enhet-1'));
+  const m = await latestNotice(e.WX_DB, 'p1', NOW);
+  assert.equal(m.title, 'Heia kan passe i morgen');
+  assert.match(m.body, /Heia kl\. 10–13\. Etter værmodellene, ikke et klarsignal\./);
+  assert.equal(m.url, 'flyvaer.html');
+  assert.equal((await latestNotice(e.WX_DB, 'p2', NOW)).title, 'Flyvær', 'andre får ikke teksten til p1');
+  r = await pushJob(e, { now: NOW + 3600e3, fetcher: e.fetcher });
+  assert.equal(r.people, 0, 'bare én gang per kveld');
+  assert.equal(e.pushed.length, 1);
+});
+
+test('pushJob: ingenting som kan passe gir ingen push, venter på loggen, og står over uten enheter eller Konto', async () => {
+  let e = await pushEnv({ people: [{ id: 'p1', prefs: on() }], fit: { checked: 1, missing: 0, sites: [] } });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  assert.deepEqual(await pushJob(e, { now: NOW, fetcher: e.fetcher }), { people: 1, sent: 0, devices: 0, waiting: 0 });
+  assert.equal(e.pushed.length, 0);
+  e = await pushEnv({ people: [{ id: 'p1', prefs: on() }], fit: { checked: 1, missing: 1, sites: [] } });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  assert.equal((await pushJob(e, { now: NOW, fetcher: e.fetcher })).waiting, 1);
+  assert.equal((await pushJob(e, { now: NOW + 2 * 3600e3, fetcher: e.fetcher })).people, 1, 'kl. 20 tas det som finnes');
+  e = await pushEnv({ people: [{ id: 'p1', prefs: on() }] });
+  assert.deepEqual(await pushJob(e, { now: NOW, fetcher: e.fetcher }), { skipped: 'ingen enheter' });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  assert.deepEqual(await pushJob(e, { now: Date.UTC(2026, 11, 29, 12) }), { skipped: 'ikke nå' });
+  e = await pushEnv({ people: [], ok: false });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  assert.deepEqual(await pushJob(e, { now: NOW }), { error: 'konto' });
+});
+
+test('hele jobben: e-posten og varslene hver for seg, en feil i den ene stopper ikke den andre', async () => {
+  const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }] });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  e.EMAIL.send = async () => { throw new Error('e-post nede'); };
+  const r = await wholeJob(e, { now: NOW, fetcher: e.fetcher });
+  assert.deepEqual(r.mail, { error: 'feil' });
+  assert.equal(r.push.sent, 1);
+  assert.deepEqual(noticeOf([]).title, 'Flyvær');
+  assert.match(noticeOf(Array.from({ length: 6 }, (_, i) => ({ name: `S${i}`, windows: [] }))).body, /og 2 til/);
 });

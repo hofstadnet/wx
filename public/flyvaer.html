@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Flyvær · Vær</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <!-- Fellespakken fra Konto (farger, skrifter, bakgrunn, toppfelt og meny), sendt hit over bindingen. Svarer ikke Konto,
        er filene tomme, og siden bruker sine egne farger og toppfeltet under (style.css). -->
@@ -53,9 +54,9 @@
     </div>
     <p id="ol-area-note" class="quiet ol-area-note"></p>
     <div id="ol-alert" class="ol-alert" hidden>
-      <label><input type="checkbox" id="ol-alert-on"> E-post kvelden før når en favoritt kan passe i morgen</label>
-      <p class="quiet">Sendes kl. 18 når minst én av favorittstasjonene dine ved et startsted kan passe i minst tre timer
-        på rad, med samme vurdering som «Kan det passe nå?». Bare for deg som eier, til adressen for varsler.</p>
+      <label><input type="checkbox" id="ol-alert-on"> Varsle meg kvelden før når en favoritt kan passe i morgen</label>
+      <p id="ol-alert-note" class="quiet" role="status"></p>
+      <button type="button" id="ol-alert-here" class="hn-btn" hidden>Få varsler på denne enheten</button>
     </div>
     <p id="ol-status" class="quiet">Henter …</p>
     <div class="seg ol-days" role="group" aria-label="Dag"></div>
