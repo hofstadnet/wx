@@ -163,7 +163,7 @@ export const test = base.extend({
     // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
     if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { prefs: null, prefsPut: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
+    const state = { prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -177,6 +177,12 @@ export const test = base.extend({
         state.prefsPut.push({ key, v });
         if (v == null) delete state.prefs[key]; else state.prefs[key] = { v, at: Date.now() };
         return r.fulfill({ json: { ok: true, at: Date.now() } });
+      }
+      // Varsler i nettleseren (src/webpush.js): nøkkelen og det siden sender om enheten (state.pushSent)
+      if (u.pathname === '/api/push') {
+        if (r.request().method() === 'GET') return r.fulfill({ json: { key: 'BOrn5Yq0f9Z0dE7nqk0x2wq3k2m3x4fJ0bJ3i8l0m7f5v1c2d4e6g8h0j2k4l6n8p0r2t4v6x8z0B2D4F6H8J0' } });
+        state.pushSent.push({ method: r.request().method(), ...JSON.parse(r.request().postData() || '{}') });
+        return r.fulfill({ json: { ok: true } });
       }
       if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: state.meBody || { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
       // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.

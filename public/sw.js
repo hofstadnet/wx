@@ -6,7 +6,7 @@
 // Adressene er relative til omfanget (mappen sw.js ligger i), så det samme virker på egen adresse og under en sti på en
 // samlet side. Der deler flere sider opphav, så bare egne mellomlagre (PREFIX) ryddes, og bare egen sti håndteres.
 const PREFIX = 'wx-shell-';
-const CACHE = `${PREFIX}v24`;
+const CACHE = `${PREFIX}v25`;
 const BASE = new URL('./', self.registration?.scope || self.location.href).pathname;
 const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'shell.js', 'style.css', 'icon.svg',
   'vendor/fonts/fonts.css', 'map.js', 'notamtime.js', 'table.js', 'sync.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'].map((p) => BASE + p);
@@ -53,3 +53,29 @@ self.addEventListener('fetch', (e) => {
     || url.pathname.startsWith('/cdn-cgi/')) return;
   e.respondWith(networkFirst(req));
 });
+
+// Varsler i nettleseren (src/webpush.js): varselet er tomt, så teksten hentes fra Været med innloggingen. Svarer ikke
+// Været (utløpt innlogging, ikke nett), vises en nøytral tekst, fordi nettleseren krever at noe vises.
+self.addEventListener('push', (e) => {
+  e.waitUntil((async () => {
+    let m = { title: 'Flyvær', body: 'En av favorittene dine kan passe i morgen. Åpne Flyvær for å se.', url: 'flyvaer.html' };
+    try {
+      const r = await fetch(`${BASE}api/push/melding`, { credentials: 'include', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (r.ok) { const j = await r.json(); if (j && typeof j.title === 'string' && typeof j.body === 'string') m = { ...m, ...j }; }
+    } catch { /* nøytral tekst */ }
+    const url = /^[a-z0-9-]{1,40}\.html$/.test(m.url) ? m.url : 'flyvaer.html';
+    await self.registration.showNotification(m.title.slice(0, 80), { body: m.body.slice(0, 300), tag: 'flyvaer-kvelden-for', icon: `${BASE}icon.svg`, data: { url: BASE + url } });
+  })());
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || `${BASE}flyvaer.html`;
+  e.waitUntil((async () => {
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      if (new URL(c.url).pathname.startsWith(BASE) && 'focus' in c) { await c.navigate(url).catch(() => {}); return c.focus(); }
+    }
+    return self.clients.openWindow(url);
+  })());
+});
+

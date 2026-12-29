@@ -14,6 +14,8 @@ const ALLOWED = [
   // Verktøy, standarder og dokumentasjon (w3.org: navnerommet til SVG)
   'github.com', 'githubusercontent.com', 'json-schema.org', 'api.cloudflare.com', 'r2.cloudflarestorage.com',
   'developers.cloudflare.com', 'opentofu.org', 'npmjs.org', 'nodejs.org', 'localhost', 'w3.org',
+  // Push-tjenestene i nettleserne (varsler i nettleseren, src/webpush.js). Ikke kilder: bare dit varslene sendes
+  'fcm.googleapis.com', 'push.services.mozilla.com', 'notify.windows.com', 'push.apple.com',
   // Oppdiktede adresser i testene og eksemplene
   'example.invalid', 'example.com', 'example.org',
 ];

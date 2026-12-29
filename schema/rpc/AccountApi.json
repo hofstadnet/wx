@@ -36,6 +36,13 @@
         "site"
       ],
       "returns": "{ ok, prefs: { nøkkel: { v, at } } }: innstillingene til eieren på siden, som GET /api/konto/prefs gir eieren. Bare eieren, for jobber uten innlogget person (e-posten kvelden før i Været). Ukjent side eller feil gir ok: false og tom prefs."
+    },
+    "prefsWith": {
+      "args": [
+        "site",
+        "key"
+      ],
+      "returns": "{ ok, people: [{ id, prefs: { nøkkel: { v, at } } }] }: innstillingene på siden til dem som selv har lagret nøkkelen og fortsatt har tilgang til siden, høyst 500. Ingen adresser, navn eller nivå. For jobber uten innlogget person (varsler i nettleseren kvelden før i Været). Ukjent side, ugyldig nøkkel eller feil gir ok: false."
     }
   }
 }

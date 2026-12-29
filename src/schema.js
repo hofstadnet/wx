@@ -94,6 +94,13 @@ const TABLES = [
     ai INTEGER NOT NULL DEFAULT 0)`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
+  // Varsler i nettleseren (src/webpush.js): én rad per enhet, med Konto-id-en til personen og adressen hos push-tjenesten
+  `CREATE TABLE IF NOT EXISTS push_subs (id TEXT PRIMARY KEY, person TEXT NOT NULL, endpoint TEXT NOT NULL, created_at INTEGER NOT NULL,
+    last_ok INTEGER, fails INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS push_subs_person ON push_subs (person)`,
+  // Varselet kvelden før per person og dag (src/fitalert.js): stedene som kan passe, som service workeren henter teksten fra
+  `CREATE TABLE IF NOT EXISTS fit_notices (person TEXT NOT NULL, date TEXT NOT NULL, sites TEXT NOT NULL, at INTEGER NOT NULL,
+    PRIMARY KEY (person, date)) WITHOUT ROWID`,
 ];
 
 // Kolonner som er lagt til etter at tabellene ble laget: [tabell, kolonne, definisjon]
