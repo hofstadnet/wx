@@ -15,6 +15,7 @@ import { toHours, toVerify, modelName } from './contract.js';
 import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } from './models.js';
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
+import { siteFit } from './sitefit.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
 import { soundingAt } from './point.js';
 import { areaAhead } from './area.js';
@@ -135,6 +136,15 @@ export class FcApi extends WorkerEntrypoint {
   async outlook() {
     await ready(this.env.FC_DB);
     return readOutlook(this.env.FC_DB);
+  }
+
+  /**
+   * «Kan det passe nå?» for et startsted i Flylogg (id som i takeoffSectors): timene de neste to døgnene med samme regel
+   * som Flyværet (schema/v1/sitefit.json), eller null når stedet ikke har retninger.
+   */
+  async siteFit(takeoff) {
+    await ready(this.env.FC_DB);
+    return siteFit(this.env, takeoff);
   }
 
   /** Treffsikkerheten ved en stasjon (schema/v1/verify.json), for månedene fra og med since (YYYY-MM). */

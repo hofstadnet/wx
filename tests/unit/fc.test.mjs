@@ -325,7 +325,7 @@ test('sektor og time', () => {
   assert.equal(sectorFit(10, sectors), 0.5);
   assert.equal(sectorFit(100, sectors), 0);
   const p = { sectors, elevation: 500 };
-  assert.deepEqual(hourFit({ wind_ms: 3, gust_ms: 5, dir_deg: 240, precip_mm: 0, cloudbase_m: 1500 }, p), { ok: 1, why: [] });
+  assert.deepEqual(hourFit({ wind_ms: 3, gust_ms: 5, dir_deg: 240, precip_mm: 0, cloudbase_m: 1500 }, p), { ok: 1, why: [], soft: [] });
   assert.deepEqual(hourFit({ wind_ms: 8, gust_ms: 12, dir_deg: 100, precip_mm: 1, cloudbase_m: 600 }, p).why, ['wind', 'gust', 'rain', 'base', 'dir']);
   assert.equal(osloOf(Date.UTC(2026, 6, 1, 22)).date, '2026-07-02');
   assert.equal(osloOf(Date.UTC(2026, 0, 1, 9)).hour, 10);
@@ -349,13 +349,16 @@ test('manglende kast, nedbør, skybase eller retning gir ukjent, aldri innenfor 
   assert.ok(hourFit(full, { sectors: p.sectors, elevation: null }).why.includes('unknown'), 'ukjent høyde');
 });
 
-test('kastgrensene: høyst 8 m/s og høyst 3 over snittet', () => {
+test('kastgrensene: høyst 8 m/s, opp til 10 teller halvt, og forskjellen mot snittet stopper ikke', () => {
   const p = { sectors: [{ from: 200, to: 280, quality: 'good' }], elevation: 500 };
   const h = (w, g) => hourFit({ wind_ms: w, gust_ms: g, dir_deg: 240, precip_mm: 0, cloudbase_m: 1500 }, p);
   assert.equal(LIMITS.GUST_MAX, 8);
-  assert.equal(LIMITS.GUST_SPREAD, 3);
-  assert.deepEqual(h(3, 8.1).why, ['gust'], '8,1 m/s kast ved 3 m/s snitt');
-  assert.deepEqual(h(2, 5.5).why, ['gust'], '3,5 over snittet');
+  assert.equal(LIMITS.GUST_HARD, 10);
+  assert.equal(LIMITS.GUST_SPREAD, undefined);
+  assert.equal(h(3, 8.1).ok, 0.5, '8,1 m/s kast teller halvt');
+  assert.deepEqual(h(3, 8.1).soft, ['gust']);
+  assert.deepEqual(h(3, 10.1).why, ['gust'], 'over 10 m/s stopper');
+  assert.equal(h(2, 7.5).ok, 1, '5,5 over snittet stopper ikke lenger');
   assert.equal(h(3, 6).ok, 1);
 });
 
@@ -662,14 +665,15 @@ test('navnene i flyværet er uten koden til eieren', async () => {
   assert.equal(placeName(null), null);
 });
 
-test('rettingen for kjent feil gjør aldri flyværet mer positivt: mer snittvind alene gir ikke 100 % av 0 %', () => {
+test('rettingen for kjent feil gjør aldri flyværet mer positivt', () => {
   const now = Date.UTC(2026, 6, 1, 4);
-  // 3 m/s og kast 7: 4 over snittet, utenfor. Rettingen gir 4 m/s snitt (3 over snittet), men den strengeste gjelder
-  const hrs = fcHours(now, { wind: 3, gust: 7, model: ['modell-a'] });
+  // 3 m/s og kast 7,5: innenfor. Rettingen for for lite kast (+1) gir 8,5, som bare teller halvt, og den strengeste gjelder
+  const hrs = fcHours(now, { wind: 3, gust: 7.5, model: ['modell-a'] });
   const plain = rateSite(SITE, hrs, {}, now)[0];
-  const corr = rateSite(SITE, hrs, { 'modell-a': { 0: { wind: -1 } } }, now)[0];
-  assert.equal(plain.score, 0);
-  assert.equal(corr.score, 0);
-  assert.deepEqual(corr.periods, []);
+  const corr = rateSite(SITE, hrs, { 'modell-a': { 0: { gust: -1 } } }, now)[0];
+  assert.equal(plain.score, 100);
+  assert.equal(corr.score, 50);
   assert.equal(corr.corrected, true);
+  // For mye varslet kast (positiv skjevhet) trekkes aldri fra
+  assert.equal(rateSite(SITE, fcHours(now, { wind: 3, gust: 9, model: ['modell-a'] }), { 'modell-a': { 0: { gust: 2 } } }, now)[0].score, 50);
 });

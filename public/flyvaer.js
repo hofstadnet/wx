@@ -110,7 +110,7 @@ function render() {
     .sort((a, b) => (b.d.score ?? -1) - (a.d.score ?? -1) || b.d.agree - a.d.agree || String(a.s.name).localeCompare(String(b.s.name), 'nb'));
   $('#ol-list').replaceChildren(...rows.map((x) => siteRow(x.s, x.d)));
   const l = data.limits || {};
-  $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s og høyst ${l.GUST_SPREAD} over snittet, under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
+  $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s (opp til ${l.GUST_HARD ?? 10} teller halvt), under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
   $('#ol-status').textContent = !rows.length ? 'Ingen startsteder med sektorer har varsel for denne dagen.' : staleText(data, chosen, today);
   showDaytext(chosen, today, rows.length);
 }
