@@ -148,7 +148,7 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
 | `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, `lat`/`lon` med `near_m` (åpne kameraer vises også ved stasjonene innenfor så mange meter, standard 1500), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 720 (30 dager); bare med ja fra eieren eller vilkår som tillater det; R2 sletter `cam/` etter 31 dager uansett), `audience` (`station` = følger stasjonen, standard; `all` = alle innloggede, bare etter ja fra eieren), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
 | `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
-| `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
+| `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
 | `app_kv` `camera_map` | Lenken «Webkameraer i nærheten»: `{ url (med {lat} og {lon}), label, credit, credit_url }` |
 | `app_kv` `camera_sweep` | Markøren til feiingen i tidslinja (`cam/` i R2), skrives av jobben `camera-archive`. Tom = start på nytt |
 | `app_kv` `format-alias` | Bare under et bytte: eldre format-id → ny, så kilder virker mens `feeds.format` endres |
@@ -203,7 +203,8 @@ til en bildemodell, som svarer med faste felt (skydekke, cumulus, skybasen mot t
 nedbør og to korte setninger). Svaret lagres i `vision_obs`, ett per kamera og bilde. Bildet vurderes bare når sola står
 minst `sun_min_deg` over horisonten (−6 = borgerlig tussmørke, så det også gjelder midt på dagen i mørketida; prøven
 28.12.2026 ga brukbare svar på 23 av 24 bilder med sola mellom −6° og −2°) og vinden ved stasjonene på samme sted siste halvtime er innenfor `wind_max_ms` og
-`gust_max_ms`, og i tillegg én gang ved `noon_hour` lokal tid hver dag. `max_month` er taket for antall vurderinger i
+`gust_max_ms`, og i tillegg én gang ved `noon_hour` lokal tid hver dag. Med `hourly: true` vurderes bildet hver time i
+dagslys uansett vind (reason `hour`), så skydekke og sikt kan sammenlignes med varslene time for time. `max_month` er taket for antall vurderinger i
 måneden: hvert kall reserverer en plass i `vision_usage` (én rad per måned) før det sendes, også de som feiler, så
 taket holder ved gjentatte og samtidige kjøringer. Et bilde som alt er vurdert, sendes ikke på nytt uten `force`. Av
 uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `VISION_KEY`.
