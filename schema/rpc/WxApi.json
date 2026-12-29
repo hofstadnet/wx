@@ -12,6 +12,7 @@
     "stationsNear": { "args": ["lat", "lon", "km"], "returns": "[stasjon med distance_km], nærmest først" },
     "takeoffSectors": { "args": [], "returns": "[{ id, name, lat, lon, elevation_m, sectors, place }]: retningene per startsted fra Flylogg, med fylke og kommune (place, null til slått opp), til varselmodulen. [] når Flylogg ikke svarer" },
     "takeoffFit": { "args": ["takeoff"], "returns": "schema/v1/sitefit.json (FcApi.siteFit), eller null når stedet ikke har retninger eller varslene er av" },
+    "positionFit": { "args": ["place"], "returns": "schema/v1/sitefit.json (FcApi.fitAt) for { lat, lon, elevation_m, sectors }, eller null uten punkt innen 10 km eller når varslene er av" },
     "cameraImage": { "args": ["id"], "returns": "{ type, body, at } (body ArrayBuffer, at ms eller null) eller null, bare kameraer alle innloggede ser" },
     "placeOf": { "args": ["lat", "lon"], "returns": "{ country, region, county, municipality, locality } (schema/v1/place.json) eller null" },
     "lapse": { "args": ["lat", "lon", "at"], "returns": "schema/v1/lapse.json" },

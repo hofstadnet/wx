@@ -7,6 +7,7 @@
 import { $, el, get, num, svgEl, HttpError, loginNote } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
+import { setCanLearn } from './learn.js';
 
 const TZ = 'Europe/Oslo';
 const LOCAL = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
@@ -528,6 +529,7 @@ if (typeof document !== 'undefined' && document.querySelector('#snd-chart')) {
   input.max = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   // Nivået fra Konto: uten all historikk bare de siste dagene i arkivet (serveren håndhever det også)
   get('api/me').then((m) => {
+    setCanLearn(m);
     const d = m?.limits?.history_days; if (d) input.min = new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
     // Uten termikk i nivået: si det med en gang, ikke først når en stasjon er valgt
     if (m?.thermal === false) $('#snd-status').textContent = 'Termikk er med fra nivået Premium. Spør eieren om du vil ha det.';

@@ -15,7 +15,7 @@ import { toHours, toVerify, modelName } from './contract.js';
 import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } from './models.js';
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
-import { siteFit } from './sitefit.js';
+import { siteFit, fitAt } from './sitefit.js';
 import { logFit, checkFit, importFitDays, fitTrack } from './fitlog.js';
 import { favoritesFit } from './favfit.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
@@ -152,6 +152,19 @@ export class FcApi extends WorkerEntrypoint {
     const fit = await siteFit(this.env, takeoff);
     if (!fit) return fit;
     // Hvor godt svaret har truffet for alle stedene til nå (src/fitlog.js); feiler det, vises svaret uten
+    try { fit.track = await fitTrack(this.env.FC_DB); } catch { /* uten */ }
+    return fit;
+  }
+
+  /**
+   * «Kan det passe nå?» for en posisjon som ikke er et startsted i Flyværet (egne startsteder i Flylogg): { lat, lon,
+   * elevation_m, sectors }. Samme regel og svar som siteFit, med varselet fra nærmeste punkt (near_km). null når
+   * ingen punkter er nær nok. Posisjonen lagres ikke.
+   */
+  async fitAt(place) {
+    await ready(this.env.FC_DB);
+    const fit = await fitAt(this.env, place || {});
+    if (!fit) return fit;
     try { fit.track = await fitTrack(this.env.FC_DB); } catch { /* uten */ }
     return fit;
   }
