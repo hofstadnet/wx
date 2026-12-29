@@ -285,7 +285,17 @@ export const pngBlob = (cv) => new Promise((ok, fail) => cv.toBlob((b) => (b ? o
 /** GIF fra lerretene, like store, med delay ms per bilde og lengre på det siste. Gir en Blob. */
 export function gifBlob(frames, { delay = 900, last = 2000 } = {}) {
   const gif = GIFEncoder();
-  const { width: w, height: h } = frames[0];
+  // Alle bildene like store: det største, med de mindre øverst til venstre på bakgrunnen
+  const w = Math.max(...frames.map((f) => f.width)), h = Math.max(...frames.map((f) => f.height));
+  frames = frames.map((f) => {
+    if (f.width === w && f.height === h) return f;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = palette().bg; g.fillRect(0, 0, w, h);
+    g.drawImage(f, 0, 0);
+    return c;
+  });
   frames.forEach((cv, i) => {
     const data = cv.getContext('2d').getImageData(0, 0, w, h).data;
     const pal = quantize(data, 256);
@@ -327,7 +337,7 @@ export async function shareFile(blob, name, title) {
  * først når bildet er ferdig, så trykket på dem er et nytt trykk (nettleserne krever det for utklippstavlen og deling).
  * make() lager PNG-en; makeGif(progress) lager GIF-en, eller er null når det ikke er noe tidsforløp.
  */
-export function sharePanel(box, { make, makeGif = null, what = 'kart', title = 'Været' }) {
+export function sharePanel(box, { make, makeGif = null, what = 'kart', title = 'Været', gifLabel = 'Lag GIF av timene' }) {
   const status = box.querySelector('.snap-status');
   const acts = box.querySelector('.snap-acts');
   const btn = (text, f, cls = 'chip-btn') => {
@@ -344,6 +354,7 @@ export function sharePanel(box, { make, makeGif = null, what = 'kart', title = '
     if (kind === 'png' && canCopy()) out.push(btn('Kopier bilde', async (b) => { await copyImage(blob); b.textContent = 'Kopiert ✓'; status.textContent = 'Bildet er kopiert. Lim det inn i chatten.'; }));
     if (canShareFile(blob, name)) out.push(btn('Del …', () => shareFile(blob, name, title)));
     out.push(btn(kind === 'gif' ? 'Last ned GIF' : 'Last ned bilde', () => download(blob, name)));
+    if (kind === 'gif' && !canShareFile(blob, name)) status.textContent += ' GIF kan ikke kopieres i nettleseren: last den ned og send fila.';
     return out;
   };
   async function run(kind) {
@@ -356,7 +367,7 @@ export function sharePanel(box, { make, makeGif = null, what = 'kart', title = '
       const name = fileName(what, kind);
       const kb = Math.round(blob.size / 1024);
       status.textContent = kind === 'gif' ? `GIF-en er klar (${kb > 1024 ? `${(kb / 1024).toFixed(1).replace('.', ',')} MB` : `${kb} kB`}).` : 'Bildet er klart.';
-      acts.replaceChildren(...offer(blob, name, kind), ...(kind === 'png' && makeGif ? [btn('Lag GIF av timene', () => run('gif'), 'chip-btn snap-alt')] : []),
+      acts.replaceChildren(...offer(blob, name, kind), ...(kind === 'png' && makeGif ? [btn(gifLabel, () => run('gif'), 'chip-btn snap-alt')] : []),
         ...(kind === 'gif' ? [btn('Bilde av denne timen', () => run('png'), 'chip-btn snap-alt')] : []));
     } catch (e) {
       status.textContent = `Bildet kunne ikke lages: ${e?.message || 'ukjent feil'}.`;

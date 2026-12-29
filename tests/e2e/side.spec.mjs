@@ -1741,3 +1741,35 @@ test('del bilde: soundingen som PNG og som GIF gjennom timene den dagen', async 
   const [gif] = await Promise.all([page.waitForEvent('download'), page.locator('#snd-snap').getByRole('button', { name: 'Last ned GIF' }).click()]);
   expect(gifFrames(await readDownload(gif))).toBe(hours);
 });
+
+test('webkamera: bildet kan kopieres, lastes ned og bli GIF av perioden, bare der kameraet kan deles', async ({ page, context, api }) => {
+  test.setTimeout(90e3);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/#/stasjon/testfjell');
+  const big = page.locator('.cam-strip .cam-inline.big');
+  await expect(big.locator('.cam-shot')).toHaveCount(2);
+  await big.locator('.cam-shot').first().click();
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('.cam-share-btn')).toHaveCount(1);
+  // Mot øst (kam-b) har ikke share i API-et: ingen deling
+  await dlg.locator('.cam-switch-btn', { hasText: 'øst' }).click();
+  await expect(dlg.locator('.cam-share-btn')).toHaveCount(0);
+  await dlg.locator('.cam-switch-btn', { hasText: 'vest' }).click();
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  await dlg.locator('.cam-share-btn').click();
+  const panel = dlg.locator('.cam-share-panel');
+  await expect(panel.locator('.snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  await panel.getByRole('button', { name: 'Kopier bilde' }).click();
+  await expect(panel.locator('.snap-status')).toContainText('kopiert');
+  expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain('image/png');
+  const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Last ned bilde' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^vaeret-webkamera-kam-a-.*\.png$/);
+  expect((await readDownload(png)).subarray(1, 4).toString()).toBe('PNG');
+  await panel.getByRole('button', { name: 'Lag GIF av perioden' }).click();
+  await expect(panel.locator('.snap-status')).toContainText('GIF-en er klar', { timeout: 60000 });
+  await expect(panel.locator('.snap-status')).toContainText('GIF kan ikke kopieres');
+  const [gif] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Last ned GIF' }).click()]);
+  const gb = await readDownload(gif);
+  expect(gb.subarray(0, 6).toString()).toBe('GIF89a');
+  expect(gifFrames(gb)).toBeGreaterThan(1);
+});

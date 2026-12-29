@@ -447,6 +447,10 @@
             "maximum": 720,
             "description": "Hvor mange timer bildene tas vare på"
           },
+          "share": {
+            "const": true,
+            "description": "Bare med når bildet kan deles fra siden (kopieres, lastes ned, GIF av tidslinja). Mangler feltet, viser siden ikke delingen."
+          },
           "near_m": {
             "type": "integer",
             "minimum": 501,
