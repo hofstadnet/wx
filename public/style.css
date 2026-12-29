@@ -740,6 +740,8 @@ body.split #map { height: 100%; }
 :root[data-theme="dark"] .fc-on .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(.78) contrast(.85); }
 :root:not([data-theme="dark"]) .fc-on .ov-layer { mix-blend-mode: multiply; }
 .fc-on .ov-layer .leaflet-tile-container { opacity: .85; }
+/* Et nytt prognoselag er skjult til alle flisene er lastet, og byttes inn i ett (tileSwap i map.js) */
+.leaflet-layer.ov-wait { visibility: hidden !important; }
 :root[data-theme="dark"] .fc-on .ov-layer { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .85)) drop-shadow(0 0 1px rgba(255, 255, 255, .6)); }
 #map-view:has(#map-sheet:not([hidden])) .map-ov { display: none; }
 .source-note .credit a { font-weight: 400; color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }

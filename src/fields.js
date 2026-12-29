@@ -61,18 +61,22 @@ export function tileBbox(z, x, y) {
   return [-R + x * s, R - (y + 1) * s, -R + (x + 1) * s, R - y * s].map((v) => Math.round(v * 100) / 100);
 }
 
-/** Én flis som png, null når adressen er ugyldig, eller 404 når laget er av eller kilden ikke har flisen. */
-export async function fieldTile(env, { id, z, x, y, t }, { fetcher = fetch, now = Date.now(), until = null } = {}) {
+/**
+ * Én flis som png, null når adressen er ugyldig, eller 404 når laget er av eller kilden ikke har flisen.
+ * size: 256 (standard) eller 512 punkter. Siden ber om 512: karttjenesten bruker like lang tid på en stor flis som på
+ * en liten (målt 29.12.2026), så kartet trenger bare en firedel så mange kall.
+ */
+export async function fieldTile(env, { id, z, x, y, t, size = 256 }, { fetcher = fetch, now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return new Response(null, { status: 404 });
   const l = c.layers.find((v) => v.id === id);
   const at = /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(String(t)) ? Date.parse(`${t}:00:00Z`) : NaN;
   const ok = l && Number.isInteger(z) && z >= c.minZoom && z <= c.maxZoom && Number.isInteger(x) && Number.isInteger(y)
-    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3 && (until == null || at < until);
+    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3 && (until == null || at < until) && (size === 256 || size === 512);
   if (!ok) return null;
   const q = new URLSearchParams({
     service: 'WMS', version: '1.3.0', request: 'GetMap', layers: l.layer, styles: l.style, crs: 'EPSG:3857',
-    bbox: tileBbox(z, x, y).join(','), width: '256', height: '256', format: 'image/png', transparent: 'true',
+    bbox: tileBbox(z, x, y).join(','), width: String(size), height: String(size), format: 'image/png', transparent: 'true',
     time: `${t}:00:00Z`, colorscalerange: l.range.join(','), numcolorbands: String(l.bands),
   });
   const headers = { Accept: 'image/png' };

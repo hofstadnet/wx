@@ -755,7 +755,9 @@ function renderOverlayBar() {
   // Kilden står under «Kilder» nede til høyre, ikke ved valgene
   mapSrcSet('overlay', { label: i.name, href: i.url });
   $('#ov-time').textContent = day.calculated ? `· utregnet ${day.calculated.slice(5).replace('-', '.')} · sommertid` : '· sommertid';
-  return { day: day.day, hour: overlay.hour, g: day.generated, minZoom: i.minZoom, maxZoom: i.maxZoom };
+  // Neste time hentes på forhånd (setOverlay i map.js), så bla og avspilling går fra hurtiglageret
+  const next = day.hours.filter((h) => h > overlay.hour).sort((x, y) => x - y)[0];
+  return { day: day.day, hour: overlay.hour, next: next ?? null, g: day.generated, minZoom: i.minZoom, maxZoom: i.maxZoom };
 }
 $('#ov-hour').addEventListener('input', (e) => {
   overlay.hour = Number(e.target.value);
@@ -835,7 +837,9 @@ async function renderFields() {
     const x = fcLocal(new Date(ms).toISOString());
     if (`${x.date}|${x.hour}` === want) { t = new Date(ms).toISOString().slice(0, 13); break; }
   }
-  return t ? { field: { id: l.id, t, minZoom: f.minZoom, maxZoom: f.maxZoom } } : {};
+  // Neste time hentes på forhånd (setField i map.js), så bla og avspilling går fra hurtiglageret
+  const nx = t ? Date.parse(`${t}:00:00Z`) + 3600e3 : NaN, next = nx <= Date.parse(f.to) ? new Date(nx).toISOString().slice(0, 13) : null;
+  return t ? { field: { id: l.id, t, next, minZoom: f.minZoom, maxZoom: f.maxZoom } } : {};
 }
 const FC_TZ = 'Europe/Oslo';
 const fcLocal = (iso) => {
@@ -928,10 +932,15 @@ $('#fc-play').addEventListener('click', () => {
   $('#fc-play').setAttribute('aria-label', 'Stopp avspillingen');
   fcView.play = setInterval(() => {
     if ($('#map-fc').hidden || Number(r.value) >= Number(r.max)) { stopFcPlay(); return; }
+    // Venter til kartet for timen er lastet, så avspillingen ikke hopper over timer som aldri ble vist
+    if (mapMod?.layersBusy()) return;
     r.value = String(Number(r.value) + 1);
     r.dispatchEvent(new Event('input'));
   }, 1200);
 });
+// Kartmodulen når den er lastet (avspillingen spør om lagene er ferdige)
+let mapMod = null;
+import('./map.js').then((m) => { mapMod = m; }).catch(() => {});
 import('./map.js').then((m) => m.onMove(() => { if (mapMode() === 'fc') renderMap().catch(() => {}); })).catch(() => {});
 
 // Avspilling: én time om gangen, og stopp ved siste time eller når laget slås av
@@ -944,6 +953,8 @@ $('#ov-play').addEventListener('click', () => {
   $('#ov-play').setAttribute('aria-label', 'Stopp avspillingen');
   overlay.play = setInterval(() => {
     if ($('#map-ov').hidden || Number(r.value) >= Number(r.max)) { stopPlay(); return; }
+    // Venter til kartet for timen er lastet, så avspillingen ikke hopper over timer som aldri ble vist
+    if (mapMod?.layersBusy()) return;
     r.value = String(Number(r.value) + 1);
     r.dispatchEvent(new Event('input'));
   }, 1500);

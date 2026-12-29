@@ -199,7 +199,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/fields\/([a-z0-9-]{1,20})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/))) {
       try {
-        const r = await fieldTile(env, { id: m[1], z: +m[2], x: +m[3], y: +m[4], t: url.searchParams.get('t') }, { until: forecastUntil(limitsOf(user)) });
+        const r = await fieldTile(env, { id: m[1], z: +m[2], x: +m[3], y: +m[4], t: url.searchParams.get('t'), size: url.searchParams.has('s') ? +url.searchParams.get('s') : 256 }, { until: forecastUntil(limitsOf(user)) });
         return r || json({ error: 'ugyldig flis' }, 400);
       } catch {
         return new Response(null, { status: 502 });

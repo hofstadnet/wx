@@ -40,6 +40,11 @@ test('flisen hentes gjennom Workeren med utsnittet, tiden og fargeskalaen, med h
   assert.equal(q.get('bbox'), tileBbox(6, 34, 14).join(','));
   assert.ok(asked[0].o.cf.cacheTtl > 0);
   assert.equal(asked[0].o.headers['User-Agent'], 'wx-test');
+  assert.equal(q.get('width'), '256');
+  await fieldTile(env, { id: 'vind', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 512 }, { fetcher, now: NOW });
+  assert.equal(asked[1].u.searchParams.get('width'), '512');
+  assert.equal(asked[1].u.searchParams.get('height'), '512');
+  assert.equal(await fieldTile(env, { id: 'vind', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 300 }, { fetcher, now: NOW }), null, 'bare 256 og 512');
   assert.equal(await fieldTile(env, { id: 'vind', z: 6, x: 34, y: 14, t: '2027-01-01T14' }, { fetcher, now: NOW }), null, 'for langt fram');
   assert.equal(await fieldTile(env, { id: 'finnes-ikke', z: 6, x: 34, y: 14, t: '2026-07-01T14' }, { fetcher, now: NOW }), null);
   assert.equal(await fieldTile(env, { id: 'vind', z: 20, x: 34, y: 14, t: '2026-07-01T14' }, { fetcher, now: NOW }), null);
