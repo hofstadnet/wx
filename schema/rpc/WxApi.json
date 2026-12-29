@@ -19,6 +19,7 @@
     "queueModelDays": { "args": ["pairs", "prio"], "returns": "antall nye i køen" },
     "importModelDays": { "args": ["rows"], "returns": "antall lagret" },
     "busyCells": { "args": ["from", "limit"], "returns": "[{ cell, n }], flest dager først, høyst 100" },
-    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days } (sendes videre til FcApi.importFlyDays)" }
+    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days } (sendes videre til FcApi.importFlyDays)" },
+    "importFitDays": { "args": ["list"], "returns": "{ sites, days } (sendes videre til FcApi.importFitDays)" }
   }
 }

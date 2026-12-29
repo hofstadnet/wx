@@ -80,6 +80,8 @@
       "returns": "schema/v1/models.json"
     },
     "klaff": { "args": [], "returns": "schema/v1/klaff.json" },
-    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days }" }
+    "importFlyDays": { "args": ["sites"], "returns": "{ sites, days }" },
+    "importFitDays": { "args": ["list"], "returns": "{ sites, days }" },
+    "fitTrack": { "args": ["since", "takeoff"], "returns": "{ since, windy_ms, gusty_ms, leads: { 0|1: { yes|maybe|no: { days, measured, windy, flown } } } }" }
   }
 }

@@ -45,6 +45,19 @@ Uten noen grense for spennet slapp regelen gjennom flere dager med målt sterk v
 Grensen 5 ga 2 av 97, men tok bort to flydager til. De fleste dagene som kan passe, flyr ingen på akkurat det stedet,
 så andelen fløyne dager er ikke et mål på hvor godt den treffer.
 
+## Måles over tid
+Svaret prøves også framover, ikke bare mot gamle dager (`fc/src/fitlog.js`, tabellene `fc_fit_log` og `fc_fit_days`):
+
+- Svaret per startsted og dag lagres kvelden før (fra kl. 18) og samme morgen (kl. 07–10), med samme regel og varsel
+  som kortet. Lagringen henter aldri varselet selv, men bruker det Flyværet har lagret, så den ikke tar av kvoten.
+- To døgn etter legges målt vind på stasjonen til: høyeste timesnitt og høyeste kast mellom 10 og 18. Startsteder uten
+  stasjon får ingen måling. «Vindfull» er snitt over 8 m/s eller kast over 12 m/s, som i prøven over.
+- Flylogg sender antall piloter per startsted og dag for de siste 30 dagene én gang i døgnet (`importFitDays`), uten
+  navn og pilot-id. En dag uten turer er ukjent, ikke et bevis på at det ikke gikk.
+- Summene (`fitTrack`, og `track` i svaret) viser for kvelden før og samme morgen hvor mange dager som fikk hvert svar,
+  hvor mange av dem som var vindfulle, og hvor mange det ble fløyet. Regelen justeres når grunnlaget er stort nok,
+  og endringen prøves mot de lagrede dagene først.
+
 ## Konsekvenser
 - Flyvær blir litt mindre strengt på kast, og flere dager får timer innenfor grensene. Det er det prøven viser er riktig.
 - Grunnlaget er tynt: to steder med varselarkiv og 18 flydager. Prøven gjentas når arkivet har flere steder og sesonger.
