@@ -507,16 +507,16 @@ tr.flag td, td.flag { color: var(--warn); }
 .st-table thead th { font: 600 12px var(--body); }
 /* Forsiden uten innlogging, i samme stil som Flylogg */
 body.logged-out > :not(#login) { display: none !important; }
-/* Forsiden bruker klassene fra fellespakken (hn-pub, hn-hero, hn-lead, hn-login, hn-features, hn-foot i
-   konto/shell/v1/shell.css). Her står bare det som er Værets eget: innloggingsknappen og beskjedene i kortet. */
+/* Forsiden bruker klassene fra fellespakken (hn-pub, hn-hero, hn-lead, hn-login, hn-sso, hn-login-note, hn-features,
+   hn-foot i konto/shell/v1/shell.css), og innloggingskortet og kortene under er like på alle delene. Det i :where() her er
+   bare reserven når Konto ikke svarer. */
 /* Værets h2 er små versaler; på forsiden gjelder fellespakkens overskrifter */
 .hn-pub h2 { font: 700 20px/1.2 var(--display); text-transform: none; letter-spacing: -.02em; color: var(--ink); margin: 0 0 6px; }
-.hn-feature h2 { font-size: 17px; }
-.hn-login .fine { margin: 4px 0 0; font-size: 14px; }
-.hn-login .alert { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg, #FDF1D6); color: var(--ink); font-size: 14px; }
-.sso { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--rule); background: var(--surface); border-radius: 12px; font-weight: 600; color: var(--ink); text-decoration: none; transition: background .15s, border-color .15s, transform .1s; }
-.sso:hover { transform: translateY(-1px); border-color: var(--marine); }
-.sso svg.sso-ico { width: 20px; height: 20px; flex: none; }
+:where(.hn-feature) h2 { font-size: 17px; }
+:where(.hn-login-note) { margin: 4px 0 0; font-size: 14px; }
+:where(.hn-login) .alert { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg, #FDF1D6); color: var(--ink); font-size: 14px; }
+:where(.hn-sso) { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--rule); background: var(--surface); border-radius: 12px; font-weight: 600; color: var(--ink); text-decoration: none; }
+:where(.hn-sso) svg { width: 20px; height: 20px; flex: none; }
 
 /* API og MCP (tokener.html) */
 .api-page pre { white-space: pre-wrap; word-break: break-all; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface-2); font-family: var(--mono); font-size: 13px; }
