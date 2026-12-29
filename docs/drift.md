@@ -99,6 +99,16 @@ jobben til neste time (`skipped: venter`), og kl. 20 sendes det som finnes. Utfa
 `places`, `checked`, `missing` eller `skipped` (`av`, `sjekket`, `ikke nå`, `venter`, `ingen favoritter`).
 Sende på nytt samme kveld: slett `notify:fit`.
 
+### Varsler i nettleseren
+
+Samme jobb sender varsler i nettleseren til alle som har valget på og minst én enhet (`src/webpush.js`,
+[beslutning 0022](decisions/0022-varsler-i-nettleseren.md)). Utfallet står under `push` i `job:fit-alert`: `people`
+(sjekket), `sent` (personer som fikk varsel), `devices` og `waiting`. Svaret per person og dag ligger i `fit_notices`
+(slettes dagen etter), abonnementene i `push_subs`. Et abonnement som push-tjenesten sier er borte (404/410), eller som
+feiler fem ganger på rad, slettes. Nøkkelparet ligger i `app_kv` `notify:vapid` og er ikke med i sikkerhetskopien;
+slettes det, lages et nytt, og enhetene abonnerer på nytt neste gang Flyvær åpnes. Sende på nytt til én person samme
+kveld: slett raden i `fit_notices`.
+
 ## Skrevne rader
 
 Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften

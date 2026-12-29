@@ -6,6 +6,7 @@ import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
 import { showAreaMap, updateAreaMap, shareAreaMap } from './flyvaer-map.js';
+import { setupAlert, alertChanged } from './push.js';
 import { setCanLearn } from './learn.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
@@ -262,29 +263,6 @@ async function load() {
   }
 }
 
-// E-posten kvelden før om favorittene (src/fitalert.js): bare eieren, fordi e-posten går til adressen for varsler.
-// Valget følger eieren mellom enheter gjennom Konto (wx.fitAlert, sync.js). Av som standard.
-const ALERT_KEY = 'wx.fitAlert';
-function showAlert() {
-  let on = false;
-  try { on = JSON.parse(localStorage.getItem(ALERT_KEY))?.on === true; } catch { /* privat modus */ }
-  $('#ol-alert-on').checked = on;
-}
-function setupAlert() {
-  const box = $('#ol-alert');
-  if (!box) return;
-  get('api/me').then((m) => {
-    setCanLearn(m);
-    if (!m?.owner) return;
-    box.hidden = false;
-    showAlert();
-    $('#ol-alert-on').addEventListener('change', (e) => {
-      try { localStorage.setItem(ALERT_KEY, JSON.stringify({ on: e.target.checked })); } catch { /* privat modus */ }
-      prefChanged('fitAlert');
-    });
-  }).catch(() => {});
-}
-
 if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
   if (TRIAL && !trialOpen()) $('#ol-status').textContent = 'Under utprøving. Rangeringen vises ikke før den er kontrollert mot målinger og offisielle varsler. Se varselet på stasjonssiden i mellomtiden.';
   else {
@@ -328,8 +306,8 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       load();
     });
     load();
-    setupAlert();
-    startSync((keys) => { if (keys.includes('fitAlert')) showAlert(); if (keys.includes('flyvaerArea')) here = null; load(); });
+    setupAlert({ onMe: setCanLearn });
+    startSync((keys) => { if (keys.includes('fitAlert')) alertChanged(); if (keys.includes('flyvaerArea')) here = null; load(); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
   }
