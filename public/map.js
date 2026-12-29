@@ -312,39 +312,72 @@ export function mapBbox() {
   return [r(b.getWest()), r(b.getSouth()), r(b.getEast()), r(b.getNorth())];
 }
 
+// --- Bytte av prognoselag uten at flisene kommer én og én ---
+// Et nytt lag (ny time, dag eller kart) ligger usynlig (klassen ov-wait) til alle flisene i utsnittet er lastet, og
+// byttes da inn i ett, mens det gamle står til da. Klikkes det videre før laget er ferdig, tas det halvferdige bort,
+// og det som vises, står. Etter 8 s vises laget uansett, så en treg flis ikke holder igjen resten.
+// Etterpå hentes flisene for neste time (next) i utsnittet på forhånd, så bla og avspilling går rett fra hurtiglageret.
+const SWAP_MS = 8000, PREFETCH_MAX = 48;
+function tileSwap() {
+  let shown = null, pending = null, timer = 0;
+  const reveal = (l, next) => {
+    if (pending !== l) return;
+    clearTimeout(timer);
+    pending = null;
+    const c = l.getContainer();
+    if (c) c.classList.remove('ov-wait');
+    if (shown && map.hasLayer(shown)) map.removeLayer(shown);
+    shown = l;
+    if (next) prefetch(l, next);
+  };
+  return {
+    /** Legger på laget (eller tar alt bort med null). next(coords) gir adressen til samme flis for neste time. */
+    set(l, next = null) {
+      clearTimeout(timer);
+      if (pending && map.hasLayer(pending)) map.removeLayer(pending);
+      pending = null;
+      if (!l) { if (shown && map.hasLayer(shown)) map.removeLayer(shown); shown = null; return; }
+      pending = l;
+      l.once('load', () => reveal(l, next));
+      timer = setTimeout(() => reveal(l, next), SWAP_MS);
+      l.addTo(map);
+    },
+    get busy() { return !!pending; },
+  };
+}
+// Flisene laget har i utsnittet nå (Leaflet holder dem i _tiles), hentet for neste time inn i nettleserens hurtiglager
+function prefetch(l, next) {
+  const want = Object.values(l._tiles || {}).filter((t) => t.current).map((t) => next(t.coords)).filter(Boolean).slice(0, PREFETCH_MAX);
+  for (const u of want) { const i = new Image(); i.decoding = 'async'; i.src = u; }
+}
+// Leaflet sender flisenes egen zoom til getTileUrl; med zoomOffset er zoomen i adressen én lavere
+const urlZoom = (l, c) => c.z + (l.options.zoomOffset || 0);
+/** Laster et prognoselag noen ganger flisene ennå? Avspillingen venter på det i stedet for å hoppe videre. */
+export const layersBusy = () => !!(ovSwap?.busy || fdSwap?.busy);
+
 // --- Kartlaget med termikk fra en ekstern kilde (GET /api/v1/overlay, flisene gjennom Workeren) ---
-let overlayLayer = null, overlayKey = '';
+let overlayKey = '', ovSwap = null;
+const ovUrl = (o, hour, c) => `api/v1/overlay/${o.day}/${c.z}/${c.x}/${c.y}/${String(hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`;
 
 /**
  * Legger på laget for dag, time og kjøring, eller tar det bort (null). Mens laget er på:
  * - er bakgrunnskartet grått og dempet (klassen fc-on), så bare prognosen har farge, i lys og mørk visning;
  * - kan kartet ikke zoomes lenger inn enn kildens fliser (maxZoom), fordi pilene og tallene i flisene ellers
  *   bare blir forstørret;
- * - byttes time og dag uten blink: det gamle laget ligger til det nye er lastet.
+ * - byttes time og dag i ett (tileSwap), og neste time (o.next) hentes på forhånd.
  */
 export async function setOverlay(o) {
   await ready;
   const key = o ? `${o.day}/${o.hour}/${o.g}` : '';
   if (key === overlayKey) return;
   overlayKey = key;
-  const old = overlayLayer;
-  overlayLayer = null;
-  if (!o) {
-    if (old) map.removeLayer(old);
-    fcState('overlay', null);
-    return;
-  }
+  ovSwap = ovSwap || tileSwap();
+  if (!o) { ovSwap.set(null); fcState('overlay', null); return; }
   fcState('overlay', o.maxZoom);
   const layer = L.tileLayer(`api/v1/overlay/${o.day}/{z}/{x}/{y}/${String(o.hour).padStart(2, '0')}.png?g=${encodeURIComponent(o.g)}`, {
-    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer', zIndex: 5,
+    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer ov-wait', zIndex: 5, keepBuffer: 4,
   });
-  overlayLayer = layer;
-  if (old) {
-    const done = () => { if (map.hasLayer(old)) map.removeLayer(old); };
-    layer.once('load', done);
-    setTimeout(done, 4000);
-  }
-  layer.addTo(map);
+  ovSwap.set(layer, o.next != null ? (c) => ovUrl(o, o.next, c) : null);
 }
 const FREE_ZOOM = 17;
 // Gråtonet bakgrunn og zoomgrense mens et prognoselag (termikklaget eller varselkartet) er på
@@ -411,27 +444,24 @@ export async function setGrid(o) {
 }
 
 // --- Heldekkende varselkart (GET /api/v1/fields, flisene gjennom Workeren under /api/v1/overlay/fields/) ---
-let fieldLayer = null, fieldKey = '';
-/** Legger på varselkartet for lag og time ({ id, t: 'YYYY-MM-DDTHH', minZoom, maxZoom }), eller tar det bort (null). */
+// Flisene er 512 punkter (s=512, zoomOffset -1): karttjenesten bruker like lang tid på en stor som på en liten, så
+// kartet trenger en firedel så mange kall. Zoomgrensene er for kartets zoom, så adressen har zoom minZoom–maxZoom − 1.
+let fieldKey = '', fdSwap = null;
+const fdUrl = (o, t, z, c) => `api/v1/overlay/fields/${encodeURIComponent(o.id)}/${z}/${c.x}/${c.y}.png?t=${encodeURIComponent(t)}&s=512`;
+/** Legger på varselkartet for lag og time ({ id, t: 'YYYY-MM-DDTHH', next, minZoom, maxZoom }), eller tar det bort (null). */
 export async function setField(o) {
   await ready;
   const key = o ? `${o.id}/${o.t}` : '';
   if (key === fieldKey) return;
   fieldKey = key;
-  const old = fieldLayer;
-  fieldLayer = null;
-  if (!o) { if (old) map.removeLayer(old); fcState('field', null); return; }
+  fdSwap = fdSwap || tileSwap();
+  if (!o) { fdSwap.set(null); fcState('field', null); return; }
   fcState('field', o.maxZoom);
-  const layer = L.tileLayer(`api/v1/overlay/fields/${encodeURIComponent(o.id)}/{z}/{x}/{y}.png?t=${encodeURIComponent(o.t)}`, {
-    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom, maxNativeZoom: o.maxZoom, className: 'ov-layer fd-layer', zIndex: 4,
+  const layer = L.tileLayer(`api/v1/overlay/fields/${encodeURIComponent(o.id)}/{z}/{x}/{y}.png?t=${encodeURIComponent(o.t)}&s=512`, {
+    minZoom: 0, maxZoom: o.maxZoom, minNativeZoom: o.minZoom + 1, maxNativeZoom: o.maxZoom, tileSize: 512, zoomOffset: -1,
+    className: 'ov-layer fd-layer ov-wait', zIndex: 4, keepBuffer: 4,
   });
-  fieldLayer = layer;
-  if (old) {
-    const done = () => { if (map.hasLayer(old)) map.removeLayer(old); };
-    layer.once('load', done);
-    setTimeout(done, 4000);
-  }
-  layer.addTo(map);
+  fdSwap.set(layer, o.next ? (c) => fdUrl(o, o.next, urlZoom(layer, c), c) : null);
 }
 
 // --- Luftrommet fra den felles luftromstjenesten (GET /api/v1/airspace, schema/v1/airspace.json) ---

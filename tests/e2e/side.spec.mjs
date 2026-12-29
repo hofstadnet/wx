@@ -361,7 +361,7 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect(page.locator('#fc-fields button[aria-pressed="true"]')).toHaveText('Vind');
   await expect(page.locator('#fc-legend .ov-lg')).toHaveCount(2);
   await expect.poll(() => api.state.fieldTiles.length).toBeGreaterThan(0);
-  expect(api.state.fieldTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}$/.test(u))).toBe(true);
+  expect(api.state.fieldTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}&s=512$/.test(u))).toBe(true);
   await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
   await page.locator('#fc-fields button', { hasText: 'Uten kart' }).click();
   await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
@@ -418,7 +418,10 @@ test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra 
   await expect(page.locator('#mc-panel')).toBeHidden();
   await expect(page.locator('#ov-hour-out')).toHaveText('14');
   await expect.poll(() => tiles.length).toBeGreaterThan(0);
-  expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/14\.png\?g=1000$/.test(u))).toBe(true);
+  // Timen som vises (14), og neste time (15) hentet på forhånd når laget er lastet
+  expect(tiles.every((u) => new URL(u).origin === new URL(page.url()).origin && /\/1[45]\.png\?g=1000$/.test(u))).toBe(true);
+  await expect.poll(() => tiles.some((u) => /\/15\.png\?g=1000$/.test(u))).toBe(true);
+  await expect(page.locator('.ov-layer:not(.ov-wait)')).toHaveCount(1);
   await page.locator('#ov-days button', { hasText: 'I morgen' }).click();
   await expect.poll(() => tiles.some((u) => /\/api\/v1\/overlay\/1\//.test(u) && u.endsWith('g=1001'))).toBe(true);
   // Grått bakgrunnskart, fargeskala fra oppsettet, ingen zoom forbi kildens fliser, og avspilling av timene
@@ -435,6 +438,34 @@ test('termikkartet: eget valg på kartet med dag, time og kilde, og flisene fra 
   await page.locator('#map-mode button[data-mode="wind"]').click();
   await expect(page.locator('#map-ov')).toBeHidden();
   await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
+});
+
+// Fra drift 29.12.2026: flisene for en ny time kom én og én oppå den gamle, og avspillingen hoppet videre før timen var lastet
+test('termikkartet: ny time byttes inn i ett når flisene er lastet, og avspillingen venter på dem', async ({ page, api }) => {
+  let release;
+  const held = new Promise((ok) => { release = ok; });
+  const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route(/\/api\/v1\/overlay\/\d\/\d+\/\d+\/\d+\/16\.png/, async (r) => { await held; await r.fulfill({ contentType: 'image/png', body: PNG1 }); });
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="thermal"]').click();
+  await expect(page.locator('.ov-layer:not(.ov-wait)')).toHaveCount(1);
+  await page.locator('#ov-hour').fill('16');
+  // Timen 16 laster: den står skjult, og kl. 14 vises til den er ferdig
+  await expect(page.locator('.ov-layer.ov-wait')).toHaveCount(1);
+  await expect(page.locator('.ov-layer:not(.ov-wait)')).toHaveCount(1);
+  await expect(page.locator('.ov-layer:not(.ov-wait) img').first()).toHaveAttribute('src', /\/14\.png/);
+  // Avspillingen står på kl. 16 så lenge flisene ikke er kommet (klokka i siden styres av testen)
+  await page.clock.install();
+  await page.locator('#ov-play').click();
+  await page.clock.runFor(4000);
+  await expect(page.locator('#ov-hour-out')).toHaveText('16');
+  release();
+  await expect(page.locator('.ov-layer.ov-wait')).toHaveCount(0);
+  await expect(page.locator('.ov-layer:not(.ov-wait) img').first()).toHaveAttribute('src', /\/16\.png/);
+  await page.clock.runFor(1600);
+  await expect(page.locator('#ov-hour-out')).toHaveText('17');
+  await page.locator('#ov-play').click();
 });
 
 test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {
