@@ -29,6 +29,8 @@ export function checkDaytextConf(c) {
       .filter(([k, v]) => /^[a-z][a-z0-9-]{1,40}$/.test(k) && typeof v === 'string' && /^[\w.,-]{1,40}$/.test(v)).slice(0, 4)),
     effort: ['low', 'medium', 'high'].includes(c.effort) ? c.effort : 'low',
     max_month: num(c.max_month, 0, 5000, 50),
+    // Hvem som ser teksten på Flyvær: 'off' (bare prøven), 'owner' eller 'all' (alle innloggede)
+    audience: ['off', 'owner', 'all'].includes(c.audience) ? c.audience : 'off',
   };
 }
 export const daytextConf = (db) => kvConf(db, 'daytext', checkDaytextConf);
@@ -36,13 +38,13 @@ export const daytextConf = (db) => kvConf(db, 'daytext', checkDaytextConf);
 export const MAX_TEXT = 350;
 export const MAX_TITLE = 60;
 
-export const PROMPT = `Du skriver «Dagen forklart» på Flyvær, en side for paraglider- og hangglidepiloter. Du får en liste med ferdig vurderte fakta fra varselet for ett område og én dag: det som trekker opp, det som trekker ned og annet. Skriv en kort forklaring på norsk bokmål av hvorfor dagen ser bra eller dårlig ut.
+export const PROMPT = `Du skriver «Dagen forklart» på Flyvær, en side for paraglider- og hangglidepiloter. Du får en liste med ferdig vurderte fakta fra varselet for ett område og én dag: det som trekker opp, det som trekker ned og annet, og noen ganger konklusjonen fra koden (bra, blandet eller dårlig). Skriv en kort forklaring på norsk bokmål av hvorfor dagen ser bra eller dårlig ut.
 
 Regler:
 - Bruk bare faktaene. Vurderingene (innenfor, over, under, svak, sterk) er riktige: gjengi dem, ikke snu dem, og ikke legg til egne vurderinger av tallene.
 - Bruk bare tall som står i faktaene, skrevet likt. Ikke regn ut nye tall.
 - Si aldri at det er trygt, sikkert, anbefalt eller greit å fly, og gi ikke klarsignal eller frarådning. Piloten vurderer selv.
-- Begynn med det viktigste. Er det mest som trekker ned, skal teksten si at dagen ser dårlig ut. Et tall som så vidt er over en grense, gjør ikke alene dagen dårlig.
+- Begynn med det viktigste. Er konklusjonen gitt, skal teksten følge den. Er det mest som trekker ned, skal teksten si at dagen ser dårlig ut. Et tall som så vidt er over en grense, gjør ikke alene dagen dårlig.
 - Ingen navn på personer, klubber eller værmodeller.
 - Tittel høyst ${MAX_TITLE} tegn. Tekst 2–3 setninger, høyst ${MAX_TEXT} tegn. Ingen lister eller emoji.`;
 
@@ -59,6 +61,7 @@ export function cleanFacts(f) {
   if (!f || typeof f !== 'object') return null;
   const out = { omrade: line(f.omrade).slice(0, 100), dato: /^\d{4}-\d{2}-\d{2}$/.test(f.dato) ? f.dato : '',
     trekker_opp: list(f.trekker_opp), trekker_ned: list(f.trekker_ned), ellers: list(f.ellers) };
+  if (['bra', 'blandet', 'dårlig'].includes(f.konklusjon)) out.konklusjon = f.konklusjon;
   return out.omrade && out.dato && (out.trekker_opp.length || out.trekker_ned.length) ? out : null;
 }
 
@@ -164,6 +167,7 @@ export async function daytextTrial(env, { model, items, fetcher = fetch, now = D
  * og slettes. Svaret legges i app_kv 'daytext_trial_result', så det kan leses fra databasen. Gir svaret, eller null.
  */
 export async function daytextJob(env, { fetcher = fetch, now = Date.now() } = {}) {
+  await pruneDaytext(env.WX_DB, now).catch(() => 0);
   const row = await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'daytext_trial'").first().catch(() => null);
   if (!row) return null;
   await env.WX_DB.prepare("DELETE FROM app_kv WHERE k = 'daytext_trial'").run();
@@ -175,4 +179,135 @@ export async function daytextJob(env, { fetcher = fetch, now = Date.now() } = {}
     .bind(JSON.stringify({ at: new Date(now).toISOString(), runs: out })).run();
   const texts = out.flatMap((r) => r.results || []);
   return { trial: texts.filter((t) => !t.error).length, failed: texts.filter((t) => t.error).length };
+}
+
+// --- Flyvær: én tekst per område og dag -------------------------------------------------------------------------------
+//
+// Faktaene lages av koden fra flyværet for området (src/outlookarea.js), med de samme grensene som Flyvær bruker
+// (LIMITS i svaret). Samme fakta gir samme tekst: den lagres i daytext_cache under SHA-256 av faktaene og modellen, og
+// deles av alle som ser de samme startstedene. Bare navn på startsteder og tall fra varselet sendes ut, aldri noe om
+// brukeren. Består ikke teksten kontrollen, eller er taket nådd, vises malteksten fra koden i stedet.
+
+const REASON = { wind: 'for mye vind', gust: 'for sterke kast', rain: 'nedbør', base: 'for lav skybase', dir: 'vind utenfor sektoren', unknown: 'mangler i varselet' };
+const COMPASS = ['nord', 'nordnordøst', 'nordøst', 'østnordøst', 'øst', 'østsørøst', 'sørøst', 'sørsørøst', 'sør', 'sørsørvest', 'sørvest', 'vestsørvest', 'vest', 'vestnordvest', 'nordvest', 'nordnordvest'];
+const dec = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+const pad = (h) => String(h).padStart(2, '0');
+const names = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} og ${a.at(-1)}` : a[0] || '');
+const CACHE_DAYS = 14;
+
+/** «kl. 11–14» fra tidsrommene til en dag (timene er slutten av hver time), eller ''. */
+function hoursText(d) {
+  const ps = Array.isArray(d.periods) && d.periods.length ? d.periods.filter((p) => Array.isArray(p.h)) : d.best ? [{ h: d.best }] : [];
+  return ps.length ? `kl. ${ps.map((p) => `${pad(p.h[0] - 1)}–${pad(p.h[1])}`).join(' og ')}` : '';
+}
+
+/**
+ * Faktaene for området og dagen fra flyværet: { omrade, dato, konklusjon, trekker_opp, trekker_ned, ellers }, eller null
+ * når ingen startsteder har timer å vurdere (mørketid, dagen har vært). omrade er en kort tekst om utvalget.
+ */
+export function areaFacts(outlook, date, omrade = 'området') {
+  const L = { WIND_MAX: 6, GUST_MAX: 8, ...(outlook?.limits || {}) };
+  const rows = (outlook?.sites || []).map((s) => ({ s, d: (s.days || []).find((x) => x.date === date) })).filter((x) => x.d);
+  const rated = rows.filter((x) => x.d.score != null).sort((a, b) => b.d.score - a.d.score || b.d.agree - a.d.agree);
+  if (!rated.length) return null;
+  const up = [], down = [], other = [];
+  const top = rated[0], nm = (x) => x.s.name || 'et startsted';
+  const best = top.d.score;
+  // Konklusjonen kommer fra koden: andelen timer innenfor grensene på beste sted og om modellene er enige der
+  const agreeOk = top.d.models ? top.d.agree * 2 >= top.d.models : false;
+  const konklusjon = best >= 60 && agreeOk ? 'bra' : best >= 30 ? 'blandet' : 'dårlig';
+  const when = hoursText(top.d);
+  (best >= 50 ? up : down).push(best >= 50
+    ? `${nm(top)} har ${best} % av timene innenfor grensene${when ? `, best ${when}` : ''}`
+    : `beste sted, ${nm(top)}, har bare ${best} % av timene innenfor grensene`);
+  if (top.d.models) (agreeOk ? up : down).push(`${agreeOk ? '' : 'bare '}${top.d.agree} av ${top.d.models} modeller gir minst tre timer innenfor grensene på ${nm(top)}`);
+  if (Array.isArray(top.d.wind_ms)) {
+    const [lo, , hi] = top.d.wind_ms;
+    (hi <= L.WIND_MAX ? up : down).push(hi <= L.WIND_MAX ? `vinden på ${nm(top)} er ${dec(lo)}–${dec(hi)} m/s, innenfor grensen på ${L.WIND_MAX} m/s`
+      : `vinden på ${nm(top)} går opp til ${dec(hi)} m/s, over grensen på ${L.WIND_MAX} m/s`);
+  }
+  if (top.d.gust_max_ms != null) (top.d.gust_max_ms <= L.GUST_MAX ? up : down).push(`kast opp til ${dec(top.d.gust_max_ms)} m/s på ${nm(top)}, ${top.d.gust_max_ms <= L.GUST_MAX ? 'innenfor' : 'over'} grensen på ${L.GUST_MAX} m/s`);
+  // Det som oftest stopper timene, på de stedene der det er grunnen
+  const why = new Map();
+  for (const x of rated) if (x.d.reason && REASON[x.d.reason]) why.set(x.d.reason, [...(why.get(x.d.reason) || []), nm(x)]);
+  const main = [...why].sort((a, b) => b[1].length - a[1].length)[0];
+  if (main) down.push(main[0] === 'unknown' ? `varselet mangler kast, nedbør eller skybase for ${names(main[1].slice(0, 3))}`
+    : `${REASON[main[0]]} er det som oftest stopper timene på ${names(main[1].slice(0, 3))}${main[1].length > 3 ? ` og ${main[1].length - 3} steder til` : ''}`);
+  // Termikken fra standardmodellen (fc/src/thermal.js): over startstedet eller ikke
+  const th = rated.filter((x) => x.d.thermal?.ceiling_m != null && Number.isFinite(x.s.elevation_m))
+    .map((x) => ({ x, above: x.d.thermal.ceiling_m - x.s.elevation_m })).sort((a, b) => b.above - a.above);
+  if (th.length && th[0].above >= 300) up.push(`termikk til ca. ${Math.round(th[0].x.d.thermal.ceiling_m)} moh på ${nm(th[0].x)}, ${Math.round(th[0].above)} m over starten`);
+  else if (th.length) down.push('lite eller ingen termikk over startstedene');
+  else other.push('termikkvarselet mangler for denne dagen');
+  if (th.some((t) => t.x.d.thermal.cape_max >= 300)) down.push('fare for byger');
+  if (top.d.twilight) down.push('mørketid: bare noen timer i skumring midt på dagen');
+  if (top.d.dir_deg != null) other.push(`vinden kommer fra ${COMPASS[Math.round((((top.d.dir_deg % 360) + 360) % 360) / 22.5) % 16]} på ${nm(top)}`);
+  if (rated.length > 1) {
+    const next = rated.slice(1, 3).map((x) => `${nm(x)} ${x.d.score} %`);
+    other.push(`${rated.length} startsteder med varsel, neste beste: ${names(next)}`);
+  }
+  return { omrade: String(omrade).slice(0, 100), dato: date, konklusjon, trekker_opp: up.slice(0, 8), trekker_ned: down.slice(0, 8), ellers: other.slice(0, 6) };
+}
+
+const TITLE = { bra: 'Dagen ser bra ut', blandet: 'Blandet dag', 'dårlig': 'Dagen ser dårlig ut' };
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Malteksten fra koden, uten KI: konklusjonen og det viktigste som trekker ned og opp. */
+export function templateText(f) {
+  const first = f.konklusjon === 'bra' ? [...f.trekker_opp.slice(0, 2), ...f.trekker_ned.slice(0, 1)] : [...f.trekker_ned.slice(0, 2), ...f.trekker_opp.slice(0, 1)];
+  let tekst = first.map((x) => `${cap(x)}.`).join(' ');
+  while (tekst.length > MAX_TEXT && first.length > 1) { first.pop(); tekst = first.map((x) => `${cap(x)}.`).join(' '); }
+  return { tittel: TITLE[f.konklusjon] || 'Dagen forklart', tekst: tekst.slice(0, MAX_TEXT) };
+}
+
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Teksten for et sett fakta: fra lageret, ellers skrevet av modellen nå (innenfor taket) og lagret, ellers malteksten.
+ * Gir { tittel, tekst, ai, konklusjon }. Et kall som allerede er i gang for de samme faktaene, gir malteksten så lenge.
+ */
+export async function daytextFor(env, facts, { conf, fetcher = fetch, now = Date.now() } = {}) {
+  const f = cleanFacts(facts);
+  if (!f) return null;
+  const tmpl = { ...templateText(f), ai: false, konklusjon: f.konklusjon || null };
+  conf = conf || await daytextConf(env.WX_DB);
+  if (!conf || !env[conf.auth]) return tmpl;
+  const model = conf.models[0];
+  const key = await sha256(JSON.stringify({ model, prompt: PROMPT, f }));
+  const db = env.WX_DB;
+  const hit = await db.prepare('SELECT tittel, tekst, ai FROM daytext_cache WHERE hash = ?').bind(key).first();
+  if (hit) return hit.tekst ? { tittel: hit.tittel, tekst: hit.tekst, ai: !!hit.ai, konklusjon: tmpl.konklusjon } : tmpl;
+  // Plassholder først, så samtidige visninger ikke sender det samme kallet flere ganger
+  const claim = await db.prepare('INSERT OR IGNORE INTO daytext_cache (hash, at, model) VALUES (?1, ?2, ?3)').bind(key, now, model).run();
+  if ((claim.meta?.changes || 0) !== 1) return tmpl;
+  if (!await reserve(db, conf, now)) { await db.prepare('DELETE FROM daytext_cache WHERE hash = ?').bind(key).run(); return tmpl; }
+  try {
+    const t = await write(env, conf, model, f, { fetcher });
+    await settle(db, now, true, t.input_tokens + t.output_tokens);
+    const ok = !checkText(f, t).length;
+    const out = ok ? { tittel: t.tittel, tekst: t.tekst } : { tittel: tmpl.tittel, tekst: tmpl.tekst };
+    await db.prepare('UPDATE daytext_cache SET tittel = ?2, tekst = ?3, ai = ?4 WHERE hash = ?1').bind(key, out.tittel, out.tekst, ok ? 1 : 0).run();
+    return { ...out, ai: ok, konklusjon: tmpl.konklusjon };
+  } catch {
+    await settle(db, now, false);
+    await db.prepare('DELETE FROM daytext_cache WHERE hash = ?').bind(key).run();
+    return tmpl;
+  }
+}
+
+/** Sletter tekster eldre enn CACHE_DAYS og plassholdere som ble stående (kall som stoppet underveis). */
+export async function pruneDaytext(db, now = Date.now()) {
+  const r = await db.prepare('DELETE FROM daytext_cache WHERE at < ?1 OR (tekst IS NULL AND at < ?2)').bind(now - CACHE_DAYS * 864e5, now - 600e3).run();
+  return r.meta?.changes || 0;
+}
+
+/** Kort tekst om området fra svaret til outlookForArea, uten posisjon. */
+export function areaLabel(a) {
+  if (!a) return 'området';
+  if (a.kind === 'club' || a.kind === 'place') return `startstedene innen ${a.km} km fra ${a.name || 'det valgte stedet'}`;
+  if (a.kind === 'near') return `startstedene innen ${a.km} km`;
+  if (a.kind === 'all') return 'alle startstedene';
+  return a.name ? `startstedene i ${a.name}` : 'området';
 }

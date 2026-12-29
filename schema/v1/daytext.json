@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:daytext",
+  "title": "Dagen forklart",
+  "description": "En kort tekst om hvorfor dagen ser bra eller dårlig ut i området (src/daytext.js, beslutning 0019). Konklusjonen er fra koden. ai er true når teksten er skrevet av en språkmodell og har bestått kontrollen, ellers er den malteksten fra koden. text er null når dagen har vært eller ingen startsteder har timer å vurdere.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "text": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tittel", "tekst", "ai", "konklusjon"],
+          "properties": {
+            "tittel": { "type": "string", "maxLength": 200 },
+            "tekst": { "type": "string", "maxLength": 1000 },
+            "ai": { "type": "boolean" },
+            "konklusjon": { "enum": ["bra", "blandet", "dårlig", null] }
+          }
+        }
+      ]
+    }
+  }
+}

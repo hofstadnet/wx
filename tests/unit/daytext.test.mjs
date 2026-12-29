@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetKvConf } from '../../src/kvconf.js';
 import { resetAuthSpecs } from '../../src/auth.js';
-import { checkDaytextConf, cleanFacts, checkText, daytextTrial, daytextJob, usage } from '../../src/daytext.js';
+import { checkDaytextConf, cleanFacts, checkText, daytextTrial, daytextJob, usage, areaFacts, templateText, daytextFor, areaLabel } from '../../src/daytext.js';
 import { ensureSchema } from '../../src/schema.js';
 import { memoryD1 } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv/dist/2020.js';
+const schema = new Ajv({ strict: false }).compile(JSON.parse(readFileSync(new URL('../../schema/v1/daytext.json', import.meta.url))));
 
 const CONF = { url: 'https://tekst.example.invalid/v1/skriv', models: ['modell-a', 'modell-b'], auth: 'AI_TEXT_KEY', headers: { 'x-versjon': '2026-01-01' }, max_month: 3 };
 const FACTS = { omrade: 'Testfjellet', dato: '2026-06-10', trekker_opp: ['termikktopp 1400 moh'], trekker_ned: ['kast 9 m/s, over grensen 8'], ellers: [] };
@@ -101,4 +104,58 @@ test('jobben: en bestilt prøve kjøres én gang, slettes og svaret lagres', asy
   const res = JSON.parse((await env.WX_DB.prepare("SELECT v FROM app_kv WHERE k = 'daytext_trial_result'").first()).v);
   assert.equal(res.runs.length, 2); assert.equal(res.runs[1].model, 'modell-b');
   assert.equal(await daytextJob(env, { fetcher }), null);
+});
+
+const OUTLOOK = { limits: { WIND_MAX: 6, GUST_MAX: 8 }, sites: [
+  { station: 'a', name: 'Testtoppen', elevation_m: 500, days: [{ date: '2026-06-10', score: 72, agree: 3, models: 4, periods: [{ h: [12, 15] }], wind_ms: [2, 3, 4.5], gust_max_ms: 7.2, dir_deg: 270, reason: null, thermal: { ceiling_m: 1600, cape_max: 100 } }] },
+  { station: 'b', name: 'Teståsen', elevation_m: 400, days: [{ date: '2026-06-10', score: 20, agree: 0, models: 4, wind_ms: [5, 7, 9], gust_max_ms: 12, reason: 'gust', thermal: { ceiling_m: 900 } }] },
+  { station: 'c', name: 'Testnuten', elevation_m: 700, days: [{ date: '2026-06-10', score: null, reason: 'dark' }] },
+] };
+
+test('faktaene for området: konklusjonen og vurderingene kommer fra koden', () => {
+  const f = areaFacts(OUTLOOK, '2026-06-10', 'startstedene innen 50 km fra Testbyen');
+  assert.equal(f.konklusjon, 'bra');
+  assert.ok(f.trekker_opp.includes('Testtoppen har 72 % av timene innenfor grensene, best kl. 11–15'));
+  assert.ok(f.trekker_opp.some((x) => x.startsWith('termikk til ca. 1600 moh på Testtoppen, 1100 m over')));
+  assert.ok(f.trekker_ned.includes('for sterke kast er det som oftest stopper timene på Teståsen'));
+  assert.ok(f.ellers.some((x) => x.includes('vest på Testtoppen')));
+  assert.deepEqual(checkText(f, templateText(f)), [], 'malteksten består kontrollen');
+  assert.equal(areaFacts(OUTLOOK, '2026-06-11'), null);
+  const bad = areaFacts({ sites: [OUTLOOK.sites[1]] }, '2026-06-10');
+  assert.equal(bad.konklusjon, 'dårlig');
+  assert.match(templateText(bad).tittel, /dårlig/);
+  assert.ok(templateText(bad).tekst.length <= 350);
+  assert.equal(areaLabel({ kind: 'club', km: 50, name: 'Testbyen' }), 'startstedene innen 50 km fra Testbyen');
+});
+
+test('teksten på Flyvær: skrives én gang per fakta, deles fra lageret og faller til malen ved feil', async () => {
+  const env = await setup({ ...CONF, max_month: 2, audience: 'all' });
+  await env.WX_DB.prepare('INSERT INTO app_kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('daytext', JSON.stringify({ ...CONF, max_month: 2, audience: 'all' })).run();
+  const f = areaFacts(OUTLOOK, '2026-06-10', 'området');
+  const good = { tittel: 'Dagen ser bra ut', tekst: 'Testtoppen har 72 % av timene innenfor grensene, best kl. 11–15.' };
+  const { calls, fetcher } = fakeApi(good);
+  const now = Date.parse('2026-06-10T06:00:00Z');
+  const a = await daytextFor(env, f, { fetcher, now });
+  assert.equal(a.ai, true); assert.equal(a.tekst, good.tekst); assert.equal(a.konklusjon, 'bra');
+  assert.ok(schema({ date: '2026-06-10', text: a }), 'følger kontrakten');
+  assert.ok(schema({ text: null }));
+  const b = await daytextFor(env, f, { fetcher, now });
+  assert.equal(b.tekst, good.tekst); assert.equal(calls.length, 1, 'fra lageret');
+  // En tekst med oppdiktet tall vises ikke: malteksten lagres i stedet
+  const f2 = areaFacts({ ...OUTLOOK, sites: OUTLOOK.sites.slice(0, 1) }, '2026-06-10', 'området');
+  const wrong = fakeApi({ tittel: 'Bra', tekst: 'Termikk til 2500 moh.' });
+  const c = await daytextFor(env, f2, { fetcher: wrong.fetcher, now });
+  assert.equal(c.ai, false); assert.equal(c.tekst, templateText(f2).tekst);
+  // Taket (2) er nådd: malen, uten kall
+  const f3 = { ...f2, omrade: 'et annet område' };
+  const d = await daytextFor(env, f3, { fetcher, now });
+  assert.equal(d.ai, false); assert.equal(calls.length, 1);
+  // Uten nøkkel: malen
+  assert.equal((await daytextFor({ ...env, AI_TEXT_KEY: '' }, f3, { fetcher, now })).ai, false);
+});
+
+test('oppsettet: teksten på Flyvær er av til audience er satt', () => {
+  assert.equal(checkDaytextConf(CONF).audience, 'off');
+  assert.equal(checkDaytextConf({ ...CONF, audience: 'owner' }).audience, 'owner');
+  assert.equal(checkDaytextConf({ ...CONF, audience: 'alle' }).audience, 'off');
 });

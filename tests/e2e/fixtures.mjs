@@ -163,7 +163,7 @@ export const test = base.extend({
     // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
     if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { prefs: null, prefsPut: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], shotFail: false, longShots: false,
+    const state = { prefs: null, prefsPut: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -193,6 +193,11 @@ export const test = base.extend({
         if (!state.areas) return r.fulfill({ json: outlook() });
         const area = parseArea(u.searchParams);
         return area ? r.fulfill({ json: outlookForArea(outlook(), state.areas, area, { club: state.club || null }) }) : r.fulfill({ status: 400, json: { error: 'Ugyldig område' } });
+      }
+      // «Dagen forklart»: state.daytext = svaret ({ text }), null = ingen tilgang (404)
+      if (u.pathname === '/api/v1/daytext') {
+        state.daytextAsked.push(u.search);
+        return state.daytext ? r.fulfill({ json: state.daytext }) : r.fulfill({ status: 404, json: { error: 'Ikke funnet' } });
       }
       if (u.pathname === '/api/v1/models') return r.fulfill({ json: MODELS });
       if (u.pathname === '/api/v1/sources') return r.fulfill({ json: { sources: state.sources, datasets: state.datasets } });

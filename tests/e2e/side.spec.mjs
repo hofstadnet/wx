@@ -250,6 +250,25 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
 });
 
+test('flyværet: «Dagen forklart» vises merket som KI når den finnes, og ikke uten tilgang', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await expect(page.locator('#ol-daytext')).toBeHidden();
+  await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
+  await expect(page.locator('#ol-list .ol-row').first()).toContainText('Feilfjellet');
+  expect(api.state.daytextAsked).toHaveLength(1);
+  api.state.daytext = { text: { tittel: 'Dagen ser bra ut', tekst: 'Testfjellet har 80 % av timene innenfor grensene.', ai: true, konklusjon: 'bra' } };
+  await page.reload();
+  const box = page.locator('#ol-daytext');
+  await expect(box).toBeVisible();
+  await expect(box.locator('.ol-dt-title')).toHaveText('Dagen ser bra ut');
+  await expect(box.locator('.ol-dt-note')).toContainText('Skrevet av KI');
+  expect(api.state.daytextAsked.at(-1)).toMatch(/date=\d{4}-\d{2}-\d{2}$/);
+  api.state.daytext = { text: { tittel: 'Blandet dag', tekst: 'Kast over grensen.', ai: false, konklusjon: 'blandet' } };
+  await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
+  await expect(box.locator('.ol-dt-note')).toHaveText('Laget fra varseltallene over. Vurder selv.');
+});
+
 test('flyværet: «i dag» regnes ved visning, og en dag som har vært, vises som historikk med dato', async ({ page, api }) => {
   await page.clock.install({ time: Date.now() + 864e5 });
   await page.goto('/flyvaer.html');

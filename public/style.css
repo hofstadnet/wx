@@ -611,6 +611,11 @@ body.split #map { height: 100%; }
 
 /* Flyværet (public/flyvaer.js) */
 .ol-days { margin: 8px 0 12px; }
+.ol-daytext { background: var(--surface); border: 1px solid var(--rule); border-left: 4px solid var(--calm); border-radius: var(--R); padding: 12px 14px; margin: 0 0 12px; }
+.ol-daytext[hidden] { display: none; }
+.ol-dt-title { font: 700 17px var(--display); margin: 0 0 4px; }
+.ol-dt-text { margin: 0 0 6px; }
+.ol-dt-note { margin: 0; font-size: 13px; }
 .ol-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ol-row { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); padding: 12px 14px; }
 .ol-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }

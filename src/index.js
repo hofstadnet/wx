@@ -9,7 +9,7 @@ import { appRedirect } from './redirect.js';
 import { isKontoPath, konto, SITE as KONTO_SITE } from './konto.js';
 import { viewerOf, viewerFromScope, scopeOf } from './viewer.js';
 import { parseArea, outlookForArea, visibleMeta, clubOf, areaFromChoice } from './outlookarea.js';
-import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight } from './levels.js';
+import { limitsOf, clampFrom, forecastUntil, trimAhead, dateAllowed, limitsOut, hasRight, osloDate } from './levels.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { jsonTagged } from './etag.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -23,7 +23,7 @@ import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
-import { daytextJob, daytextTrial, usage as daytextUsage } from './daytext.js';
+import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
 import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
@@ -278,6 +278,24 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (!filtered) return json(outlook);
       const [meta, club] = await Promise.all([visibleMeta(env.WX_DB, user), area.kind === 'auto' ? clubOf(env, user) : null]);
       return json(outlookForArea(outlook, meta, area, { lim: limitsOf(user), club }));
+    }
+    // «Dagen forklart» (src/daytext.js): en kort tekst om hvorfor dagen ser bra eller dårlig ut i området, med samme
+    // valg av område som /api/v1/outlook og date=åååå-mm-dd. Bare for dem oppsettet slipper til (audience), ellers 404.
+    // Ikke i token-API-et eller MCP.
+    if (req.method === 'GET' && path === '/api/v1/daytext') {
+      const conf = await daytextConf(env.WX_DB);
+      if (!conf || conf.audience === 'off' || (conf.audience === 'owner' && !user.owner) || !env.FC) return json({ error: 'Ikke funnet' }, 404);
+      const q = url.searchParams, date = q.get('date') || '';
+      const area = parseArea(q);
+      if (!area || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'Ugyldig område eller dato' }, 400);
+      let outlook;
+      try { outlook = await env.FC.outlook(); } catch { return json({ error: 'Varslene svarer ikke nå' }, 503); }
+      const [meta, club] = await Promise.all([visibleMeta(env.WX_DB, user), area.kind === 'auto' ? clubOf(env, user) : null]);
+      const r = outlookForArea(outlook, meta, area, { lim: limitsOf(user), club });
+      if (date < osloDate(Date.now())) return json({ text: null });
+      const facts = areaFacts(r, date, areaLabel(r.area));
+      const t = facts ? await daytextFor(env, facts, { conf }) : null;
+      return json({ date, text: t });
     }
     // Dager som kan klaffe (en prøve, fc/src/klaff.js). Bygger på sammendraget av klubbturene fra Flylogg, så bare
     // eieren ser det, og det er ikke med i token-API-et eller MCP.
