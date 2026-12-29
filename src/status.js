@@ -120,7 +120,7 @@ export async function sampleFreshness(db, at = nowS()) {
 // ---- Størrelse ----
 
 /** Måler størrelsen og antallet nå, lagrer det som dagens måling og rydder tall eldre enn KEEP_DAYS. */
-export async function measure(db, at = nowS()) {
+export async function measure(db, at = nowS(), { wait = sleep } = {}) {
   const count = async (sql, ...b) => (await db.prepare(sql).bind(...b).first())?.n ?? null;
   const size = await db.prepare('SELECT COUNT(*) AS n FROM stations').all();
   // De store tabellene telles i biter av stasjoner langs primærnøkkelen, så ingen spørring holder databasen i flere
@@ -130,8 +130,9 @@ export async function measure(db, at = nowS()) {
   const big = async (table) => {
     let n = 0;
     for (const [lo, hi] of bounds) {
-      n += (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE station >= ?1${hi == null ? '' : ' AND station < ?2'}`)
-        .bind(...(hi == null ? [lo] : [lo, hi])).first())?.n ?? 0;
+      n += (await whenFree(() => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE station >= ?1${hi == null ? '' : ' AND station < ?2'}`)
+        .bind(...(hi == null ? [lo] : [lo, hi])).first(), { wait }))?.n ?? 0;
+      await wait(PAUSE_MS);
     }
     return n;
   };
@@ -148,7 +149,7 @@ export async function measure(db, at = nowS()) {
     modelDays: await count('SELECT COUNT(*) AS n FROM model_days'),
   };
   const cut = dayOf(at - KEEP_DAYS * DAY);
-  await db.batch([
+  await whenFree(() => db.batch([
     db.prepare('INSERT INTO metrics_daily (day, data, at) VALUES (?1, ?2, ?3) ON CONFLICT (day) DO UPDATE SET data = ?2, at = ?3')
       .bind(dayOf(at), JSON.stringify(d), at),
     // Skrevet ut, så vakten i tests/unit/datasikring.test.mjs ser at det bare er måletabellene
@@ -156,8 +157,24 @@ export async function measure(db, at = nowS()) {
     db.prepare('DELETE FROM metrics_feed WHERE day < ?').bind(cut),
     db.prepare('DELETE FROM metrics_fresh WHERE day < ?').bind(cut),
     db.prepare('DELETE FROM metrics_daily WHERE day < ?').bind(dayOf(at - 400 * DAY)),
-  ]);
+  ]), { wait });
   return d;
+}
+
+const PAUSE_MS = 200;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const busy = (e) => /overloaded|too many requests queued/i.test(String(e?.message || ''));
+/**
+ * Kjører fn, og prøver igjen med økende pause når databasen er opptatt («overloaded»). Målingen 29.12.2026 feilet slik
+ * hver time mens innsamleren og kopien skrev, fordi den ga opp ved første svar om at køen var full.
+ */
+export async function whenFree(fn, { tries = 5, wait = sleep, first = 2000 } = {}) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (!busy(e) || i >= tries - 1) throw e;
+      await wait(first * 2 ** i);
+    }
+  }
 }
 
 const RANGE = 100;

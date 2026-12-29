@@ -344,8 +344,21 @@ test('størrelsesmålingen teller de store tabellene i biter og får samme tall 
   await db.prepare("INSERT INTO obs_hour (station, hour) VALUES ('zz-borte', 0)").run();
   const b = await rangeBounds(db);
   assert.equal(b.length, 3); assert.equal(b[0][0], ''); assert.equal(b[2][1], null);
-  const d = await measure(db, Date.parse('2027-01-05T03:51:00Z') / 1000);
+  const d = await measure(db, Date.parse('2027-01-05T03:51:00Z') / 1000, { wait: async () => {} });
   assert.equal(d.obs, (await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n);
   assert.equal(d.obsHour, (await db.prepare('SELECT COUNT(*) AS n FROM obs_hour').first()).n);
   assert.equal(d.obsHour, 36 * 3 + 1);
+});
+
+test('målingen venter og prøver igjen når databasen er opptatt, og gir opp på andre feil', async () => {
+  const { whenFree } = await import('../../src/status.js');
+  const waits = [];
+  let n = 0;
+  const busyTwice = async () => { if (++n <= 2) throw new Error('D1_ERROR: D1 DB is overloaded. Requests queued for too long.'); return 'ok'; };
+  assert.equal(await whenFree(busyTwice, { wait: async (ms) => { waits.push(ms); } }), 'ok');
+  assert.deepEqual(waits, [2000, 4000]);
+  await assert.rejects(whenFree(async () => { throw new Error('D1_ERROR: no such table'); }, { wait: async () => {} }), /no such table/);
+  let m = 0;
+  await assert.rejects(whenFree(async () => { m++; throw new Error('overloaded'); }, { tries: 3, wait: async () => {} }), /overloaded/);
+  assert.equal(m, 3);
 });
