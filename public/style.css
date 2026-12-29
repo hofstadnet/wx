@@ -1064,3 +1064,16 @@ a.ol-name:hover, a.ol-name:focus-visible { text-decoration: underline; }
 .ol-pin.s7, .ol-pin.s8, .ol-pin.s9, .ol-pin.s10 { opacity: 1; background: var(--calm); color: var(--bg, #0b1620); }
 .ol-pin.on { outline: 3px solid var(--text, #e8eef2); outline-offset: 2px; opacity: 1; }
 .ol-ring { stroke: var(--calm); stroke-width: 2; stroke-dasharray: 6 6; fill: var(--calm); fill-opacity: .08; }
+
+/* Del bilde eller GIF av kartet og termikken (public/snap.js) */
+.snap-box .snap-status, .snap-inline .snap-status { margin: 8px 0; color: var(--ink); min-height: 1.4em; }
+.snap-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.snap-acts .snap-alt { border-style: dashed; }
+.snap-about { font-size: 13px; }
+#map-view:has(#snap-box:not([hidden])) .map-filter, #map-view:has(#snap-box:not([hidden])) .as-note { display: none; }
+@media (max-width: 560px) { #map-view:has(#snap-box:not([hidden])) :is(.map-mode, .map-legend, .map-ov, .map-credit) { display: none; } }
+/* Mens GIF-en lages, flyttes ikke kartet og valgene står stille */
+body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-events: none; }
+.snap-stage { position: fixed; left: -10000px; top: 0; width: 640px; }
+.snd-tools { margin: 8px 0 0; }
+.snap-inline { margin: 8px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); }

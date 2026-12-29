@@ -1,4 +1,4 @@
-// Kopierer Leaflet og skriftene fra node_modules til public/vendor/, så siden laster alt fra egen opprinnelse.
+// Kopierer Leaflet, GIF-koderen og skriftene fra node_modules til public/vendor/, så siden laster alt fra egen opprinnelse.
 // Versjonene er låst i package.json og package-lock.json. public/vendor/ ligger ikke i git og lages før publisering
 // (ci.yml) og før «npm run dev». Samme skrifter som Flylogg, så sidene ser ut som samme familie.
 import { createHash } from 'node:crypto';
@@ -16,6 +16,8 @@ mkdirSync(out, { recursive: true });
 for (const [to, from] of Object.entries({
   'leaflet/leaflet.js': 'leaflet/dist/leaflet-src.esm.js',
   'leaflet/leaflet.css': 'leaflet/dist/leaflet.css',
+  // GIF-en av kartet og termikken (public/snap.js)
+  'gifenc/gifenc.js': 'gifenc/dist/gifenc.esm.js',
 })) {
   mkdirSync(dirname(join(out, to)), { recursive: true });
   cpSync(nm(from), join(out, to));

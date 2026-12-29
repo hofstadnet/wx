@@ -1636,3 +1636,64 @@ test('flyværet: velg på kart, med startstedene som merker, et fast sted som hu
   await expect(page.locator('#ol-area-note')).toContainText('punktet du valgte på kartet');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.flyvaerArea'))?.station)).toBe('testfjell');
 });
+
+// GIF-en: antall bilder er antall «graphic control»-blokker (0x21 0xF9 0x04)
+const gifFrames = (b) => { let n = 0; for (let i = 0; i + 2 < b.length; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 0x04) n++; return n; };
+const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return Buffer.concat(chunks); };
+
+test('del bilde: kartet som PNG med kopi og nedlasting, uten private stasjoner, og GIF gjennom timene i termikkartet', async ({ page, context, api }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  // Den private stasjonen er merket, så den ikke kommer med i bildet
+  await expect(page.locator('.leaflet-marker-icon[aria-label^="Privat testmast"]')).toHaveAttribute('data-snap-skip', '1');
+  await expect(page.locator('.leaflet-marker-icon[aria-label^="Testfjellet"]')).not.toHaveAttribute('data-snap-skip', /./);
+  await page.locator('#snap-btn').click();
+  await expect(page.locator('#snap-box')).toBeVisible();
+  await expect(page.locator('#snap-box .snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  // Bare vind nå: ingen GIF, fordi det ikke er noe tidsforløp
+  await expect(page.locator('#snap-box').getByRole('button', { name: 'Lag GIF av timene' })).toHaveCount(0);
+  await page.locator('#snap-box').getByRole('button', { name: 'Kopier bilde' }).click();
+  await expect(page.locator('#snap-box .snap-status')).toContainText('kopiert');
+  const types = await page.evaluate(async () => (await navigator.clipboard.read())[0].types);
+  expect(types).toContain('image/png');
+  const [png] = await Promise.all([page.waitForEvent('download'), page.locator('#snap-box').getByRole('button', { name: 'Last ned bilde' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^vaeret-kart-\d{4}-\d{2}-\d{2}-\d{4}\.png$/);
+  const pb = await readDownload(png);
+  expect(pb.subarray(1, 4).toString()).toBe('PNG');
+  // Større enn kartet: tittel over og tegnforklaring og kilder under
+  const mapH = (await page.locator('#map').boundingBox()).height;
+  expect(pb.readUInt32BE(20)).toBeGreaterThan(mapH);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#snap-box')).toBeHidden();
+
+  // Termikkartet: GIF med ett bilde per time, og timen i panelet er den samme etterpå
+  await page.locator('#map-mode button[data-mode="thermal"]').click();
+  await expect(page.locator('#ov-hour-out')).toHaveText('14');
+  const hours = await page.locator('#ov-ticks span').count();
+  await page.locator('#snap-btn').click();
+  await expect(page.locator('#snap-box .snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  await page.locator('#snap-box').getByRole('button', { name: 'Lag GIF av timene' }).click();
+  await expect(page.locator('#snap-box .snap-status')).toContainText('GIF-en er klar', { timeout: 60000 });
+  await expect(page.locator('#ov-hour-out')).toHaveText('14');
+  const [gif] = await Promise.all([page.waitForEvent('download'), page.locator('#snap-box').getByRole('button', { name: 'Last ned GIF' }).click()]);
+  expect(gif.suggestedFilename()).toMatch(/\.gif$/);
+  const gb = await readDownload(gif);
+  expect(gb.subarray(0, 6).toString()).toBe('GIF89a');
+  expect(gifFrames(gb)).toBe(hours);
+});
+
+test('del bilde: soundingen som PNG og som GIF gjennom timene den dagen', async ({ page, api }) => {
+  await page.goto('/termikk.html#testfjell');
+  await expect(page.locator('#snd-chart svg.snd')).toBeVisible();
+  await page.locator('#snd-img').click();
+  await expect(page.locator('#snd-snap .snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  const [png] = await Promise.all([page.waitForEvent('download'), page.locator('#snd-snap').getByRole('button', { name: 'Last ned bilde' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^vaeret-termikk-.*\.png$/);
+  expect((await readDownload(png)).subarray(1, 4).toString()).toBe('PNG');
+  const hours = await page.locator('.snd-hour').count();
+  await page.locator('#snd-snap').getByRole('button', { name: 'Lag GIF av timene' }).click();
+  await expect(page.locator('#snd-snap .snap-status')).toContainText('GIF-en er klar', { timeout: 60000 });
+  const [gif] = await Promise.all([page.waitForEvent('download'), page.locator('#snd-snap').getByRole('button', { name: 'Last ned GIF' }).click()]);
+  expect(gifFrames(await readDownload(gif))).toBe(hours);
+});
