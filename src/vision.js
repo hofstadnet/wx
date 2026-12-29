@@ -4,7 +4,7 @@
 // på nytt, og ingenting her vises på siden ennå.
 //
 // Oppsettet står bare i databasen (app_kv 'vision', JSON):
-//   { url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz }
+//   { url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }
 // headers er faste hoder uten hemmeligheter (for eksempel versjonen av API-et).
 // url er adressen til tjenesten (https), auth navnet på nøkkelen i auth_keys (mode 'header'), og nøkkelen selv ligger
 // i hemmeligheten med samme navn. Uten oppsett, nøkkel eller oppsett for nøkkelen er det av.
@@ -12,6 +12,7 @@
 // Når et bilde vurderes (vision.js:dueReason):
 // - Sola står minst sun_min_deg over horisonten ved kameraet, og vinden ved nærmeste stasjon siste halvtime er innenfor
 //   wind_max_ms (snitt) og gust_max_ms (kast). Ved sterkere vind er det ikke flybart, og bildet trengs ikke.
+// - Med hourly: true hver time i dagslys uansett vind, så skydekke og sikt kan sammenlignes med varslene time for time.
 // - I tillegg ett bilde ved noon_hour lokal tid hver dag uansett vær, så de dårlige dagene også er med.
 // - Høyst max_month vurderinger i måneden til sammen (reservert før hvert kall, også de som feiler), så prisen har et
 //   tak. Et bilde som alt er vurdert, sendes ikke på nytt.
@@ -39,6 +40,7 @@ export function checkVisionConf(c) {
     wind_max_ms: num(c.wind_max_ms, 0, 40, 8),
     gust_max_ms: num(c.gust_max_ms, 0, 50, 11),
     noon_hour: Number.isInteger(c.noon_hour) && c.noon_hour >= 0 && c.noon_hour <= 23 ? c.noon_hour : 12,
+    hourly: c.hourly === true,
     tz: typeof c.tz === 'string' && /^[A-Za-z_]+\/[A-Za-z_]+$/.test(c.tz) ? c.tz : 'Europe/Oslo',
   };
 }
@@ -60,11 +62,12 @@ export function sunElevation(lat, lon, ms) {
   return el / rad;
 }
 
-/** Hvorfor et bilde skal vurderes nå: 'flyable', 'noon' eller null. wind = { wind, gust } siste halvtime eller null. */
+/** Hvorfor et bilde skal vurderes nå: 'flyable', 'hour', 'noon' eller null. wind = { wind, gust } siste halvtime eller null. */
 export function dueReason(conf, { lat, lon, wind }, now) {
   const local = new Date(now + tzOffsetMs(now, conf.tz));
   if (local.getUTCHours() === conf.noon_hour) return 'noon';
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || sunElevation(lat, lon, now) < conf.sun_min_deg) return null;
+  if (conf.hourly) return 'hour';
   if (!wind || !Number.isFinite(wind.wind)) return null;
   if (wind.wind > conf.wind_max_ms || (Number.isFinite(wind.gust) && wind.gust > conf.gust_max_ms)) return null;
   return 'flyable';
