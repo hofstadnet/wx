@@ -11,6 +11,7 @@ Instruksjoner for kodeagenter og andre som jobber i repoet. Beskrivelsen står i
 | `npm run check` | Før hver pull request: stopper ukjente adresser, og kildenavn når ordlista finnes (`SOURCE_TERMS` eller `.source-terms`) |
 | `pwsh -File scripts/setup.ps1` | Én gang: miljøer, hemmeligheter og variabler i GitHub (infra/README.md) |
 | `npm run test:e2e` | Nettlesertestene (`tests/e2e/`, Playwright mot `npm run dev`, oppdiktet API). Etter endringer i `public/` eller `src/`. Første gang: `npx playwright install chromium` |
+| `PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20` | Når en nettlesertest feiler av og til: bremser nettleseren til en firedel, så tester som venter på tid i stedet for på siden, feiler lokalt. Vent på en tilstand på siden (for kartet: `data-zoom` på `#map`), aldri på `waitForTimeout` |
 | `npm run dev` | For å teste lokalt på http://localhost:4342/ (testbruker i `.dev.vars`: `DEV_USER`, `OWNER_EMAIL`) |
 
 ## Regler
