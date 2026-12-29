@@ -153,7 +153,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 })));
 
 /**
- * api.set({ me, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, offline = alle kall feiler som uten nett,
+ * api.set({ me, meBody, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, meBody = svaret fra /api/me, offline = alle kall feiler som uten nett,
  * stationsFail = stasjonslista svarer 500,
  * fail = id-er der målingene svarer 503.
  */
@@ -175,7 +175,7 @@ export const test = base.extend({
         if (v == null) delete state.prefs[key]; else state.prefs[key] = { v, at: Date.now() };
         return r.fulfill({ json: { ok: true, at: Date.now() } });
       }
-      if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
+      if (u.pathname === '/api/me') return state.me === 200 ? r.fulfill({ json: state.meBody || { owner: true } }) : r.fulfill({ status: state.me, json: { error: 'innlogging' } });
       // Med since svarer Workeren med { built, full, stations }. Her alltid hele lista, så endringer i state.list vises.
       if (u.pathname === '/api/v1/stations' && state.stationsFail) return r.fulfill({ status: 500, json: { error: 'Intern feil', trace_id: 'ab12cd34'.repeat(4), code: 'ab12cd34' } });
       if (u.pathname === '/api/v1/stations') return r.fulfill({ json: u.searchParams.has('since') ? { built: ++state.built, full: true, stations: state.list } : state.list });
