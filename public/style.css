@@ -1020,6 +1020,8 @@ body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) 
 @media (max-width: 860px) { body.hn-shell .hn-foot { margin-left: 0; padding-bottom: calc(var(--hn-bottom-h) + 14px + env(safe-area-inset-bottom)); } }
 .app-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; padding: 18px 14px 28px; color: var(--soft); font-size: 14px; }
 .app-foot a { color: var(--soft); }
+/* Like bred som innholdet (main), så lenkene står midt under siden og ikke midt i hele skjermen ved siden av menyen */
+@media (min-width: 861px) { body.hn-has-side > .app-foot { max-width: 1180px; } }
 :root:not([data-theme="dark"]) .fc-on .grid-layer { mix-blend-mode: multiply; }
 .leaflet-image-layer.grid-layer { image-rendering: auto; }
 #fc-map-note:empty { display: none; }
