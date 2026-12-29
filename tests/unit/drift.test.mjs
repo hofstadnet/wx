@@ -317,3 +317,15 @@ test('fra en tom database gir kopien en tjeneste med kilder, kreditering, kart o
   for (const k of ['job:harvest', 'backfill:archive', 'notify:test']) assert.equal(await one(`SELECT v FROM app_kv WHERE k = '${k}'`), null, `${k} hører til den gamle databasen`);
   assert.equal((await one(`SELECT COUNT(*) AS n FROM konto_token_calls`)).n, 0, 'dagskvoten kommer ikke tilbake');
 });
+
+test('dagens måling tas igjen senere samme dag når kjøringen 03:51 ikke ble lagret', async () => {
+  const { measure, measureDue } = await import('../../src/status.js');
+  const db = await memoryD1(); await ensureSchema(db);
+  const at = (h) => Date.parse(`2027-01-05T${String(h).padStart(2, '0')}:51:00Z`) / 1000;
+  assert.equal(await measureDue(db, at(2)), false);
+  assert.equal(await measureDue(db, at(3)), true);
+  assert.equal(await measureDue(db, at(9)), true);
+  await measure(db, at(9));
+  assert.equal(await measureDue(db, at(10)), false);
+  assert.equal(await measureDue(db, at(3) + 86400), true);
+});

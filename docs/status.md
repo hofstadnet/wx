@@ -12,7 +12,7 @@ innsamlingen per dag). Siden lenker tilbake øverst (`#st-all`). Tallene kommer 
 | Innsamling | Hentinger, nye målinger, uendret og feil per dag og format. | `metrics_feed` |
 | API-et | Kall, feil (5xx), trege (over 1,5 s), snitt og lengste per dag og del. 401, 403, 404 og 405 telles ikke. | `metrics_api` |
 | Mål | Tilgjengelighet, svartid og ferske kilder siste 28 dager, med feilbudsjett. | `metrics_api`, `metrics_fresh` |
-| Størrelse | Databasen, målinger, timeverdier, stasjoner og kilder, hver natt (03:51 UTC) eller med «Mål størrelsen nå». | `metrics_daily` |
+| Størrelse | Databasen, målinger, timeverdier, stasjoner og kilder, hver natt (03:51 UTC, tas igjen 51 over hver time samme dag hvis den ikke ble lagret) eller med «Mål størrelsen nå». | `metrics_daily` |
 | Sikkerhetskopi | Siste kopi, om den er ferdig, deler og rader. «For lenge siden» når den ferdige er eldre enn åtte dager. | `app_kv` `backup` |
 
 ## Åpen helsesjekk

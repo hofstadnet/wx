@@ -42,7 +42,7 @@ import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
-import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, health, status, sendStatus, areaOf } from './status.js';
+import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
 import { isTokenPath, tokenRoutes } from './tokenapi.js';
@@ -491,7 +491,8 @@ export default {
     if (min === 8) ctx.waitUntil(runJob(env, 'vision', () => visionJob(env)));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
-    if (min === 51 && new Date(event.scheduledTime).getUTCHours() === 3) ctx.waitUntil(runJob(env, 'measure', () => measure(env.WX_DB)));
+    // Målingen går 03:51 UTC, og tas igjen 51 over hver time samme dag hvis den ikke ble lagret (src/status.js)
+    if (min === 51) ctx.waitUntil(measureDue(env.WX_DB).then((due) => due && runJob(env, 'measure', () => measure(env.WX_DB))).catch(() => {}));
     // Sammendraget til den felles statussiden hvert femte minutt (bare når bindingen STATUS finnes)
     if (min % 5 === 4) ctx.waitUntil(runJob(env, 'report', () => sendStatus(env, { version: VERSION }), { quiet: true }));
   },
