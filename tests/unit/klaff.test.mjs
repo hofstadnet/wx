@@ -192,3 +192,23 @@ test('jobben henter historikk og varsel fra arkivet, lærer, og svaret følger k
   assert.equal(o2.sites[0].ready, false);
   assert.equal(o2.sites[0].days.length, 0);
 });
+
+test('hentingen stopper når tiden er brukt, og læringen går likevel', async () => {
+  const db = await memoryD1(); await ensureSchema(db); await withSource(db);
+  const rows = history();
+  await importFlyDays(db, [{ id: '9001', name: 'Testfjellet', lat: 61.3, lon: 10.4, takeoff_m: 700,
+    days: rows.filter((r) => r.day).map((r) => ({ date: r.date, pilots: r.day.pilots, km: r.day.km, top_m: r.day.top })) }]);
+  for (const r of rows) await db.prepare("INSERT INTO fc_klaff_wx (site, date, lead, run, data, at) VALUES ('9001', ?, 1, ?, ?, 0)").bind(r.date, r.date, JSON.stringify(r.wx)).run();
+  // Hvert kall tar et «minutt» på klokka jobben får
+  let t = 0, calls = 0;
+  const fetcher = async (u) => {
+    calls++; t += 60e3;
+    if (u.includes('surface_geopotential')) return new Response('surface_geopotential.surface_geopotential[1][1][1][1]\n[0][0][0], 5884\n\n');
+    const f = fakeRun(7);
+    return new Response(u.includes('x_wind_pl') ? f.pl : f.sfc);
+  };
+  const r = await klaffJob({ FC_DB: db }, { now: Date.UTC(2026, 6, 10, 17), fetcher, backfill: 20, budget: 5 * 60e3, clock: () => t });
+  assert.equal(r.more, true);
+  assert.ok(calls <= 7, `for mange kall: ${calls}`);
+  assert.equal(r.trained, 1);
+});
