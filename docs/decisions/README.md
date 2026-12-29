@@ -25,3 +25,4 @@ Valg som binder tjenesten for lengre tid. Ett notat per valg, nummerert. Ta numm
 | [0018](0018-varselkart-fra-modellfilene.md) | Varselkart fra modellfilene, laget av oss |
 | [0019](0019-dagen-forklart.md) | «Dagen forklart»: koden vurderer, en språkmodell skriver bare teksten |
 | [0020](0020-kan-det-passe.md) | «Kan det passe nå?» per startsted med samme regel som Flyvær, og kastregelen prøvd mot flydagene |
+| [0021](0021-epost-kvelden-for.md) | E-post kvelden før når en favoritt kan passe, bare til eieren |

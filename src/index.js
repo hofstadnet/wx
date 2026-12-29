@@ -41,6 +41,7 @@ import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
+import { fitAlertJob } from './fitalert.js';
 import { lapseNear, toSeconds } from './lapse.js';
 import { backupJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, whenFree, health, status, sendStatus, areaOf } from './status.js';
@@ -474,6 +475,11 @@ export default {
   async scheduled(event, env, ctx) {
     // Størrelsesmålingen i en egen kjøring: kjøringen hvert minutt gjør hundrevis av spørringer, og 51 over ble grensen
     // for spørringer per kjøring nådd, så både målingen og innsamleren feilet uten å lagre noe (29.12.2026).
+    // E-posten kvelden før om favorittene (src/fitalert.js) i egen kjøring, med kall til Konto og varselmodulen
+    if (event.cron === FIT_CRON) {
+      ctx.waitUntil(runJob(env, 'fit-alert', () => fitAlertJob(env)));
+      return;
+    }
     if (event.cron === MEASURE_CRON) {
       ctx.waitUntil(measureDue(env.WX_DB).then((due) => due && runJob(env, 'measure', () => measure(env.WX_DB))).catch(() => {}));
       return;
@@ -610,6 +616,8 @@ export class WxApi extends WorkerEntrypoint {
 // Kjører en fast jobb, logger utfallet og lagrer det i app_kv «job:<id>» for statussiden (src/status.js). En feil stopper
 // ikke de andre jobbene. Feilteksten lagres uten adresser, og loggen får bare «feil».
 const MEASURE_CRON = '51 * * * *';
+// 37 over hver time kl. 16–19 UTC, så jobben treffer 18–20 norsk tid både sommer og vinter (fitalert.js sjekker timen)
+const FIT_CRON = '37 16-19 * * *';
 
 async function runJob(env, job, fn, { quiet = false } = {}) {
   const at = Math.floor(Date.now() / 1000), t = Date.now();

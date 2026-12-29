@@ -261,6 +261,28 @@ async function load() {
   }
 }
 
+// E-posten kvelden før om favorittene (src/fitalert.js): bare eieren, fordi e-posten går til adressen for varsler.
+// Valget følger eieren mellom enheter gjennom Konto (wx.fitAlert, sync.js). Av som standard.
+const ALERT_KEY = 'wx.fitAlert';
+function showAlert() {
+  let on = false;
+  try { on = JSON.parse(localStorage.getItem(ALERT_KEY))?.on === true; } catch { /* privat modus */ }
+  $('#ol-alert-on').checked = on;
+}
+function setupAlert() {
+  const box = $('#ol-alert');
+  if (!box) return;
+  get('api/me').then((m) => {
+    if (!m?.owner) return;
+    box.hidden = false;
+    showAlert();
+    $('#ol-alert-on').addEventListener('change', (e) => {
+      try { localStorage.setItem(ALERT_KEY, JSON.stringify({ on: e.target.checked })); } catch { /* privat modus */ }
+      prefChanged('fitAlert');
+    });
+  }).catch(() => {});
+}
+
 if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
   if (TRIAL && !trialOpen()) $('#ol-status').textContent = 'Under utprøving. Rangeringen vises ikke før den er kontrollert mot målinger og offisielle varsler. Se varselet på stasjonssiden i mellomtiden.';
   else {
@@ -304,7 +326,8 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       load();
     });
     load();
-    startSync((keys) => { if (keys.includes('flyvaerArea')) here = null; load(); });
+    setupAlert();
+    startSync((keys) => { if (keys.includes('fitAlert')) showAlert(); if (keys.includes('flyvaerArea')) here = null; load(); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
   }

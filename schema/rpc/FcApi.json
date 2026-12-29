@@ -29,6 +29,7 @@
       "returns": "schema/v1/outlook.json"
     },
     "siteFit": { "args": ["takeoff"], "returns": "schema/v1/sitefit.json, eller null når startstedet ikke har retninger" },
+    "favoritesFit": { "args": ["ids", "date"], "returns": "{ checked, missing, sites: [{ takeoff, name, hours, windows }] }: favorittstasjonene ved et startsted som kan passe på datoen etter raden kvelden før i fc_fit_log (ledetid 1), med timene og tidsrommene den dagen fra det lagrede varselet. For e-posten kvelden før til eieren (src/fitalert.js)" },
     "verify": {
       "args": [
         "station",
