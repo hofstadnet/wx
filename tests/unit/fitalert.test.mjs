@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import './models-fixture.mjs';
 import assert from 'node:assert/strict';
-import { fitAlertJob, windowsOf, mailOf, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
+import { fitAlertJob, windowsOf, mailOf, plainName, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
 import { favoritesFit } from '../../fc/src/favfit.js';
 import { ensureSchema as fcSchema } from '../../fc/src/schema.js';
 import { clean } from '../../public/sync.js';
@@ -127,4 +127,12 @@ test('favoritesFit: svaret kvelden før fra loggen, ett per startsted, og ingen 
   assert.deepEqual(r.sites[0].windows, [], 'uten lagret varsel ingen tidsrom');
   assert.deepEqual(await favoritesFit(env, [], '2026-12-30'), { checked: 0, missing: 0, sites: [] });
   await assert.rejects(() => favoritesFit(env, ['a'], '30.12.2026'), RangeError);
+});
+
+test('navnet på stedet blir én linje i emnefeltet og teksten', () => {
+  assert.equal(plainName('Fjell\r\nBcc: x@example.invalid'), 'Fjell Bcc: x@example.invalid');
+  assert.equal(plainName(''), 'Ukjent sted');
+  const m = mailOf([{ name: 'A\nB', windows: [] }], '2026-12-30');
+  assert.ok(!/[\r\n]/.test(m.subject));
+  assert.ok(m.text.includes('- A B'));
 });

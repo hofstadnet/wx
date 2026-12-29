@@ -18,6 +18,10 @@
     "hours"
   ],
   "properties": {
+    "share": {
+      "const": false,
+      "description": "Med bare når stasjonen ikke skal deles som bilde eller GIF (bare eieren ser den, eller stations.share sier nei)"
+    },
     "station": {
       "type": ["string", "null"],
       "description": "null for et fritt punkt (GET /api/v1/sounding), der lat/lon er rundet til ruta og elevation_m er terrenget i ruta"

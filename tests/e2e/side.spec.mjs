@@ -1,5 +1,5 @@
 // Feil som er funnet i drift eller i vurderingene, så de ikke kommer tilbake. Bare oppdiktede data (fixtures.mjs).
-import { test, expect, stations } from './fixtures.mjs';
+import { test, expect, stations, thermal } from './fixtures.mjs';
 
 /** Zoomer inn til luftrommet er tegnet, og venter til det står stille. Kartet tegner sonene på nytt 250 ms etter at det
  *  har stoppet (moveend), og kan hente igjen, så et omriss målt for tidlig kan være byttet ut når testen trykker. */
@@ -1791,6 +1791,18 @@ test('del bilde: soundingen som PNG og som GIF gjennom timene den dagen', async 
   await expect(page.locator('#snd-snap .snap-status')).toContainText('GIF-en er klar', { timeout: 60000 });
   const [gif] = await Promise.all([page.waitForEvent('download'), page.locator('#snd-snap').getByRole('button', { name: 'Last ned GIF' }).click()]);
   expect(gifFrames(await readDownload(gif))).toBe(hours);
+});
+
+test('del bilde: termikken for en stasjon som ikke skal deles, har ikke knappen for bilde', async ({ page, api }) => {
+  await page.goto('/termikk.html#testfjell');
+  await expect(page.locator('#snd-chart svg.snd')).toBeVisible();
+  await expect(page.locator('#snd-img')).toBeVisible();
+  // Samme side, men API-et sier at stasjonen ikke skal deles (bare eieren ser den, eller stations.share sier nei)
+  await page.route(/\/api\/v1\/stations\/[^/]+\/thermal(\?|$)/, (r) => r.fulfill({ json: { ...thermal('testfjell', 'modell-a'), share: false } }));
+  await page.reload();
+  await expect(page.locator('#snd-chart svg.snd')).toBeVisible();
+  await expect(page.locator('#snd-img')).toBeHidden();
+  await expect(page.locator('#snd-snap')).toBeHidden();
 });
 
 test('webkamera: bildet kan kopieres, lastes ned og bli GIF av perioden, bare der kameraet kan deles', async ({ page, context, api }) => {

@@ -24,7 +24,7 @@ import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
 import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
-import { stations, observations, hours, stationsNear, stationVisible, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
+import { stations, observations, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
 import { FORMATS } from './formats/index.js';
 import { VERSION } from './contract.js';
@@ -154,7 +154,10 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       try {
         if (m[2] === 'thermal-verify') return json(await env.FC.thermalVerify(id));
         const r = await env.FC.sounding(id, { model, date });
-        return r ? json(trimAhead(r, forecastUntil(limitsOf(user)))) : json({ error: 'Ikke funnet' }, 404);
+        if (!r) return json({ error: 'Ikke funnet' }, 404);
+        // share: false når stasjonen ikke skal deles som bilde (som i stasjonslista)
+        const out = trimAhead(r, forecastUntil(limitsOf(user)));
+        return json((await stationShareable(env.WX_DB, id, viewerOf(user))) ? out : { ...out, share: false });
       } catch (e) {
         if (e instanceof RangeError || /ugyldig|ukjent/.test(String(e?.message))) return json({ error: 'ugyldig model eller date' }, 400);
         return json({ error: 'Varslene svarer ikke nå' }, 503);
