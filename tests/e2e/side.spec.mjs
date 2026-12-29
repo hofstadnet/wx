@@ -256,6 +256,9 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   await page.addInitScript(() => {
     let sub = null;
     const fake = (ep) => ({ endpoint: ep, options: { applicationServerKey: null }, unsubscribe: async () => { sub = null; return true; } });
+    // Den hodeløse nettleseren i CI sier «denied» selv når lov er gitt, så lovet er også oppdiktet
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    Notification.requestPermission = async () => 'granted';
     PushManager.prototype.getSubscription = async function () { return sub; };
     PushManager.prototype.subscribe = async function () { sub = fake('https://fcm.googleapis.com/fcm/send/oppdiktet'); return sub; };
   });
@@ -269,9 +272,8 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   await expect(page.locator('#ol-alert-note')).toContainText('Kl. 18');
   await box.check();
   await expect.poll(() => api.state.prefsPut.find((x) => x.key === 'fitAlert')?.v).toEqual({ on: true });
-  // Service workeren lagrer skallet før den blir aktiv, og det kan ta mer enn 5 s på en travel maskin i CI
-  await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 20e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
-  await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel', { timeout: 10e3 });
+  await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 10e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
+  await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel');
   await expect(page.locator('#ol-alert-note')).not.toContainText('e-post');
   // Av igjen: valget i Konto og abonnementet på enheten fjernes
   await box.uncheck();
