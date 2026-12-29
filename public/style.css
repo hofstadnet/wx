@@ -879,6 +879,7 @@ a.cam-row:hover { background: var(--surface-3); }
 }
 .cam-near { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .cam-near:hover { color: var(--ink); }
+.cam-near-tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 999px; font-size: 12px; color: var(--soft); white-space: nowrap; }
 .cam-near-p { margin: 0; padding: 0 16px 4px; }
 .cam-only-near { margin: 10px 0 0; padding-top: 4px; border-top: 1px solid var(--line); }
 .cam-near-row { margin: 4px 0 0; }

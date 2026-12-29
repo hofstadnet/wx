@@ -168,6 +168,11 @@ test('nærhet avgjør bare hvor et kamera vises: et kamera ved et privat sted er
   await db.prepare("UPDATE cameras SET audience = 'all' WHERE id = 'kam-1'").run();
   by = await seen(false);
   assert.deepEqual(by['nabo-1'], ['liste-1', 'kam-1']);
+  // Ved naboen er kam-1 «i nærheten» med avstanden, ved sitt eget sted ikke. liste-1 er rundt 300 m unna: regnes som naboens eget.
+  const nabo = (await stations(db, { owner: false })).find((s) => s.id === 'nabo-1').cameras;
+  assert.equal(nabo.find((c) => c.id === 'liste-1').near_m, undefined);
+  assert.ok(Math.abs(nabo.find((c) => c.id === 'kam-1').near_m - 3336) < 20);
+  assert.equal((await stations(db, { owner: true })).find((s) => s.id === 'mast-a').cameras.find((c) => c.id === 'kam-1').near_m, undefined);
   assert.equal((await cameraImage(env, 'kam-1', { owner: false, fetcher })).status, 200);
   assert.ok(await cameraShots(env, 'kam-1', { owner: false }));
 });

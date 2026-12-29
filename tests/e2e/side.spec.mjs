@@ -1077,6 +1077,22 @@ test('webkamera: det store bildet blir bredere på stor skjerm', async ({ page, 
   expect(box.height).toBeLessThanOrEqual(1080);
 });
 
+test('webkamera: et kamera som hører til et annet sted, står som «I nærheten» med avstanden', async ({ page, api }) => {
+  api.state.list.find((x) => x.id === 'off-1').cameras = [
+    { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: null, credit: 'Testkameraeieren', credit_url: null, refresh_s: 600, near_m: 4700 },
+  ];
+  await page.goto('/#/stasjon/off-1');
+  await expect(page.locator('.cam-strip-h')).toHaveText('Webkamera i nærheten');
+  await expect(page.locator('.cam-strip .cam-near-tag')).toHaveText('I nærheten · 4,7 km');
+  await page.locator('.cam-strip .cam-shot').first().click();
+  await expect(page.locator('dialog.cam-dialog figcaption .cam-near-tag')).toHaveText('I nærheten · 4,7 km');
+  // Ved stasjonens egne kameraer står det ikke
+  await page.keyboard.press('Escape');
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('.cam-strip-h')).toHaveText('Webkameraer');
+  await expect(page.locator('.cam-strip .cam-near-tag')).toHaveCount(0);
+});
+
 test('webkamera: et lagret bilde som mangler, gir en tydelig feil og lar det forrige bildet stå uten ny tid', async ({ page, api }) => {
   api.state.shotFail = true;
   await page.goto('/#/stasjon/testfjell');
