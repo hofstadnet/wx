@@ -76,10 +76,10 @@ async function runScheduled(env, now = Date.now()) {
       && Date.parse(o.generated) >= pointsAt) return { skipped: true };
     return buildOutlook(env, { now });
   });
-  await runJob('fc-klaff', () => klaffJob(env, { now }));
-  // Etter Flyværet, så svaret lagres fra det samme varselet
+  // Rett etter Flyværet, så svaret lagres fra det samme varselet, og før klaff, som kan bruke resten av tiden
   await runJob('fc-fit-log', () => logFit(env, { now }));
   await runJob('fc-fit-check', () => checkFit(env, { now }));
+  await runJob('fc-klaff', () => klaffJob(env, { now }));
 }
 
 export class FcApi extends WorkerEntrypoint {
