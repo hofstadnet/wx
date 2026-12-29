@@ -17,6 +17,12 @@ export function viewerOf(u) {
   return { owner: false, priv: rights.includes('private'), allow: nums(rights), deny: nums(u.deny) };
 }
 
+/**
+ * Om brukeren kan dele bilder av stasjonen eller kameraet fra siden (share i D1): 0 aldri, 1 alle som ser den,
+ * 2 bare VIP og høyere (rettigheten «private») og eieren, NULL = dflt.
+ */
+export const shareOk = (share, v, dflt) => (share === 0 ? false : share === 1 ? true : share === 2 ? !!(v?.owner || v?.priv) : dflt);
+
 /** Parametrene ?1–?4 til VISIBLE. */
 export const visArgs = (v) => [v.owner ? 1 : 0, v.priv ? 1 : 0, JSON.stringify(v.allow), JSON.stringify(v.deny)];
 

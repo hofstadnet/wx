@@ -58,6 +58,8 @@ export function toStation(row) {
     credit: row.credit ?? null,
     credit_url: row.credit_url ?? null,
     visibility: row.visibility === 'all' || row.visibility === 'vip' ? row.visibility : 'owner',
+    // Bare med når brukeren ikke kan dele bilder av stasjonen (share i D1)
+    ...(row.share_ok === false ? { share: false } : {}),
     area: row.area ?? null,
     country: row.country ?? null,
     region: row.region ?? null,
