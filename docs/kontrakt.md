@@ -85,6 +85,7 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 | `GET /api/v1/models` | Værmodellene i varslene ([models](../schema/v1/models.json)): `{ models: [{ id, label, color, thermal }], credit, credit_url, thermal_default }`. Tom liste uten varselmodulen |
 | `GET /api/v1/basemap` | Lagene i bakgrunnskartet: `{ layers: [{ credit, credit_url, min_zoom, max_zoom }] }`. Aldri adressene. Tom liste uten oppsett (`app_kv` `basemap`) |
 | `GET /api/v1/basemap/{lag}/{z}/{x}/{y}.png` | Én flis gjennom Workeren med hurtiglager. 400 for ugyldig flis, 404 uten oppsett |
+| `GET /api/v1/daytext` | «Dagen forklart» ([daytext](../schema/v1/daytext.json)): en kort tekst for området og dagen, med samme valg av område som `outlook` og `date=åååå-mm-dd`. Konklusjonen er fra koden, `ai` sier om teksten er skrevet av en språkmodell (beslutning 0019). 404 når `audience` i oppsettet ikke slipper brukeren til. Ikke med token eller MCP |
 | `GET /api/v1/klaff` | Dager som kan klaffe ([klaff](../schema/v1/klaff.json)), en prøve. Bare for eieren (bygger på sammendraget av klubbturene), ikke med token eller MCP |
 | `GET /api/v1/near?lat=…&lon=…&km=…` | Stasjonene innenfor `km` (standard 30, høyst 200), nærmest først, med `distance_km` |
 | RPC `hours([id, …], from, to)` | `{ id: [timer] }` for opptil 20 stasjoner og 366 dager, og høyst 50 000 stasjoner × timer per kall (for eksempel 6 stasjoner i et år eller 20 i 100 dager). Del opp større uttak. Stasjoner som ikke er synlige, er ikke med |

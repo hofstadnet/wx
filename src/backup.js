@@ -25,7 +25,7 @@ export const PLAN = {
   stations: 'copy', feeds: 'copy', areas: 'copy', obs_hour: 'copy', obs: 'copy', backfill: 'copy', model_days: 'copy',
   sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy', places: 'copy', vision_obs: 'copy', vision_usage: 'copy', daytext_usage: 'copy',
   model_need: 'rebuild',
-  konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
+  daytext_cache: 'discard', konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
 };
 export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge

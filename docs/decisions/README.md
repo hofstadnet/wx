@@ -23,3 +23,4 @@ Valg som binder tjenesten for lengre tid. Ett notat per valg, nummerert. Ta numm
 | [0016](0016-kildene-bare-i-databasen.md) | Alt i repoet er kildenøytralt, og kildene står bare i databasen |
 | [0017](0017-webkamera.md) | Webkamera ved stasjonene: lenke til kilden som standard, bilde bare med ja |
 | [0018](0018-varselkart-fra-modellfilene.md) | Varselkart fra modellfilene, laget av oss |
+| [0019](0019-dagen-forklart.md) | «Dagen forklart»: koden vurderer, en språkmodell skriver bare teksten |

@@ -88,6 +88,10 @@ const TABLES = [
   // Forbruket i «Dagen forklart» (src/daytext.js, en prøve) per måned, med eget tak adskilt fra bildevurderingen
   `CREATE TABLE IF NOT EXISTS daytext_usage (month TEXT PRIMARY KEY, reserved INTEGER NOT NULL DEFAULT 0,
     done INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0)`,
+  // Tekstene til «Dagen forklart» på Flyvær, per SHA-256 av faktaene og modellen. tekst NULL = kallet er i gang.
+  // Slettes etter 14 dager (pruneDaytext)
+  `CREATE TABLE IF NOT EXISTS daytext_cache (hash TEXT PRIMARY KEY, at INTEGER NOT NULL, model TEXT, tittel TEXT, tekst TEXT,
+    ai INTEGER NOT NULL DEFAULT 0)`,
   // Størrelse og antall, én måling per dag
   `CREATE TABLE IF NOT EXISTS metrics_daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER)`,
 ];

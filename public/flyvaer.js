@@ -30,7 +30,7 @@ export function periodText(day) {
   return `innenfor grensene kl. ${list}${ps.length > 1 ? ' (timer utenfor grensene mellom)' : ''}`;
 }
 
-let data = null, chosen = null;
+let data = null, chosen = null, query = null, dtOff = false, dtAsk = 0;
 // Under utprøving: siden viser ingen rangering før grensene og dagslyset er kontrollert mot offisielle varsler. ?utproving viser den.
 export const TRIAL = false;
 const trialOpen = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('utproving');
@@ -112,6 +112,31 @@ function render() {
   const l = data.limits || {};
   $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s og høyst ${l.GUST_SPREAD} over snittet, under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
   $('#ol-status').textContent = !rows.length ? 'Ingen startsteder med sektorer har varsel for denne dagen.' : staleText(data, chosen, today);
+  showDaytext(chosen, today, rows.length);
+}
+
+// «Dagen forklart»: en kort tekst for området og dagen (GET /api/v1/daytext, src/daytext.js). Koden har vurdert tallene,
+// og teksten er enten skrevet av KI fra dem eller malteksten fra koden. Uten tilgang (404) spørres det ikke mer.
+export const DT_NOTE = { ai: 'Skrevet av KI fra varseltallene over. Kan ta feil. Vurder selv.', code: 'Laget fra varseltallene over. Vurder selv.' };
+async function showDaytext(date, today, n) {
+  const box = $('#ol-daytext');
+  if (!box) return;
+  const ask = ++dtAsk;
+  if (dtOff || !query || !n || date < today) { box.hidden = true; return; }
+  try {
+    const r = await get(`api/v1/daytext?${query}&date=${date}`);
+    if (ask !== dtAsk) return;
+    const t = r?.text;
+    if (!t?.tekst) { box.hidden = true; return; }
+    box.dataset.k = t.konklusjon || '';
+    $('.ol-dt-title', box).textContent = t.tittel;
+    $('.ol-dt-text', box).textContent = t.tekst;
+    $('.ol-dt-note', box).textContent = t.ai ? DT_NOTE.ai : DT_NOTE.code;
+    box.hidden = false;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) dtOff = true;
+    if (ask === dtAsk) box.hidden = true;
+  }
 }
 
 /** Varsel om at dagen har vært, eller at utregningen er gammel. Tom ellers. */
@@ -210,7 +235,9 @@ async function load() {
   try {
     const choice = picked ? { kind: 'near', km: Number($('#ol-km').value) || 50 } : store.get();
     if (choice?.kind === 'near' && !here && !picked) { askPosition(true); return; }
-    [data] = await Promise.all([get(areaQuery(choice, picked || here, favs())), loadModels()]);
+    const q = areaQuery(choice, picked || here, favs());
+    query = q.slice(q.indexOf('?') + 1);
+    [data] = await Promise.all([get(q), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
     if (picked && data.area?.kind === 'near') data.area = { ...data.area, point: true };
     if (data.areas) fillAreas(data);
@@ -218,12 +245,12 @@ async function load() {
     if (!$('#ol-map-box').hidden) updateAreaMap(data, picked);
     if (data.area?.kind === 'none') {
       $('#ol-status').textContent = 'Velg området du vil se flyværet for, eller trykk «Nær meg».';
-      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
+      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = ''; $('#ol-daytext').hidden = true;
       return;
     }
     if (!data.sites.length && RADIUS.has(data.area?.kind)) {
       $('#ol-status').textContent = 'Ingen startsteder med flyvær innenfor avstanden. Velg en større avstand eller et annet område.';
-      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = '';
+      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = ''; $('#ol-daytext').hidden = true;
       return;
     }
     render();
