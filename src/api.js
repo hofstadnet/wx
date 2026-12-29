@@ -9,7 +9,7 @@ import { toStation, toObservation, toHour, STATION_KINDS, VISIBILITY } from './c
 import { HOUR_FIELDS } from './history.js';
 import { SITES } from './classify.js';
 import { camerasFor } from './cameras.js';
-import { VISIBLE, viewerOf, visArgs } from './viewer.js';
+import { VISIBLE, viewerOf, visArgs, shareOk } from './viewer.js';
 
 const MAX_RANGE = 31 * 86400;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -25,7 +25,7 @@ export async function stations(db, { owner = false } = {}) {
   const { results } = await db.prepare(
     `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.country, s.region, s.county, s.municipality, s.locality, s.number, s.sectors, s.source_status,
             s.source_ref, s.site, s.site_auto, s.place, s.sensor, s.info_url, s.alert, s.notify, s.owner_name, s.owner_url, s.battery_v AS batt_v, s.battery_at AS batt_at, s.battery_trend AS batt_trend,
-            s.res_s, s.source, o.time, ${OBS_FIELDS.map((c) => 'o.' + c).join(', ')}, o.flags
+            s.res_s, s.source, s.share, o.time, ${OBS_FIELDS.map((c) => 'o.' + c).join(', ')}, o.flags
        FROM stations s
        LEFT JOIN obs o ON o.station = s.id AND o.time = (SELECT MAX(time) FROM obs WHERE station = s.id)
       WHERE ${VISIBLE} AND s.duplicate_of IS NULL
@@ -46,7 +46,9 @@ export async function stations(db, { owner = false } = {}) {
     r.resolution_s = r.res_s ?? per.get(r.id) ?? null;
   }
   // Webkameraene ved stasjonene (src/cameras.js), bare for stasjonene brukeren ser
-  const cams = await camerasFor(db, results);
+  const cams = await camerasFor(db, results, v);
+  // Om brukeren kan dele bilder av stasjonen (src/viewer.js, shareOk)
+  for (const r of results) r.share_ok = shareOk(r.share, v, r.visibility === 'all' || r.visibility === 'vip');
   for (const r of results) r.cameras = cams.get(r.id) ?? null;
   // Valget om varsel på e-post er bare for eieren
   return results.map((r) => (v.owner ? { ...toStation(r), notify: r.notify === 1 } : toStation(r)));

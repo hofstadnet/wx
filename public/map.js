@@ -1050,7 +1050,7 @@ function markerFor(x) {
     node.setAttribute('aria-label', label);
     node.setAttribute('aria-describedby', 'map-peek');
     // Stasjoner som ikke alle med tilgang ser (eierens og VIP), er ikke med i bildet som deles (public/snap.js)
-    if ([s, ...(s.also || [])].some((a) => a.visibility && a.visibility !== 'all')) node.dataset.snapSkip = '1';
+    if ([s, ...(s.also || [])].some((a) => a.share === false || a.visibility === 'owner')) node.dataset.snapSkip = '1';
     node.addEventListener('focus', () => schedulePeek(x, 0));
     node.addEventListener('blur', () => hidePeek(x));
   });

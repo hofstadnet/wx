@@ -121,9 +121,9 @@ function chart(rows, { title, unit, series, width, height = width < 600 ? 140 : 
 }
 
 // --- Del grafen som bilde (public/snap.js): kopier, del og last ned, med stasjon, tidsrom og kilde i bildet ---
-// Private stasjoner (visibility ≠ 'all') får ikke knappen. Bildet lages i nettleseren, ingenting går til serveren.
+// Stasjoner bare for eieren, og de API-et sier ikke kan deles av denne brukeren (share: false), får ikke knappen. Bildet lages i nettleseren, ingenting går til serveren.
 const fixedTime = (ms) => new Date(ms).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', ' kl.');
-export const canShareStation = (s) => !s.visibility || s.visibility === 'all';
+export const canShareStation = (s) => s.share !== false && s.visibility !== 'owner';
 let sharing = null; // panelet som er åpent, så oppdateringen hvert minutt ikke lukker det
 function chartShare(box, svg, btn, { title, unit, series, rows, share }) {
   const panel = el('div', 'snap-inline chart-share-panel', null, el('p', 'snap-status'), el('div', 'snap-acts'),
