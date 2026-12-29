@@ -352,10 +352,14 @@ export function verifyRows(list) {
 const rng = (r, d = 0) => { if (!r) return '–'; const a = num(r[0], d), b = num(r[1], d); return a === b ? a : `${a}–${b}`; };
 const signed = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${num(v)}`);
 
+// Om nivået har termikk (thermal fra /api/me). Uten den vises ikke lenken til termikken, som bare ville gitt et nei.
+let canThermal = true;
+export const setCanThermal = (v) => { canThermal = v !== false; };
+
 export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) {
   const parts = [el('h2', null, 'Varsel fra værmodellene')];
   const models = [...new Set(fc.map((h) => h.model))];
-  if (models.length) {
+  if (models.length && canThermal) {
     const t = el('a', 'fc-thermal', 'Termikk og sounding ›');
     t.href = `termikk.html#${encodeURIComponent(s.id)}`;
     parts.push(el('p', null, null, t));

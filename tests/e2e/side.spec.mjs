@@ -246,6 +246,15 @@ test('termikken: sounding per time, bytte av modell og time, og lenke fra flyvæ
   await expect(page.locator('a.fc-thermal')).toHaveAttribute('href', 'termikk.html#testfjell');
 });
 
+test('uten termikk i nivået (Basic): ingen lenke til termikken ved stasjonen, og termikksiden sier hvorfor med en gang', async ({ page, api }) => {
+  api.set({ meBody: { owner: false, level: 'basic', thermal: false, limits: { history_days: 7, forecast_until: null } } });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#fc-box')).toContainText('Varsel fra værmodellene');
+  await expect(page.locator('a.fc-thermal')).toHaveCount(0);
+  await page.goto('/termikk.html');
+  await expect(page.locator('#snd-status')).toHaveText('Termikk er med fra nivået Premium. Spør eieren om du vil ha det.');
+});
+
 test('dager som kan klaffe: prøve, hvor ofte det har truffet, at ukjent ikke er dårlig, og lenke bare for eieren', async ({ page, api }) => {
   await page.goto('/flyvaer.html');
   await expect(page.locator('#klaff-link')).toBeVisible();
