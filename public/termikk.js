@@ -339,12 +339,16 @@ function render() {
   const back = $('#snd-station');
   if (d.station == null) {
     $('#snd-title').textContent = `Termikk ved ${placeName(d)}`;
+    $('#snd-img').hidden = false;
     back.href = `./#/kart`;
     back.textContent = 'Til kartet';
     $('#snd-point').hidden = false;
     $('#snd-point-text').textContent = `Et fritt punkt, rundet til en rute på ca. 5 km. Bakken er satt til ${m0(d.elevation_m)}, som er terrenget i ruta slik modellen ser det, ikke nødvendigvis høyden der du starter.`;
     $('#snd-past-box').hidden = true;
   } else {
+    // Stasjoner som ikke skal deles (share: false fra API-et), får ikke knappen for bilde eller GIF
+    $('#snd-img').hidden = d.share === false;
+    if (d.share === false) openSnap(false);
     $('#snd-title').textContent = d.name ? `Termikk ved ${d.name}` : 'Termikk';
     back.href = `./#/stasjon/${encodeURIComponent(d.station)}`;
     back.textContent = d.name ? `Målingene ved ${d.name}` : 'Målingene ved stasjonen';
@@ -534,7 +538,7 @@ if (typeof document !== 'undefined' && document.querySelector('#snd-chart')) {
     state.day = null; state.hour = null;
     writeUrl(); load();
   });
-  $('#snd-img').addEventListener('click', () => openSnap().catch(() => {}));
+  $('#snd-img').addEventListener('click', () => { if (state.data?.share !== false) openSnap().catch(() => {}); });
   $('#snd-snap-close').addEventListener('click', () => openSnap(false));
   $('#snd-prev').addEventListener('click', () => step(-1));
   $('#snd-next').addEventListener('click', () => step(1));
