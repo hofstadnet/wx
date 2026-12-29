@@ -214,6 +214,15 @@ jobs:
             echo "::notice::Fant ikke databasen wx-fc. Varselmodulen publiseres etter at infra har kjørt."
           fi
 
+      # Adressen (custom domain) er satt opp fra før og oppdateres ikke herfra. Publiseringstokenet gjelder bare
+      # Workerne wx og wx-fc (tokens.json i hofstadnet/token-rotator), og rettighetene til adresser gjelder hele
+      # kontoen. Ny eller endret adresse: se infra/README.md.
+      - name: Uten adressen
+        if: steps.ids.outputs.ready == 'true'
+        run: |
+          node -e 'const f=process.argv[1],fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/^[ \t]*"routes": \[[^\]]*\],?[^\n]*\n/m,""))' wrangler.jsonc
+          if grep -q '"routes"' wrangler.jsonc; then echo "::error::Fikk ikke tatt bort adressen i wrangler.jsonc"; exit 1; fi
+
       # Varselmodulen først, så wx kan binde seg til den senere. Den trenger bare USER_AGENT.
       # En feil her stopper ikke publiseringen av wx: målingene skal aldri vente på varslene (beslutning 0011)
       - name: Publiser varselmodulen

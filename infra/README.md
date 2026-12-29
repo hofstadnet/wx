@@ -51,7 +51,12 @@ etterpå.
 | `wx-tofu` | Det samme med Write | `CLOUDFLARE_API_TOKEN` | cloudflare |
 | `wx-tofu-state-read` | Workers R2 Storage Bucket Item Read, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | tofu-plan |
 | `wx-tofu-state` | Workers R2 Storage Bucket Item Write, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
-| `wx-deploy` | Workers Scripts Write for kontoen, Workers Routes Write bare for sonen | `CLOUDFLARE_DEPLOY_TOKEN` | production |
+| `wx-deploy` | Individual Workers Editor bare for Workerne `wx` og `wx-fc` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
+
+Tokenene fornyes av fornyeren (hofstadnet/token-rotator), og rettighetene står i `tokens.json` der. `wx-tofu` har
+bare D1 Read: en ny database lages fra PC-en. Publiseringen oppdaterer ikke adressen (custom domain), som er satt opp
+fra før. Ny eller endret adresse: `npx wrangler deploy` fra PC-en med et token som har Workers Scripts Write for kontoen
+og Workers Routes Write for sonen, og som slettes etterpå.
 
 Ingen av tokenene har tilgang til innloggingen (Access: Identity Providers). Den deles med de andre sidene, og wx peker
 bare på den med `GOOGLE_IDP_ID`.
