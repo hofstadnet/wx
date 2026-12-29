@@ -1773,3 +1773,44 @@ test('webkamera: bildet kan kopieres, lastes ned og bli GIF av perioden, bare de
   expect(gb.subarray(0, 6).toString()).toBe('GIF89a');
   expect(gifFrames(gb)).toBeGreaterThan(1);
 });
+
+test('del bilde: grafene på stasjonssiden kan kopieres og lastes ned, ikke for private stasjoner', async ({ page, context, api }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/#/stasjon/testfjell');
+  const fig = page.locator('#charts figure.chart-box').first();
+  await expect(fig.locator('svg.chart polyline').first()).toBeVisible();
+  await fig.locator('.chart-share').click();
+  const panel = fig.locator('.chart-share-panel');
+  await expect(panel.locator('.snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  await panel.getByRole('button', { name: 'Kopier bilde' }).click();
+  expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain('image/png');
+  const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Last ned bilde' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^vaeret-graf-testfjell-.*\.png$/);
+  const b = await readDownload(png);
+  expect(b.subarray(1, 4).toString()).toBe('PNG');
+  // Dobbel oppløsning og plass til tittel og kilde: høyere enn grafen
+  expect(b.readUInt32BE(20)).toBeGreaterThan((await fig.locator('svg.chart').boundingBox()).height * 2);
+  await fig.locator('.chart-share').click();
+  await expect(panel).toBeHidden();
+  // Den private stasjonen har ingen deleknapp
+  await page.goto('/#/stasjon/privat-1');
+  await expect(page.locator('#charts figure.chart-box').first()).toBeVisible();
+  await expect(page.locator('#charts .chart-share')).toHaveCount(0);
+});
+
+test('del bilde: kartet i Flyvær med startstedene som PNG', async ({ page, api }) => {
+  api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await page.locator('#ol-map-btn').click();
+  await expect(page.locator('#ol-map-box .ol-pin').first()).toBeVisible();
+  await page.locator('#ol-snap-btn').click();
+  const panel = page.locator('#ol-snap');
+  await expect(panel.locator('.snap-status')).toHaveText('Bildet er klart.', { timeout: 15000 });
+  const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Last ned bilde' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^vaeret-flyvaer-.*\.png$/);
+  expect((await readDownload(png)).subarray(1, 4).toString()).toBe('PNG');
+  // Lukkes kartet, lukkes delingen også
+  await page.locator('#ol-map-btn').click();
+  await expect(panel).toBeHidden();
+});

@@ -5,7 +5,7 @@ import { $, el, get, num, HttpError, loginNote, takeoffHref } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
-import { showAreaMap, updateAreaMap } from './flyvaer-map.js';
+import { showAreaMap, updateAreaMap, shareAreaMap } from './flyvaer-map.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -256,6 +256,16 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       box.hidden = !open; $('#ol-map-help').hidden = !open;
       $('#ol-map-btn').setAttribute('aria-expanded', String(open));
       if (open) await showAreaMap(box, data, picked, mapOn);
+      else { $('#ol-snap').hidden = true; $('#ol-snap-btn').setAttribute('aria-expanded', 'false'); }
+    });
+    // Del kartet som bilde: områdeteksten som tittel og tiden det ble laget, så mottakeren vet hvor gammelt det er
+    $('#ol-snap-btn').addEventListener('click', async () => {
+      const p = $('#ol-snap'), show = p.hidden;
+      p.hidden = !show;
+      $('#ol-snap-btn').setAttribute('aria-expanded', String(show));
+      if (!show) return;
+      const now = new Date().toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', ' kl.');
+      await shareAreaMap(p, { title: 'Flyvær de neste dagene', sub: `${(data && areaText(data.area)) || ''} Laget ${now}.`.trim() });
     });
     $('#ol-km').addEventListener('change', () => {
       const km = Number($('#ol-km').value), c = store.get(), shown = data?.area?.kind;

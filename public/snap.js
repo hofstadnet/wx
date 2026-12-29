@@ -116,6 +116,20 @@ export async function paintNode(g, node, o, { fonts = '' } = {}) {
     roundRect(g, r.left - o.x, r.top - o.y, r.width, r.height, parseFloat(cs.borderTopLeftRadius) || 0);
     g.restore();
   }
+  // Kanten (som ringen rundt merkene i Flyvær), stiplet når stilarket sier det
+  const bw = parseFloat(cs.borderTopWidth) || 0;
+  if (r && bw > 0 && cs.borderTopStyle !== 'none' && !transparent(cs.borderTopColor)) {
+    g.save();
+    g.globalAlpha *= Number(cs.opacity) || 1;
+    g.strokeStyle = cs.borderTopColor; g.lineWidth = bw;
+    if (cs.borderTopStyle === 'dashed') g.setLineDash([bw * 3, bw * 2]);
+    const x = r.left - o.x + bw / 2, y = r.top - o.y + bw / 2, w = r.width - bw, h = r.height - bw;
+    const rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, w / 2, h / 2);
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, rad); else g.rect(x, y, w, h);
+    g.stroke();
+    g.restore();
+  }
   for (const c of node.childNodes) {
     if (c.nodeType === 1) await paintNode(g, c, o, { fonts });
     else if (c.nodeType === 3 && c.textContent.trim()) {
