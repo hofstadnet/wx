@@ -236,7 +236,27 @@ function topoLayer(layers) {
     },
   });
   // Klassen topo-tiles gjør kartet mørkt i mørk visning (style.css). Termikklaget over har sin egen klasse og beholder fargene.
-  return new Topo({ maxZoom: Math.max(17, ...layers.map((x) => x.max)), className: 'topo-tiles' });
+  // Flisene hentes også mens kartet dras (Leaflet venter ellers til fingeren slippes på mobil, så kanten står tom), og
+  // fire flisrader utenfor utsnittet beholdes, så korte drag fram og tilbake ikke henter dem på nytt
+  const topo = new Topo({ maxZoom: Math.max(17, ...layers.map((x) => x.max)), className: 'topo-tiles', updateWhenIdle: false, keepBuffer: 4 });
+  // Når utsnittet er ferdig lastet og kartet står i ro, hentes ringen med fliser rundt det inn i nettleserens
+  // hurtiglager, så neste drag viser ferdige fliser i kanten. Bare hovedlaget og bare zoomen som vises, så det koster
+  // lite når kartet zoomes gjennom mange nivåer.
+  topo.on('load', () => {
+    const m = topo._map, l = layers[0];
+    if (!m || !l) return;
+    const z = Math.round(m.getZoom());
+    if (z < l.min || z > l.max) return;
+    const size = topo.getTileSize(), b = m.getPixelBounds();
+    const lo = b.min.unscaleBy(size).floor(), hi = b.max.unscaleBy(size).floor(), n = 2 ** z;
+    for (let x = lo.x - 1; x <= hi.x + 1; x++) {
+      for (let y = Math.max(0, lo.y - 1); y <= Math.min(n - 1, hi.y + 1); y++) {
+        if (x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y) continue;
+        const i = new Image(); i.decoding = 'async'; i.src = `api/v1/basemap/${l.i}/${z}/${((x % n) + n) % n}/${y}.png`;
+      }
+    }
+  });
+  return topo;
 }
 
 // --- Oversikten ved peking ---

@@ -627,6 +627,20 @@ test('oppdateringen hvert minutt henter bare endrede stasjoner og fletter dem in
   await expect(page.locator('#updated')).toContainText('av 5 stasjoner');
 });
 
+// Fra drift 29.12.2026: på mobil kom bakgrunnskartet stykkevis, med tomme kanter mens kartet ble dratt
+test('bakgrunnskartet: ringen rundt utsnittet hentes på forhånd når kartet står i ro', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  const tiles = page.locator('.topo-tiles .leaflet-tile');
+  // Først er hele utsnittet lastet (Leaflet sier fra med «load»), så hentes ringen rundt
+  await expect.poll(async () => (await tiles.count()) > 0 && (await page.locator('.topo-tiles .leaflet-tile:not(.leaflet-tile-loaded)').count()) === 0
+    && (await page.locator('.topo-tiles .leaflet-tile-container:has(.leaflet-tile)').count()) === 1, { timeout: 15000 }).toBe(true);
+  const z = await page.locator('#map').getAttribute('data-zoom');
+  const asked = () => new Set(api.state.tiles.filter((u) => u.startsWith(`/api/v1/basemap/0/${z}/`))).size;
+  // Flisene i utsnittet har egne elementer; ringen hentes bare inn i hurtiglageret, så det er hentet minst åtte flere
+  await expect.poll(async () => asked() - (await tiles.count())).toBeGreaterThanOrEqual(8);
+});
+
 test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet laster bare fra egen opprinnelse', async ({ page, api }) => {
   const outside = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.hostname !== 'localhost') outside.push(u.hostname); });
