@@ -568,6 +568,15 @@ export class WxApi extends WorkerEntrypoint {
     return this.env.FC.siteFit(String(takeoff ?? ''));
   }
   /**
+   * «Kan det passe nå?» for et eget startsted i Flylogg: { lat, lon, elevation_m, sectors } (schema/v1/sitefit.json med
+   * takeoff null og near_km). null når ingen punkter er nær nok eller varslene er av. Posisjonen lagres ikke.
+   */
+  async positionFit(place) {
+    if (!this.env.FC) return null;
+    const p = place && typeof place === 'object' ? place : {};
+    return this.env.FC.fitAt({ lat: p.lat, lon: p.lon, elevation_m: p.elevation_m ?? null, sectors: p.sectors });
+  }
+  /**
    * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten
    * eier): { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller
    * null for ukjent, skjult og når kilden ikke svarer. Adressen til kilden går aldri ut.

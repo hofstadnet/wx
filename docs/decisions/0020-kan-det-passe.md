@@ -45,6 +45,11 @@ Uten noen grense for spennet slapp regelen gjennom flere dager med målt sterk v
 Grensen 5 ga 2 av 97, men tok bort to flydager til. De fleste dagene som kan passe, flyr ingen på akkurat det stedet,
 så andelen fløyne dager er ikke et mål på hvor godt den treffer.
 
+## Egne startsteder
+Egne startsteder i Flylogg er ikke punkter i Flyværet. For dem sender Flylogg posisjonen, høyden og retningene
+(`WxApi.positionFit`, `FcApi.fitAt`), og svaret bruker varselet og rettingen fra nærmeste punkt innen 10 km, med samme
+regel. Avstanden står i svaret (`near_km`). Posisjonen lagres ikke, og svarene for egne steder måles ikke over tid.
+
 ## Måles over tid
 Svaret prøves også framover, ikke bare mot gamle dager (`fc/src/fitlog.js`, tabellene `fc_fit_log` og `fc_fit_days`):
 
