@@ -123,16 +123,28 @@ export async function sampleFreshness(db, at = nowS()) {
 export async function measure(db, at = nowS()) {
   const count = async (sql, ...b) => (await db.prepare(sql).bind(...b).first())?.n ?? null;
   const size = await db.prepare('SELECT COUNT(*) AS n FROM stations').all();
+  // De store tabellene telles i biter av stasjoner langs primærnøkkelen, så ingen spørring holder databasen i flere
+  // sekunder. En hel telling av obs_hour (11 mill. rader) tok 4–5 s, og 29.12.2026 feilet innsamleren og målingen
+  // samtidig to ganger, uten at målingen fikk lagret noe.
+  const bounds = await rangeBounds(db);
+  const big = async (table) => {
+    let n = 0;
+    for (const [lo, hi] of bounds) {
+      n += (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE station >= ?1${hi == null ? '' : ' AND station < ?2'}`)
+        .bind(...(hi == null ? [lo] : [lo, hi])).first())?.n ?? 0;
+    }
+    return n;
+  };
   const d = {
     dbBytes: size.meta?.size_after ?? null,
     stations: size.results[0].n,
     stationsAll: await count("SELECT COUNT(*) AS n FROM stations WHERE visibility = 'all'"),
     feeds: await count('SELECT COUNT(*) AS n FROM feeds'),
     feedsOn: await count('SELECT COUNT(*) AS n FROM feeds WHERE enabled = 1'),
-    obs: await count('SELECT COUNT(*) AS n FROM obs'),
+    obs: await big('obs'),
     // Stasjon for stasjon i primærnøkkelen, så ikke hele tabellen leses
     obsDay: await count(`SELECT COUNT(*) AS n ${OBS_SINCE} AND o.time >= ?`, at - DAY),
-    obsHour: await count('SELECT COUNT(*) AS n FROM obs_hour'),
+    obsHour: await big('obs_hour'),
     modelDays: await count('SELECT COUNT(*) AS n FROM model_days'),
   };
   const cut = dayOf(at - KEEP_DAYS * DAY);
@@ -146,6 +158,15 @@ export async function measure(db, at = nowS()) {
     db.prepare('DELETE FROM metrics_daily WHERE day < ?').bind(dayOf(at - 400 * DAY)),
   ]);
   return d;
+}
+
+const RANGE = 100;
+/** Grensene for bitene: hver RANGE-ende stasjon (id), fra '' til slutten. Stasjoner som er slettet, telles også. */
+export async function rangeBounds(db, size = RANGE) {
+  const { results } = await db.prepare('SELECT id FROM stations ORDER BY id').all();
+  const cuts = results.filter((_, i) => i > 0 && i % size === 0).map((r) => r.id);
+  const lows = ['', ...cuts];
+  return lows.map((lo, i) => [lo, cuts[i] ?? null]);
 }
 
 /**
