@@ -24,7 +24,7 @@ function timeTicks(t0, t1, W) {
  * Linjegraf. series: [{ key, cls, label }]. kind «bars» gir søyler (nedbør). dir: retning 0–360 som punkter,
  * med sektorene som bånd.
  */
-function chart(rows, { title, unit, series, width, height = width < 600 ? 140 : 170, zero = false, kind = 'line', sectors = null, digits = 1, onWide = null, isWide = false, showLast = true, nowAt = null }) {
+function chart(rows, { title, unit, series, width, height = width < 600 ? 140 : 170, zero = false, kind = 'line', sectors = null, digits = 1, onWide = null, isWide = false, showLast = true, nowAt = null, share = null }) {
   const W = width, H = height, L = 46, R = 10, T = 10, B = 24;
   const box = el('figure', `chart-box${isWide ? ' wide' : ''}`);
   const legend = el('figcaption', 'chart-title', null, el('span', 'chart-name', title));
@@ -38,6 +38,14 @@ function chart(rows, { title, unit, series, width, height = width < 600 ? 140 : 
   }
   for (const s of series) if (series.length > 1) legend.append(el('span', `key ${s.cls}`, s.label));
   box.append(legend);
+  let shareBtn = null;
+  if (share) {
+    shareBtn = el('button', 'link-btn chart-share', 'Del');
+    shareBtn.type = 'button';
+    shareBtn.setAttribute('aria-expanded', 'false');
+    shareBtn.setAttribute('aria-label', `Del grafen ${title} som bilde`);
+    legend.append(shareBtn);
+  }
   const pts = rows.filter((r) => series.some((s) => r[s.key] != null));
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': `${title}${unit ? ` (${unit})` : ''}` });
   box.append(svg);
@@ -108,8 +116,52 @@ function chart(rows, { title, unit, series, width, height = width < 600 ? 140 : 
   const lastVals = !showLast ? [] : series.map((s) => (last[s.key] != null ? `${num(last[s.key], digits)}` : null)).filter(Boolean);
   if (lastVals.length) legend.append(el('span', 'chart-last', `${lastVals.join(' / ')} ${unit || ''}`));
   cursor(box, svg, pts, { x, y, W, L, R, T, H, B, t0, t1, series, unit, digits, kind });
+  if (shareBtn) chartShare(box, svg, shareBtn, { title, unit, series, rows: pts, share });
   return box;
 }
+
+// --- Del grafen som bilde (public/snap.js): kopier, del og last ned, med stasjon, tidsrom og kilde i bildet ---
+// Private stasjoner (visibility ≠ 'all') får ikke knappen. Bildet lages i nettleseren, ingenting går til serveren.
+const fixedTime = (ms) => new Date(ms).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', ' kl.');
+export const canShareStation = (s) => !s.visibility || s.visibility === 'all';
+let sharing = null; // panelet som er åpent, så oppdateringen hvert minutt ikke lukker det
+function chartShare(box, svg, btn, { title, unit, series, rows, share }) {
+  const panel = el('div', 'snap-inline chart-share-panel', null, el('p', 'snap-status'), el('div', 'snap-acts'),
+    el('p', 'quiet', 'Kopier legger bildet på utklippstavlen uten å lagre det, så du kan lime det inn i en chat.'));
+  panel.hidden = true;
+  panel.querySelector('.snap-status').setAttribute('role', 'status');
+  box.append(panel);
+  btn.addEventListener('click', async () => {
+    const show = panel.hidden;
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', String(show));
+    sharing = show ? panel : null;
+    if (!show) { share.closed?.(); return; }
+    const snap = await import('./snap.js');
+    snap.sharePanel(panel, {
+      what: `graf-${share.id}`, title: `${share.name} · ${title}`,
+      make: async () => {
+        const fonts = await snap.fontFaces();
+        const img = await snap.svgImage(svg, { fonts, scale: 2 });
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        cv.getContext('2d').drawImage(img, 0, 0);
+        const legend = series.filter((x) => x.label).map((x) => {
+          const n = svg.querySelector(`.${String(x.cls || '').trim().split(/\s+/).join('.')}`);
+          const c = n ? getComputedStyle(n) : null;
+          return { label: x.label, color: (c && (c.stroke !== 'none' ? c.stroke : c.fill)) || '#888' };
+        });
+        const t0 = Date.parse(rows[0].time), t1 = Date.parse(rows[rows.length - 1].time);
+        return snap.pngBlob(snap.framed(cv, {
+          title: `${share.name} · ${title}${unit ? ` (${unit})` : ''}`, sub: `${fixedTime(t0)} – ${fixedTime(t1)}`,
+          legend: legend.length > 1 ? legend : [], note: share.note || '', credit: share.credit ? `Målinger: ${share.credit}` : '', scale: 2,
+        }));
+      },
+    }).run('png');
+  });
+}
+/** Er et delepanel åpent i grafene? Da venter oppdateringen til det lukkes. */
+export const chartSharing = () => !!sharing?.isConnected && !sharing.hidden;
 
 /**
  * Pek, trykk eller dra i grafen: en strek ved nærmeste måling, og tid og verdi i linjen under tittelen. Virker med mus,
@@ -186,7 +238,7 @@ export function renderMeasurements(root, s, rows, { from, to }) {
   // Grafene står i flere kolonner på bred skjerm (#charts: minst 520 px per kolonne). Bredden måles per kolonne, så
   // teksten i grafen får samme størrelse som på mobil.
   const specs = [];
-  const opts = {};
+  const opts = canShareStation(s) ? { share: { id: s.id, name: s.placeName || s.name, credit: s.credit, closed: () => { if (pending) { const p = pending; pending = null; renderMeasurements(p.root, p.s, p.rows, p); } } } } : {};
   if (has('wind_ms') || has('gust_ms')) {
     specs.push((width, extra = {}) => chart(rows, { ...opts, ...extra, width, title: 'Vind og kast', unit: 'm/s', zero: true, height: width < 600 ? 200 : 240,
       series: [{ key: 'gust_ms', cls: 'gust', label: 'Kast' }, { key: 'wind_ms', cls: 'wind', label: 'Vind', area: true },
@@ -270,7 +322,9 @@ export async function loadMeasurements(root, s, from, to, isCurrent, { live = fa
     if (!isCurrent()) return;
     const rows = more ? mergeRows(have.rows, got, from) : got;
     have = { key, rows };
-    renderMeasurements(root, s, rows, { from, to });
+    // Står et delepanel åpent, tegnes grafene først når det lukkes, så knappene ikke forsvinner under fingeren
+    if (more && chartSharing()) pending = { root, s, rows, from, to };
+    else renderMeasurements(root, s, rows, { from, to });
     status.textContent = rows.length ? `${rows.length} målinger fra ${s.credit || 'kilden'}.` : 'Ingen målinger i tidsrommet.';
   } catch (e) {
     if (!isCurrent()) return;
@@ -285,12 +339,13 @@ export async function loadMeasurements(root, s, from, to, isCurrent, { live = fa
 
 // Tegn grafene på nytt når bredden endres (snu mobilen, endre vindusstørrelse), så teksten ikke blir for liten
 let lastDraw = null;
+let pending = null;
 let resizeTimer = 0;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     const d = lastDraw;
-    if (!d || !d.root.isConnected || d.root.hidden || d.root.querySelector('#charts').clientWidth === d.w) return;
+    if (!d || !d.root.isConnected || d.root.hidden || chartSharing() || d.root.querySelector('#charts').clientWidth === d.w) return;
     renderMeasurements(d.root, d.s, d.rows, d);
   }, 250);
 });
@@ -370,7 +425,8 @@ export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) 
   }
   const rows = forecastRows(fc, hours, now);
   const width = Math.max(300, Math.min(box.clientWidth || 600, 1100));
-  parts.push(chart(rows, { width, title: 'Vind: målt og varslet', unit: 'm/s', zero: true, height: width < 600 ? 200 : 240, showLast: false, nowAt: now,
+  const share = canShareStation(s) ? { id: `${s.id}-varsel`, name: s.placeName || s.name, note: 'Modell, ikke måling: bruk det som grunnlag for egen vurdering.' } : null;
+  parts.push(chart(rows, { width, title: 'Vind: målt og varslet', unit: 'm/s', zero: true, height: width < 600 ? 200 : 240, showLast: false, nowAt: now, share,
     series: [{ key: 'wind_ms', cls: 'wind', label: 'Målt' }, ...models.map((m) => ({ key: `fc_${m}`, cls: `fc ${modelClass(m)}`, label: fcName(m) }))] }));
   if (models.includes(BLEND)) {
     parts.push(el('p', 'quiet fc-blend', 'Samlet er vår egen modell: de andre modellene satt sammen, vektet etter hvor godt hver har truffet målingene her, og rettet for det de pleier å bomme med. Har den for lite å lære av, er den et vanlig snitt.'));
@@ -408,6 +464,8 @@ export async function loadForecast(root, s, isCurrent) {
   if (!box) return;
   if (fcHave.id !== s.id) { box.replaceChildren(); box.hidden = true; }
   const now = Date.now();
+  // Et åpent delepanel lukkes ikke av oppdateringen
+  if (fcHave.id === s.id && chartSharing()) return;
   if (fcHave.id === s.id && now - fcHave.at < FC_TTL) { if (!box.hidden) renderForecast(box, s, fcHave); return; }
   const from = Math.floor(now / 1000) - 13 * 3600;
   try {
