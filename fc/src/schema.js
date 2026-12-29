@@ -62,6 +62,15 @@ const TABLES = [
     site TEXT NOT NULL, date TEXT NOT NULL, lead INTEGER NOT NULL, score INTEGER NOT NULL, at INTEGER NOT NULL,
     PRIMARY KEY (site, date, lead)
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS fc_fit_log (
+    takeoff TEXT NOT NULL, date TEXT NOT NULL, lead INTEGER NOT NULL, state TEXT, reason TEXT, yes_h INTEGER, hours INTEGER,
+    at INTEGER NOT NULL, checked INTEGER NOT NULL DEFAULT 0, obs_wind REAL, obs_gust REAL,
+    PRIMARY KEY (takeoff, date, lead)
+  ) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS fc_fit_log_todo ON fc_fit_log (checked, date)`,
+  `CREATE TABLE IF NOT EXISTS fc_fit_days (
+    takeoff TEXT NOT NULL, date TEXT NOT NULL, pilots INTEGER NOT NULL, PRIMARY KEY (takeoff, date)
+  ) WITHOUT ROWID`,
 ];
 const COLUMNS = [
   // Fra stasjonslista i wx, til flyværet (src/outlook.js): navn, beliggenhet og flybare sektorer

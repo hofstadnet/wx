@@ -9,7 +9,24 @@
   "$defs": {
     "state": { "enum": ["yes", "maybe", "no"] },
     "reason": { "enum": ["dir", "wind", "gust", "rain", "base", "unknown", "dark", null] },
-    "time": { "type": "string", "format": "date-time", "pattern": "Z$" }
+    "time": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "trackCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["days", "measured", "windy", "flown"],
+      "properties": {
+        "days": { "type": "integer", "minimum": 0 },
+        "measured": { "type": "integer", "minimum": 0 },
+        "windy": { "type": "integer", "minimum": 0 },
+        "flown": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "trackLead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["yes", "maybe", "no"],
+      "properties": { "yes": { "$ref": "#/$defs/trackCell" }, "maybe": { "$ref": "#/$defs/trackCell" }, "no": { "$ref": "#/$defs/trackCell" } }
+    }
   },
   "properties": {
     "v": { "const": 1 },
@@ -63,6 +80,23 @@
             "required": ["from", "to", "state"],
             "properties": { "from": { "$ref": "#/$defs/time" }, "to": { "$ref": "#/$defs/time" }, "state": { "enum": ["yes", "maybe"] } }
           }
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["since", "windy_ms", "gusty_ms", "leads"],
+      "description": "Hvor ofte svaret har truffet for alle startstedene (fc/src/fitlog.js): per ledetid (1 = kvelden før, 0 = samme morgen) og svar antall dager, dager med målt vind på stasjonen, dager med målt snitt over windy_ms eller kast over gusty_ms mellom day_hours, og dager det ble fløyet fra stedet. Kan mangle.",
+      "properties": {
+        "since": { "type": "string" },
+        "windy_ms": { "type": "number" },
+        "gusty_ms": { "type": "number" },
+        "leads": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["0", "1"],
+          "properties": { "0": { "$ref": "#/$defs/trackLead" }, "1": { "$ref": "#/$defs/trackLead" } }
         }
       }
     }

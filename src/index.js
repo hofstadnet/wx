@@ -596,6 +596,15 @@ export class WxApi extends WorkerEntrypoint {
     if (!this.env.FC) throw new Error('Varslene er ikke slått på');
     return this.env.FC.importFlyDays(sites);
   }
+
+  /**
+   * Antall piloter per startsted i Flylogg og dag, uten navn og pilot-id ([{ takeoff, days: [{ date, pilots }] }]), som
+   * fasit for hvor ofte «Kan det passe nå?» treffer. Sendes videre til varselmodulen (FcApi.importFitDays).
+   */
+  async importFitDays(list) {
+    if (!this.env.FC) throw new Error('Varslene er ikke slått på');
+    return this.env.FC.importFitDays(list);
+  }
 }
 
 // Kjører en fast jobb, logger utfallet og lagrer det i app_kv «job:<id>» for statussiden (src/status.js). En feil stopper

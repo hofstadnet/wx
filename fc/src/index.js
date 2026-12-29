@@ -16,6 +16,7 @@ import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } f
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
 import { siteFit } from './sitefit.js';
+import { logFit, checkFit, importFitDays, fitTrack } from './fitlog.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
 import { soundingAt } from './point.js';
 import { areaAhead } from './area.js';
@@ -75,6 +76,9 @@ async function runScheduled(env, now = Date.now()) {
     return buildOutlook(env, { now });
   });
   await runJob('fc-klaff', () => klaffJob(env, { now }));
+  // Etter Flyværet, så svaret lagres fra det samme varselet
+  await runJob('fc-fit-log', () => logFit(env, { now }));
+  await runJob('fc-fit-check', () => checkFit(env, { now }));
 }
 
 export class FcApi extends WorkerEntrypoint {
@@ -144,7 +148,27 @@ export class FcApi extends WorkerEntrypoint {
    */
   async siteFit(takeoff) {
     await ready(this.env.FC_DB);
-    return siteFit(this.env, takeoff);
+    const fit = await siteFit(this.env, takeoff);
+    if (!fit) return fit;
+    // Hvor godt svaret har truffet for alle stedene til nå (src/fitlog.js); feiler det, vises svaret uten
+    try { fit.track = await fitTrack(this.env.FC_DB); } catch { /* uten */ }
+    return fit;
+  }
+
+  /**
+   * Antall piloter per startsted og dag fra Flylogg, uten navn og pilot-id: [{ takeoff, days: [{ date, pilots }] }],
+   * siste døgn. Fasit for hvor ofte «Kan det passe nå?» treffer (src/fitlog.js).
+   */
+  async importFitDays(list) {
+    await ensureSchema(this.env.FC_DB);
+    return importFitDays(this.env.FC_DB, list);
+  }
+
+  /** Hvor ofte «Kan det passe nå?» har truffet siden since (YYYY-MM-DD), for alle stedene eller ett. */
+  async fitTrack(since = null, takeoff = null) {
+    if ((since != null && !DAY.test(String(since))) || (takeoff != null && !/^[a-z0-9-]{1,64}$/.test(String(takeoff)))) throw new RangeError('ugyldig');
+    await ensureSchema(this.env.FC_DB);
+    return fitTrack(this.env.FC_DB, { ...(since ? { since } : {}), takeoff });
   }
 
   /** Treffsikkerheten ved en stasjon (schema/v1/verify.json), for månedene fra og med since (YYYY-MM). */
