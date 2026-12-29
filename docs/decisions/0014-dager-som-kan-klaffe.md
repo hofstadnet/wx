@@ -29,4 +29,4 @@ vet ikke om de kunne ha klaffet.
 
 ## Følger
 - Flere steder kommer når sporanalysen i Flylogg er ferdig. Steder med få gode dager får ingen poeng.
-- Historikken fylles 20 dager per time og sted fra arkivet (40 kall), omtrent tre døgn per sted fra 2020.
+- Historikken fylles 20 dager per time og sted fra arkivet (40 kall), omtrent tre døgn per sted fra 2020. Hentingen stopper etter fem minutter i hver kjøring (endret 29.12.2026).

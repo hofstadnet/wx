@@ -88,6 +88,14 @@ inn, må Workeren publiseres på nytt (kjør `ci.yml` på main).
 Testvarsel: legg `app_kv` `notify:test` (hvilken som helst verdi) i databasen. Neste kontroll (min 13) sender én
 e-post merket TESTVARSEL og sletter nøkkelen.
 
+### Timesjobben i wx-fc
+
+Utløseren `23 * * * *` kjører jobbene i `fc/src/index.js` etter hverandre. Hver jobb får høyst seks minutter
+(`fc/src/runjob.js`). En jobb som går over, logges som `{"job": …, "error": "tidsfrist"}`, og de neste går likevel, for
+Workeren stoppes etter 15 minutter. Kall til arkivet for «dager som kan klaffe» stopper etter 30 s, og `fc-klaff` henter
+høyst fem minutter per time (`BUDGET_MS` i `fc/src/klaff.js`, `more: true` når noe står igjen til neste time). Til
+29.12.2026 brukte klaff hele kvarteret hver time uten å bli ferdig.
+
 ### Kvelden før om favorittene
 
 Samme adresse og binding brukes til e-posten kvelden før når en favorittstasjon ved et startsted kan passe i morgen

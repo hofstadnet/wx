@@ -5,6 +5,7 @@
 //   (src/verify.js). Hver del har egen feilhåndtering, og ingenting her kan stoppe innsamlingen i wx.
 // - Ut går bare RPC-en FcApi (service binding). Ingen adresse, ingen HTTP-API.
 
+import { runJob } from './runjob.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { ensureSchema } from './schema.js';
 import { syncPoints, collect, addDays, probeTrain, allModels } from './collect.js';
@@ -33,14 +34,6 @@ const modelId = (m) => modelApiId(m);
 // Skjemaet og modelloppsettet (fc_kv, src/models.js) før hvert kall
 const ready = async (db) => { await ensureSchema(db); await loadModels(db); };
 
-async function runJob(job, fn) {
-  try {
-    const r = await fn();
-    console.log(JSON.stringify({ job, ...(typeof r === 'object' && r ? r : { n: r }) }));
-  } catch {
-    console.log(JSON.stringify({ job, error: 'feil' }));
-  }
-}
 
 /** Én gang i døgnet: stedene fra wx, nye forsøk for steder som feilet, og dager uten målinger sjekkes igjen ukentlig. */
 const DAILY_V = 3;

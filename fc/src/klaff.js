@@ -104,7 +104,10 @@ export async function missingDays(db, site, today, limit) {
  * Jobben (hver time): terreng for nye steder, varselet for i morgen og i overmorgen fra dagens kjøring kl. 12 (når den
  * er i arkivet), og BACKFILL dager bakover per sted. Så læring og poeng.
  */
-export async function klaffJob(env, { now = Date.now(), fetcher = fetch, backfill = BACKFILL } = {}) {
+// Hentingen stopper etter BUDGET_MS, så resten av timesjobben og læringen rekker å gå. Det som står igjen, hentes neste time.
+export const BUDGET_MS = 5 * 60e3;
+export async function klaffJob(env, { now = Date.now(), fetcher = fetch, backfill = BACKFILL, budget = BUDGET_MS, clock = Date.now } = {}) {
+  const until = clock() + budget;
   const db = env.FC_DB, today = iso(now);
   const src = await readSource(db);
   if (!src) return { skipped: 'ingen kilde' };
@@ -115,8 +118,9 @@ export async function klaffJob(env, { now = Date.now(), fetcher = fetch, backfil
     await db.prepare('UPDATE fc_klaff_sites SET j = ?, i = ?, active = ? WHERE id = ?').bind(g?.j ?? null, g?.i ?? null, g ? 1 : 0, s.id).run();
   }
   const { results: sites } = await db.prepare('SELECT * FROM fc_klaff_sites WHERE active = 1 AND j IS NOT NULL').all();
-  let fetched = 0, failed = 0;
+  let fetched = 0, failed = 0, stopped = false;
   for (const s of sites) {
+    if (clock() >= until) { stopped = true; break; }
     const pt = { j: s.j, i: s.i };
     try {
       if (s.z0 == null) {
@@ -134,6 +138,7 @@ export async function klaffJob(env, { now = Date.now(), fetcher = fetch, backfil
       }
     } catch { failed++; }
     for (const d of await missingDays(db, s.id, today, backfill)) {
+      if (clock() >= until) { stopped = true; break; }
       try {
         const r = await fetchRun(src, pt, addDays(d, -1), 21, 27, { fetcher, env });
         await saveWx(db, s.id, d, 1, addDays(d, -1), dayFeatures(r, 0, s.z0), now);
@@ -150,7 +155,7 @@ export async function klaffJob(env, { now = Date.now(), fetcher = fetch, backfil
     if (await train(db, s, now)) trained++;
     await logScores(db, s.id, today, now);
   }
-  return { sites: sites.length, fetched, failed, trained };
+  return { sites: sites.length, fetched, failed, trained, ...(stopped ? { more: true } : {}) };
 }
 
 // ---------- Læringen ----------

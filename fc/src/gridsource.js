@@ -64,7 +64,8 @@ export function values(text, name) {
 async function get(fetcher, url, env) {
   const headers = {};
   if (env?.USER_AGENT) headers['User-Agent'] = env.USER_AGENT;
-  const r = await fetcher(url, { headers });
+  // Svarer ikke kilden, stopper kallet etter 30 s, så timesjobben ikke henger til Workeren stoppes etter 15 min
+  const r = await fetcher(url, { headers, signal: AbortSignal.timeout(30e3) });
   if (!r.ok) throw Object.assign(new Error('kilden ' + r.status), { status: r.status });
   return r.text();
 }
