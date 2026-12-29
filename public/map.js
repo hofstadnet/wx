@@ -1158,14 +1158,12 @@ export async function settled(wait = 10e3) {
   await ready;
   const t0 = Date.now();
   const busy = () => {
-    let loading = false, ov = 0;
-    map.eachLayer((l) => {
-      if (l instanceof L.GridLayer && l.isLoading?.()) loading = true;
-      if (l.options?.className?.includes('ov-layer')) ov += 1;
-    });
-    const want = [overlayLayer, fieldLayer, gridLayer].filter(Boolean).length;
-    // Et nytt lag som venter skjult på flisene (ov-wait), er ikke byttet inn ennå
-    return loading || ov > want || !!map.getContainer().querySelector('.ov-wait');
+    let loading = false;
+    map.eachLayer((l) => { if (l instanceof L.GridLayer && l.isLoading?.()) loading = true; });
+    // Et nytt prognoselag ligger skjult (ov-wait) til flisene er lastet og det er byttet inn (tileSwap), og et nytt
+    // kart fra modellfilene står over det gamle til bildet er lastet
+    const c = map.getContainer();
+    return loading || layersBusy() || !!c.querySelector('.ov-wait') || c.querySelectorAll('.grid-layer').length > 1;
   };
   await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
   while (busy() && Date.now() - t0 < wait) await new Promise((ok) => setTimeout(ok, 100));
