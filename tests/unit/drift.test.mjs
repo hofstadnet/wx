@@ -329,3 +329,23 @@ test('dagens måling tas igjen senere samme dag når kjøringen 03:51 ikke ble l
   assert.equal(await measureDue(db, at(10)), false);
   assert.equal(await measureDue(db, at(3) + 86400), true);
 });
+
+test('størrelsesmålingen teller de store tabellene i biter og får samme tall som en hel telling', async () => {
+  const { measure, rangeBounds } = await import('../../src/status.js');
+  const db = await memoryD1(); await ensureSchema(db);
+  for (let i = 0; i < 250; i++) await db.prepare("INSERT INTO stations (id, name, kind, lat, lon) VALUES (?, 'Test', 'official', 60, 10)").bind(`st-${String(i).padStart(3, '0')}`).run();
+  for (let i = 0; i < 250; i += 7) {
+    for (let h = 0; h < 3; h++) {
+      await db.prepare('INSERT INTO obs (station, time) VALUES (?, ?)').bind(`st-${String(i).padStart(3, '0')}`, 1000 + h).run();
+      await db.prepare('INSERT INTO obs_hour (station, hour) VALUES (?, ?)').bind(`st-${String(i).padStart(3, '0')}`, 3600 * h).run();
+    }
+  }
+  // Rader for en stasjon som er slettet, telles også
+  await db.prepare("INSERT INTO obs_hour (station, hour) VALUES ('zz-borte', 0)").run();
+  const b = await rangeBounds(db);
+  assert.equal(b.length, 3); assert.equal(b[0][0], ''); assert.equal(b[2][1], null);
+  const d = await measure(db, Date.parse('2027-01-05T03:51:00Z') / 1000);
+  assert.equal(d.obs, (await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n);
+  assert.equal(d.obsHour, (await db.prepare('SELECT COUNT(*) AS n FROM obs_hour').first()).n);
+  assert.equal(d.obsHour, 36 * 3 + 1);
+});
