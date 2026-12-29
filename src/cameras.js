@@ -21,6 +21,7 @@
 //   nærhet. Ved en annen stasjon enn sin egen får kameraet near_m (avstanden), og siden viser det som «I nærheten».
 //   Innenfor 500 m regnes det som stasjonens eget.
 // - Samme regel gjelder lista, siste bilde og tidslinja (isOpen, visibleCamera).
+// - Deling fra siden (kopier, last ned, GIF av tidslinja) bare når canShare: share i D1, ellers bare kameraer fra en liste.
 
 import { VISIBLE, viewerOf, visArgs } from './viewer.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -41,6 +42,12 @@ export const MODES = ['link', 'image'];
 
 const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 
+/**
+ * Om bildet kan deles fra siden: share = 1 eller 0 i D1 avgjør, ellers bare kameraer fra en kameraliste (source), som
+ * har åpne vilkår. Et kamera lagt inn for hånd (en eiers kamera) deles ikke før eieren har sagt ja og share er satt.
+ */
+export const canShare = (c) => (c.share === 1 ? true : c.share === 0 ? false : typeof c.source === 'string' && c.source !== '');
+
 /** En rad fra cameras til et kamera i datakontrakten (schema/v1/station.json, cameras). */
 export function toCamera(c) {
   const image = c.mode === 'image' && WEB(c.image_url) ? `/api/v1/cameras/${c.id}/image` : null;
@@ -49,6 +56,8 @@ export function toCamera(c) {
   return {
     // Bare når tidslinja er på: bildene de siste timene (GET /api/v1/cameras/<id>/shots)
     ...(image && keep ? { shots: `/api/v1/cameras/${c.id}/shots`, archive_h: keep } : {}),
+    // Bare når bildet kan deles fra siden (canShare): kopier, del, last ned og GIF av tidslinja
+    ...(image && canShare(c) ? { share: true } : {}),
     id: c.id,
     name: text(c.name, 60) || 'Webkamera',
     mode: image ? 'image' : 'link',
@@ -68,7 +77,7 @@ export async function camerasFor(db, rows) {
   let list;
   try {
     ({ results: list } = await db.prepare(
-      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m, archive_h, audience FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
+      'SELECT id, station, place, name, mode, page_url, image_url, credit, credit_url, refresh_s, lat, lon, near_m, archive_h, audience, share, source FROM cameras WHERE enabled = 1 ORDER BY sort, name').all());
   } catch { return new Map(); }
   const out = new Map();
   if (!list.length) return out;

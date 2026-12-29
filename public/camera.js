@@ -137,7 +137,7 @@ function openBig(s, c) {
     stop = cam.shots ? timeline(cam, fig, when, list, { at }) : null;
     const src = cam.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
     if (src) { src.href = cam.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
-    foot.replaceChildren(...[creditLine([cam]), src].filter(Boolean));
+    foot.replaceChildren(...[creditLine([cam]), src, cam.share ? shareBox(s, cam, fig, () => stop) : null].filter(Boolean));
   };
   let sw = null;
   if (cams.length > 1) {
@@ -166,6 +166,73 @@ function openBig(s, c) {
   document.body.append(dlg);
   dlg.showModal();
   close.focus();
+}
+
+// --- Del bildet (bare kameraer med share i API-et): kopier, del og last ned, og GIF av tidslinja (public/snap.js) ---
+const GIF_MAX = 36;
+/** Bildet med tid og kreditering rundt, som lerret. src er en blob-adresse eller bildet som vises. */
+// Tiden i bildet er fast (dato og klokkeslett), fordi «7 min siden» blir feil hos den som får bildet senere
+const fixedTime = (ms) => (ms == null ? '' : new Date(ms).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', ' kl.'));
+async function camCanvas(s, cam, src, at, { maxW = 1600, scale = 1 } = {}) {
+  const snap = await import('./snap.js');
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const w = Math.min(maxW, img.naturalWidth), h = Math.round((img.naturalHeight * w) / img.naturalWidth);
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(img, 0, 0, w, h);
+  return snap.framed(cv, {
+    title: `${s.placeName || s.name} · ${cam.name}`,
+    sub: fixedTime(at),
+    credit: cam.credit ? `Foto: ${cam.credit}` : '',
+    scale: scale * Math.max(1, w / 800),
+  });
+}
+/** Knappen «Del bildet» under det store bildet, med panelet for kopi, deling, nedlasting og GIF. */
+function shareBox(s, cam, fig, tl) {
+  const box = el('div', 'cam-share');
+  const open = el('button', 'chip-btn cam-share-btn', 'Del bildet');
+  open.type = 'button';
+  open.setAttribute('aria-expanded', 'false');
+  const panel = el('div', 'snap-inline cam-share-panel', null, el('p', 'snap-status'), el('div', 'snap-acts'),
+    el('p', 'quiet', 'Kopier legger bildet på utklippstavlen uten å lagre det, så du kan lime det inn i en chat. GIF kan ikke kopieres: bruk «Del …» eller last den ned.'));
+  panel.hidden = true;
+  panel.querySelector('.snap-status').setAttribute('role', 'status');
+  box.append(open, panel);
+  open.addEventListener('click', async () => {
+    const show = panel.hidden;
+    panel.hidden = !show;
+    open.setAttribute('aria-expanded', String(show));
+    if (!show) return;
+    const snap = await import('./snap.js');
+    const img = fig.querySelector('img.cam-img');
+    const t = tl()?.shots ? tl() : null;
+    snap.sharePanel(panel, {
+      what: `webkamera-${cam.id}`, title: `${cam.name}`,
+      gifLabel: 'Lag GIF av perioden',
+      make: async () => {
+        const at = t?.at?.() ?? tl()?.at?.() ?? (await imageFor(cam).catch(() => null))?.lm ?? null;
+        return snap.pngBlob(await camCanvas(s, cam, img.src, at));
+      },
+      makeGif: t && t.shots().length > 1 ? async (progress) => {
+        const all = t.shots();
+        // Høyst GIF_MAX bilder, jevnt fordelt over perioden, så fila holder seg liten nok til en chat
+        const n = Math.min(GIF_MAX, all.length);
+        const pick = [...new Set(Array.from({ length: n }, (_, i) => Math.round((i * (all.length - 1)) / Math.max(1, n - 1))))].map((i) => all[i]);
+        const frames = [];
+        for (const [i, x] of pick.entries()) {
+          progress(i + 1, pick.length);
+          const u = await t.load(x);
+          if (!u) continue;
+          frames.push(await camCanvas(s, cam, u, Date.parse(x.at), { maxW: 640 }));
+        }
+        if (!frames.length) throw new Error('fikk ikke hentet bildene');
+        return snap.gifBlob(frames, { delay: 400, last: 1500 });
+      } : null,
+    }).run('png');
+  });
+  return box;
 }
 
 // Tidslinja i det store bildet (kameraer med lagring, c.shots): en glidebryter fra det eldste bildet til nå, knapper for
@@ -294,6 +361,9 @@ function timeline(c, fig, when, host, { at: wantAt = null } = {}) {
   const stop = () => { alive = false; halt(); for (const p of got.values()) p.then((u) => u && URL.revokeObjectURL(u)); };
   // Tidspunktet som vises, eller null for bildet nå (brukes når kameraet byttes)
   stop.at = () => (cur >= 0 && cur < last() ? Date.parse(shots[cur].at) : null);
+  // Bildene i perioden som vises (til GIF-en), og henting av ett av dem som blob-adresse
+  stop.shots = () => shots.slice();
+  stop.load = (x) => { const i = shots.indexOf(x); return i < 0 ? Promise.resolve(null) : load(i); };
   return stop;
 }
 

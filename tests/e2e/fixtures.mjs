@@ -13,7 +13,7 @@ export function stations(now = Date.now()) {
   });
   return [
     st('testfjell', 'Testfjellet', { cameras: [
-      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', shots: '/api/v1/cameras/kam-a/shots', archive_h: 24, page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
+      { id: 'kam-a', name: 'Mot vest', mode: 'image', image: '/api/v1/cameras/kam-a/image', shots: '/api/v1/cameras/kam-a/shots', archive_h: 24, page_url: 'https://kamera.example.invalid/a', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600, share: true },
       { id: 'kam-b', name: 'Mot øst', mode: 'image', image: '/api/v1/cameras/kam-b/image', page_url: 'https://kamera.example.invalid/b', credit: 'Testkameraeieren', credit_url: 'https://kamera.example.invalid/', refresh_s: 600 },
     ] }),
     st('feilstasjon', 'Feilfjellet', { lat: 61.3, lon: 9.6 }),

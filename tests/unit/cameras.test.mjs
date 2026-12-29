@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { putStation, stations } from '../../src/api.js';
-import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot } from '../../src/cameras.js';
+import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot, canShare } from '../../src/cameras.js';
 import { memoryD1 } from './helpers.mjs';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
@@ -350,4 +350,15 @@ test('kameraer som sier image/jpg eller octet-stream: typen tas fra bytene', asy
     assert.equal(r.status, 200, type);
     assert.equal(r.headers.get('Content-Type'), 'image/jpeg');
   }
+});
+
+test('deling av bildet: share i databasen avgjør, ellers bare kameraer fra en kameraliste, og bare med bilde', () => {
+  const img = { id: 'k', name: 'K', mode: 'image', image_url: 'https://x.example.invalid/a.jpg' };
+  assert.equal(canShare({}), false, 'lagt inn for hånd: ikke før eieren har sagt ja');
+  assert.equal(canShare({ source: 'liste-a' }), true);
+  assert.equal(canShare({ source: 'liste-a', share: 0 }), false);
+  assert.equal(canShare({ share: 1 }), true);
+  assert.equal(toCamera(img).share, undefined);
+  assert.equal(toCamera({ ...img, share: 1 }).share, true);
+  assert.equal(toCamera({ ...img, mode: 'link', source: 'liste-a' }).share, undefined, 'bare lenke: ingenting å dele');
 });
