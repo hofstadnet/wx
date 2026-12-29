@@ -117,3 +117,30 @@ test('siteFit for et startsted følger kontrakten, og ukjente steder gir null', 
   await assert.rejects(() => siteFit(env, '../x', { now }), RangeError);
   assert.ok(schema({ ...r, hours: [], verdict: verdictOf([]) }), 'tomt svar');
 });
+
+test('fitAt: et eget startsted får varselet fra nærmeste punkt og retningene fra stedet', async () => {
+  const { fitAt, cleanSectors } = await import('../../fc/src/sitefit.js');
+  const db = await memoryD1(); await ensureSchema(db);
+  const now = Date.UTC(2026, 6, 1, 4);
+  await db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, kind, active, done_to, back_to, added_at)
+    VALUES ('st-naer', 61.02, 10, 300, 'station', 1, '2026-07-01', '2026-07-01', 0)`).run();
+  const time = [], w = [], g = [], d = [], t = [], td = [], c = [], p = [];
+  for (let i = -24; i < 72; i++) { time.push(new Date(now + i * 3600e3).toISOString().slice(0, 16)); w.push(3); g.push(6); d.push(40); t.push(14); td.push(5); c.push(20); p.push(0); }
+  await db.prepare('INSERT INTO fc_ahead (point, at, data) VALUES (?1, ?2, ?3)').bind('st-naer', Math.floor(now / 1000) - 60,
+    JSON.stringify({ time, models: { modell_a: { w, g, d, t, td, c, p } } })).run();
+  const env = { FC_DB: db }, fetcher = async () => { throw new Error('skal ikke hentes'); };
+  const ne = await fitAt(env, { lat: 61, lon: 10, elevation_m: 600, sectors: [{ from: 0, to: 90 }] }, { now, fetcher });
+  assert.ok(schema(ne), JSON.stringify(schema.errors));
+  assert.equal(ne.takeoff, null);
+  assert.equal(ne.near_km, 2.2);
+  assert.equal(ne.elevation_m, 600);
+  assert.equal(ne.verdict.state, 'yes', 'vind fra NØ passer retningen NØ');
+  const sw = await fitAt(env, { lat: 61, lon: 10, sectors: [{ from: 180, to: 270 }] }, { now, fetcher });
+  assert.equal(sw.verdict.state, 'no');
+  assert.equal(sw.verdict.reason, 'dir');
+  assert.equal(await fitAt(env, { lat: 62, lon: 10, sectors: [{ from: 0, to: 90 }] }, { now, fetcher }), null, 'ingen punkter innen 10 km');
+  await assert.rejects(() => fitAt(env, { lat: 61, lon: 10, sectors: [] }, { now }), RangeError);
+  await assert.rejects(() => fitAt(env, { lat: 'x', lon: 10, sectors: [{ from: 0, to: 90 }] }, { now }), RangeError);
+  assert.equal(cleanSectors([{ from: 0, to: 400 }]), null);
+  assert.deepEqual(cleanSectors([{ from: 10.4, to: 50, quality: 'x' }]), [{ from: 10, to: 50, quality: 'good' }]);
+});

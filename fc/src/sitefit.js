@@ -100,6 +100,12 @@ export async function siteFit(env, takeoff, { now = Date.now(), fetcher } = {}) 
   let sectors = null;
   try { sectors = JSON.parse(p.sectors); } catch { /* ugyldig */ }
   if (!Array.isArray(sectors) || !sectors.length) return null;
+  return fitFor(env, p, { sectors, elevation_m: p.elevation_m, takeoff: String(takeoff), now, fetcher });
+}
+
+/** Svaret med varselet og rettingen for punktet p, og retningene og høyden for stedet. */
+async function fitFor(env, p, { sectors, elevation_m, takeoff, now, fetcher, extra = {} }) {
+  const db = env.FC_DB;
   await loadModels(db, now);
   const hours = await ahead(env, p.id, { now, ...(fetcher ? { fetcher } : {}) });
   const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
@@ -107,8 +113,44 @@ export async function siteFit(env, takeoff, { now = Date.now(), fetcher } = {}) 
     WHERE point = ?1 AND month >= ?2 GROUP BY model, lead_d, var`).bind(p.id, since).all();
   const bias = {};
   for (const [m, x] of Object.entries(biasOf(v))) bias[contractName(m)] = x;
-  const list = fitHours({ ...p, sectors }, hours, bias, now);
+  const list = fitHours({ lat: p.lat, lon: p.lon, sectors, elevation_m }, hours, bias, now);
   const issued = hours.reduce((a, h) => (h.issued > a ? h.issued : a), '');
-  return { v: VERSION, takeoff: String(takeoff), generated: iso(now), issued: issued || null, elevation_m: p.elevation_m ?? null,
-    sectors, limits: LIMITS, day_hours: DAY_HOURS, span_h: SPAN_H, hours: list, verdict: verdictOf(list) };
+  return { v: VERSION, takeoff, generated: iso(now), issued: issued || null, elevation_m: elevation_m ?? null,
+    sectors, limits: LIMITS, day_hours: DAY_HOURS, span_h: SPAN_H, hours: list, verdict: verdictOf(list), ...extra };
+}
+
+// Et eget startsted: varselet fra nærmeste punkt innen NEAR_KM, med retningene og høyden fra stedet
+export const NEAR_KM = 10;
+const km = (a, b) => {
+  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r;
+  return Math.sqrt(x * x + y * y) * 6371;
+};
+
+/** Retningene fra Flylogg: [{ from, to, quality }] i hele grader, høyst 16, ellers null. */
+export function cleanSectors(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 16) return null;
+  const out = [];
+  for (const x of list) {
+    const from = Number(x?.from), to = Number(x?.to);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || from > 360 || to < 0 || to > 360) return null;
+    out.push({ from: Math.round(from), to: Math.round(to), quality: x.quality === 'marginal' ? 'marginal' : 'good' });
+  }
+  return out;
+}
+
+/**
+ * Svaret for en posisjon som ikke er et startsted i Flyværet (egne startsteder i Flylogg): samme regel og varsel som
+ * siteFit, fra nærmeste punkt innen NEAR_KM. null når ingen punkter er nær nok. Posisjonen lagres ikke.
+ */
+export async function fitAt(env, { lat, lon, elevation_m = null, sectors } = {}, { now = Date.now(), fetcher } = {}) {
+  lat = Number(lat); lon = Number(lon);
+  const sec = cleanSectors(sectors), ele = elevation_m == null ? null : Number(elevation_m);
+  if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180) || !sec || (ele != null && !(ele > -100 && ele < 9000))) throw new RangeError('ugyldig');
+  const db = env.FC_DB, d = NEAR_KM / 111, dl = d / Math.max(0.1, Math.cos((lat * Math.PI) / 180));
+  const { results } = await db.prepare(`SELECT id, lat, lon, elevation_m FROM fc_points WHERE active = 1
+    AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4`).bind(lat - d, lat + d, lon - dl, lon + dl).all();
+  const p = results.map((x) => ({ ...x, km: km({ lat, lon }, x) })).filter((x) => x.km <= NEAR_KM).sort((a, b) => a.km - b.km)[0];
+  if (!p) return null;
+  // Uten høyde for stedet brukes høyden på punktet, så skybasen kan sjekkes
+  return fitFor(env, p, { sectors: sec, elevation_m: ele ?? p.elevation_m, takeoff: null, now, fetcher, extra: { near_km: Math.round(p.km * 10) / 10 } });
 }
