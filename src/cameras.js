@@ -23,7 +23,7 @@
 // - Samme regel gjelder lista, siste bilde og tidslinja (isOpen, visibleCamera).
 // - Deling fra siden (kopier, last ned, GIF av tidslinja) bare når canShare: share i D1, ellers bare kameraer fra en liste.
 
-import { VISIBLE, viewerOf, visArgs } from './viewer.js';
+import { VISIBLE, viewerOf, visArgs, shareOk } from './viewer.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -43,13 +43,13 @@ export const MODES = ['link', 'image'];
 const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 
 /**
- * Om bildet kan deles fra siden: share = 1 eller 0 i D1 avgjør, ellers bare kameraer fra en kameraliste (source), som
+ * Om bildet kan deles fra siden: share = 1 (alle), 2 (VIP og høyere) eller 0 i D1 avgjør, ellers bare kameraer fra en kameraliste (source), som
  * har åpne vilkår. Et kamera lagt inn for hånd (en eiers kamera) deles ikke før eieren har sagt ja og share er satt.
  */
-export const canShare = (c) => (c.share === 1 ? true : c.share === 0 ? false : typeof c.source === 'string' && c.source !== '');
+export const canShare = (c, v = null) => shareOk(c.share, v, typeof c.source === 'string' && c.source !== '');
 
 /** En rad fra cameras til et kamera i datakontrakten (schema/v1/station.json, cameras). */
-export function toCamera(c) {
+export function toCamera(c, v = null) {
   const image = c.mode === 'image' && WEB(c.image_url) ? `/api/v1/cameras/${c.id}/image` : null;
   const refresh = Number.isInteger(c.refresh_s) && c.refresh_s > 0 ? c.refresh_s : null;
   const keep = archiveHours(c);
@@ -57,7 +57,7 @@ export function toCamera(c) {
     // Bare når tidslinja er på: bildene de siste timene (GET /api/v1/cameras/<id>/shots)
     ...(image && keep ? { shots: `/api/v1/cameras/${c.id}/shots`, archive_h: keep } : {}),
     // Bare når bildet kan deles fra siden (canShare): kopier, del, last ned og GIF av tidslinja
-    ...(image && canShare(c) ? { share: true } : {}),
+    ...(image && canShare(c, v) ? { share: true } : {}),
     id: c.id,
     name: text(c.name, 60) || 'Webkamera',
     mode: image ? 'image' : 'link',
@@ -73,7 +73,7 @@ export function toCamera(c) {
  * Kameraene som er slått på, per stasjon: Map(stasjons-id → [kamera]). rows er stasjonene (med id og place) som
  * brukeren ser. Et kamera uten side og uten bilde hoppes over, fordi det ikke er noe å vise.
  */
-export async function camerasFor(db, rows) {
+export async function camerasFor(db, rows, v = null) {
   let list;
   try {
     ({ results: list } = await db.prepare(
@@ -81,7 +81,7 @@ export async function camerasFor(db, rows) {
   } catch { return new Map(); }
   const out = new Map();
   if (!list.length) return out;
-  const cams = list.filter((c) => ID.test(String(c.id))).map((c) => ({ ...c, out: toCamera(c) }))
+  const cams = list.filter((c) => ID.test(String(c.id))).map((c) => ({ ...c, out: toCamera(c, v) }))
     .filter((c) => c.out.image || c.out.page_url);
   const fixed = cams.filter((c) => c.station || c.place);
   const add = (id, cam) => { const l = out.get(id) || []; if (l.length < 12 && !l.some((x) => x.id === cam.id)) l.push(cam); out.set(id, l); };

@@ -361,4 +361,25 @@ test('deling av bildet: share i databasen avgjør, ellers bare kameraer fra en k
   assert.equal(toCamera(img).share, undefined);
   assert.equal(toCamera({ ...img, share: 1 }).share, true);
   assert.equal(toCamera({ ...img, mode: 'link', source: 'liste-a' }).share, undefined, 'bare lenke: ingenting å dele');
+  // share 2: bare VIP og høyere (rettigheten «private») og eieren
+  assert.equal(canShare({ share: 2 }), false);
+  assert.equal(canShare({ share: 2 }, { owner: false, priv: false }), false, 'Basic og Premium');
+  assert.equal(canShare({ share: 2 }, { owner: false, priv: true }), true, 'VIP');
+  assert.equal(canShare({ share: 2 }, { owner: true, priv: true }), true, 'eieren');
+  assert.equal(toCamera({ ...img, share: 2 }, { owner: false, priv: false }).share, undefined);
+  assert.equal(toCamera({ ...img, share: 2 }, { owner: false, priv: true }).share, true);
+});
+
+test('deling av stasjonen: share false i svaret bare når brukeren ikke kan dele', async () => {
+  const { shareOk } = await import('../../src/viewer.js');
+  const { toStation } = await import('../../src/contract.js');
+  const basic = { owner: false, priv: false }, vip = { owner: false, priv: true };
+  assert.equal(shareOk(null, basic, true), true);
+  assert.equal(shareOk(2, basic, true), false);
+  assert.equal(shareOk(2, vip, true), true);
+  assert.equal(shareOk(0, vip, true), false);
+  const row = { id: 'st-1', name: 'Teststasjon', kind: 'mast', visibility: 'vip' };
+  assert.equal(toStation({ ...row, share_ok: false }).share, false);
+  assert.equal('share' in toStation({ ...row, share_ok: true }), false);
+  assert.equal('share' in toStation(row), false);
 });

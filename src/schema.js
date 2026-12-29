@@ -186,9 +186,12 @@ const COLUMNS = [
   ['cameras', 'archive_h', 'INTEGER NOT NULL DEFAULT 0'],
   // Hvem som ser kameraet: 'station' (følger stasjonen) eller 'all' (alle innloggede, bare etter ja fra eieren)
   ['cameras', 'audience', "TEXT NOT NULL DEFAULT 'station'"],
-  // Om bildet kan deles fra siden (kopieres, lastes ned, GIF): 1 ja, 0 nei, NULL = ja bare for kameraer fra en
+  // Om bildet kan deles fra siden (kopieres, lastes ned, GIF): 1 ja, 0 nei, 2 bare VIP og høyere, NULL = ja bare for kameraer fra en
   // kameraliste (source), som har åpne vilkår. Kameraer lagt inn for hånd (en eiers kamera) deles ikke før eieren har sagt ja.
   ['cameras', 'share', 'INTEGER'],
+  // Om bilder av stasjonen (grafer, kart) kan deles fra siden: 0 nei, 1 ja, 2 bare VIP og høyere, NULL = ja når
+  // stasjonen ikke er bare for eieren (src/viewer.js, shareOk)
+  ['stations', 'share', 'INTEGER'],
 ];
 
 // Indekser som bruker kolonner fra COLUMNS, så de lages etter dem. Uten dem leser jobbene hele tabeller i hvert kall:

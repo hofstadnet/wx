@@ -108,6 +108,10 @@
       ],
       "description": "owner = bare eieren ser stasjonen, vip = de med rettigheten private (VIP og Admin i Konto), all = alle med tilgang"
     },
+    "share": {
+      "const": false,
+      "description": "Bare med når brukeren ikke kan dele bilder av stasjonen fra siden (grafer, kart). stations.share i databasen: 0 aldri, 2 bare VIP og høyere."
+    },
     "area": {
       "type": [
         "string",
