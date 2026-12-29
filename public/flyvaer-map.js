@@ -72,3 +72,19 @@ export function updateAreaMap(data, picked) {
   last = { data, picked };
   if (ctx) draw(data, picked);
 }
+
+/**
+ * Kartet med merkene og sirkelen som bilde (public/snap.js): kopier, del og last ned. title er dagen og området som
+ * velges i lista. Bare startsteder og modellandeler er med, ingen stasjoner.
+ */
+export async function shareAreaMap(panel, { title, sub }) {
+  const snap = await import('./snap.js');
+  const { snapCredit } = await import('./map.js');
+  snap.sharePanel(panel, {
+    what: 'flyvaer', title: 'Flyvær',
+    make: async () => {
+      const cv = await snap.paintMap(ctx.map.getContainer(), { scale: 2 });
+      return snap.pngBlob(snap.framed(cv, { title, sub, note: 'Tallet er beste andel av timene med dagslys innenfor grensene. Modell, ikke måling: se på målingene og vurder selv.', credit: snapCredit(), scale: 2 }));
+    },
+  }).run('png');
+}

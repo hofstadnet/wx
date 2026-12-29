@@ -1081,4 +1081,7 @@ body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-
 .snap-inline { margin: 8px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); }
 /* Del bildet fra webkameraet (public/camera.js, shareBox) */
 .cam-share { margin-top: 8px; width: 100%; }
+.chart-share { font-size: 13px; }
+.chart-title:not(:has(.chart-wide)) .chart-share { margin-left: auto; }
+.chart-share-panel { margin: 8px 4px 0; }
 .cam-share .snap-inline { margin-top: 8px; }
