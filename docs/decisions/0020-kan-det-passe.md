@@ -22,9 +22,9 @@ sammendraget per startsted og dag (uten navn) som fasit:
 1. **Én regel.** «Kan det passe nå?» (`fc/src/sitefit.js`, `FcApi.siteFit`, `WxApi.takeoffFit`) bruker `hourFit`,
    sektorene, rettingen for kjent feil og timene (dagslys mellom 10 og 18 norsk tid) fra Flyvær. Endres grensene, endres
    begge.
-2. **Kastregelen:** kast høyst 8 m/s er innenfor, mellom 8 og 10 teller halvt (som gul sektor), over 10 stopper.
-   Forskjellen mot snittvinden er tatt ut av varselvurderingen. Målt vind nå (`src/produkt.js`) beholder den, fordi
-   målte kast er noe annet enn modellenes.
+2. **Kastregelen:** kast høyst 8 m/s er innenfor, mellom 8 og 10 teller halvt (som gul sektor), over 10 stopper, og
+   kast mer enn 6 over snittvinden stopper (var 3). Målt vind nå (`src/produkt.js`) beholder 3, fordi målte kast er
+   noe annet enn modellenes.
 3. **Svaret per time** er snittet av modellene: minst 0,6 er «kan passe», minst 0,3 «kan være vanskelig», ellers
    «passer trolig ikke», med det som oftest stopper. Samlet: «kan passe» bare med minst tre timer på rad.
 4. **Ordene** er «kan passe», «kan være vanskelig» og «passer trolig ikke», alltid med grunnen, og aldri at det er
@@ -33,9 +33,17 @@ sammendraget per startsted og dag (uten navn) som fasit:
    de samme tilgangene som før, og sendes aldri hit.
 
 ## Prøven med den nye regelen
-Samme arkiv, samme dager: «kan passe» 201 dager (17 av de 18 flydagene), «kan være vanskelig» 218 (1), «passer trolig
-ikke» 255 (0). Ingen dag regelen sa «passer trolig ikke» om, ble fløyet. De fleste dagene som kan passe, flyr ingen
-på akkurat det stedet, så andelen fløyne dager er ikke et mål på hvor godt den treffer.
+Samme arkiv og dager (674), med målt vind på stasjonen midt på dagen (10–18) som kontroll der den finnes:
+
+| Regel | «Kan passe» | Av dem fløyet | Målt vind over 8 m/s | Målt kast over 12 m/s | Flydager sagt «passer trolig ikke» |
+|---|---|---|---|---|---|
+| Gammel (kast ≤8 og ≤3 over) | 47 | 2 | 0 av 27 | 0 av 27 | 4 av 18 |
+| Uten spenn (først prøvd) | 201 | 17 | 7 av 116 | 3 av 116 | 0 av 18 |
+| **Valgt: ≤6 over snittet** | 189 | 15 | 4 av 110 | 1 av 110 | 0 av 18 |
+
+Uten noen grense for spennet slapp regelen gjennom flere dager med målt sterk vind, så den ble strammet inn til 6.
+Grensen 5 ga 2 av 97, men tok bort to flydager til. De fleste dagene som kan passe, flyr ingen på akkurat det stedet,
+så andelen fløyne dager er ikke et mål på hvor godt den treffer.
 
 ## Konsekvenser
 - Flyvær blir litt mindre strengt på kast, og flere dager får timer innenfor grensene. Det er det prøven viser er riktig.

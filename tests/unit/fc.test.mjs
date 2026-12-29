@@ -349,16 +349,17 @@ test('manglende kast, nedbør, skybase eller retning gir ukjent, aldri innenfor 
   assert.ok(hourFit(full, { sectors: p.sectors, elevation: null }).why.includes('unknown'), 'ukjent høyde');
 });
 
-test('kastgrensene: høyst 8 m/s, opp til 10 teller halvt, og forskjellen mot snittet stopper ikke', () => {
+test('kastgrensene: høyst 8 m/s, opp til 10 teller halvt, og høyst 6 over snittet', () => {
   const p = { sectors: [{ from: 200, to: 280, quality: 'good' }], elevation: 500 };
   const h = (w, g) => hourFit({ wind_ms: w, gust_ms: g, dir_deg: 240, precip_mm: 0, cloudbase_m: 1500 }, p);
   assert.equal(LIMITS.GUST_MAX, 8);
   assert.equal(LIMITS.GUST_HARD, 10);
-  assert.equal(LIMITS.GUST_SPREAD, undefined);
+  assert.equal(LIMITS.GUST_SPREAD, 6);
   assert.equal(h(3, 8.1).ok, 0.5, '8,1 m/s kast teller halvt');
   assert.deepEqual(h(3, 8.1).soft, ['gust']);
   assert.deepEqual(h(3, 10.1).why, ['gust'], 'over 10 m/s stopper');
-  assert.equal(h(2, 7.5).ok, 1, '5,5 over snittet stopper ikke lenger');
+  assert.equal(h(2, 7.5).ok, 1, '5,5 over snittet er innenfor');
+  assert.deepEqual(h(1, 7.5).why, ['gust'], '6,5 over snittet stopper');
   assert.equal(h(3, 6).ok, 1);
 });
 

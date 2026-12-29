@@ -52,8 +52,9 @@ test('gul sektor eller kast mellom 8 og 10 gir «kan være vanskelig», over 10 
   assert.equal(g.state, 'maybe');
   assert.equal(g.reason, 'gust');
   assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { gust: 11 }), {}, NOW)).state, 'no');
-  // Store kast over snittet stopper ikke lenger: 2 m/s og kast 7,5
+  // Kast 5,5 over snittet er innenfor, 6,5 stopper
   assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { wind: 2, gust: 7.5 }), {}, NOW)).state, 'yes');
+  assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { wind: 1, gust: 7.5 }), {}, NOW)).state, 'no');
 });
 
 test('modellene uenige: halvparten gir «kan være vanskelig»', () => {
