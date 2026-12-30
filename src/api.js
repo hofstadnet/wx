@@ -257,7 +257,7 @@ export async function feeds(db) {
   return results;
 }
 
-/** Én kilde med alt innsamleren trenger, for testknappen. */
+/** Én kilde med alt innsamleren trenger, for test eller manuell henting. */
 export async function feedForTest(db, id) {
   if (!ID.test(id)) throw new RangeError('ugyldig id');
   await ensureSchema(db);

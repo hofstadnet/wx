@@ -50,6 +50,10 @@
             <button type="button" id="fetch-clear">Nullstill</button>
           </div>
           <div class="fetch-row">
+            <button type="button" id="fetch-now" disabled aria-describedby="fetch-hint">Hent nå</button>
+            <span id="fetch-hint" class="quiet"></span>
+          </div>
+          <div class="fetch-row">
             <select id="fetch-time" aria-label="Pauselengde">
               <option value="-1">Til jeg starter igjen</option>
               <option value="3600">1 time</option><option value="21600">6 timer</option>
@@ -68,6 +72,7 @@
             </div>
           </details>
           <p id="fetch-msg" role="status">Henter oversikt …</p>
+          <img id="fetch-preview" alt="" hidden>
           <div id="fetch-results"></div>
           <button type="button" id="fetch-more" hidden>Vis flere</button>
         </fieldset>

@@ -1,5 +1,6 @@
 // Eierens oversikt. En rad er én uavhengig henting, også når den gir mange stasjoner.
 import { ensureSchema } from './schema.js';
+import { FEED_READY, CAMERA_READY } from './schedule.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const images = "mode = 'image' AND image_url IS NOT NULL";
@@ -9,13 +10,13 @@ export async function collection(db) {
   const { results: rows } = await db.prepare(`
     SELECT 'feeds' AS kind, f.id AS id, f.station, s.name AS name, s.sensor, COALESCE(NULLIF(s.place,''),s.id) AS place,
            COALESCE(p.label,f.source,s.source,s.credit,f.format) AS provider, f.format, f.enabled,
-           f.pause_until, f.fetch_group, f.next_at, f.fails, f.last_obs, f.last_at
+           f.pause_until, f.fetch_group, f.next_at, f.fails, f.last_obs, f.last_at, ${FEED_READY} AS manual_at
     FROM feeds f LEFT JOIN stations s ON s.id = f.station
     LEFT JOIN sources p ON p.id = COALESCE(f.source,s.source)
     UNION ALL
     SELECT 'cameras', c.id, c.station, c.name, s.name, COALESCE(NULLIF(c.place,''),NULLIF(s.place,''),s.id),
            COALESCE(p.label,c.credit,c.source), NULL, c.enabled, c.pause_until, c.fetch_group,
-           c.retry_at, c.image_fails, NULL, NULLIF(c.archive_at,0)
+           c.retry_at, c.image_fails, NULL, NULLIF(c.archive_at,0), ${CAMERA_READY}
     FROM cameras c LEFT JOIN stations s ON s.id = c.station LEFT JOIN sources p ON p.id = c.source
     WHERE c.mode = 'image' AND c.image_url IS NOT NULL
     ORDER BY kind DESC, name, id`).all();

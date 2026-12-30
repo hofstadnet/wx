@@ -1,5 +1,6 @@
 // Bare eieren. Filtrering er lokal, og en endring gjelder bare de valgte radene.
 import { $, el, fmtTime, get, send } from './lib.js';
+import { traceparent } from './trace.js';
 
 export function initCollection(refreshFeeds) {
   const field = (key) => $('#fetch-' + key);
@@ -11,7 +12,26 @@ export function initCollection(refreshFeeds) {
   const state = (r) => paused(r) ? 'paused' : r.enabled ? 'on' : 'off';
   const describe = (r) => [r.name || (r.station === '*' ? 'Felleskilde' : r.station), r.sensor,
     r.kind === 'feeds' ? 'Værstasjon' : 'Webkamera', r.id].filter(Boolean).join(' · ');
-  const say = (text) => { field('msg').textContent = text; };
+  const say = (text, image = null) => {
+    field('msg').textContent = text;
+    const preview = field('preview');
+    if (preview.src) URL.revokeObjectURL(preview.src);
+    preview.hidden = !image;
+    if (image) { preview.src = URL.createObjectURL(image); preview.alt = text; }
+    else preview.removeAttribute('src');
+  };
+
+  let timer;
+  function manualButton() {
+    clearTimeout(timer);
+    const r = selected.size === 1 && selected.values().next().value;
+    const wait = r && r.manual_at - now();
+    const hint = !r ? 'Velg én henting for å hente nå.' : !r.enabled ? 'Hentingen er slått av.'
+      : paused(r) ? 'Gjenoppta hentingen først.' : wait > 0 ? 'Vent ' + (wait < 60 ? wait + ' sek.' : Math.ceil(wait / 60) + ' min.') : '';
+    field('now').disabled = busy || !!hint;
+    field('hint').textContent = hint;
+    if (r && r.enabled && !paused(r) && wait > 0) timer = setTimeout(manualButton, wait < 60 ? 1000 : Math.min(60, wait - 59) * 1000);
+  }
 
   function options(key, label, values) {
     const select = field(key), before = select.value;
@@ -30,13 +50,14 @@ export function initCollection(refreshFeeds) {
     field('resume').disabled = !items.some(paused);
     field('save').disabled = !n || !field('label').value.trim();
     field('remove').disabled = !items.some((r) => r.fetch_group);
+    manualButton();
   }
 
   function item(r) {
     const check = el('input');
     check.type = 'checkbox';
     check.checked = selected.has(r);
-    check.onchange = () => { if (check.checked) selected.add(r); else selected.delete(r); count(); };
+    check.onchange = () => { say(''); if (check.checked) selected.add(r); else selected.delete(r); count(); };
     const text = el('span', null, null, el('strong', null, describe(r)));
     text.append(el('span', null, [r.provider, r.place, r.format, r.fetch_group].filter(Boolean).join(' · ')));
     if (r.station === '*') text.append(el('span', 'held', 'Felles henting for flere stasjoner'));
@@ -46,7 +67,7 @@ export function initCollection(refreshFeeds) {
     if (r.last_at) info.push('Siste forsøk ' + fmtTime(r.last_at));
     if (r.fails) info.push(r.fails + ' feil på rad');
     if (r.enabled && r.pause_until !== -1 && r.next_at > now() && r.next_at > r.pause_until) {
-      info.push('Tidligst ' + fmtTime(r.next_at));
+      info.push('Neste automatiske forsøk tidligst ' + fmtTime(r.next_at));
     }
     text.append(el('span', paused(r) || r.fails ? 'held' : '', info.join(' · ')));
     return el('label', 'fetch-item', null, check, text);
@@ -71,6 +92,7 @@ export function initCollection(refreshFeeds) {
     busy = on;
     field('controls').disabled = on;
     field('refresh').disabled = on;
+    manualButton();
   }
   async function reload() {
     const data = await get('api/admin/collection');
@@ -89,6 +111,46 @@ export function initCollection(refreshFeeds) {
     try { await reload(); say(''); }
     catch { rows = []; filter(); say('Kunne ikke hente oversikten. Prøv å oppdatere.'); }
     finally { lock(false); }
+  }
+  async function fetchNow() {
+    if (busy || field('now').disabled || selected.size !== 1) return;
+    const [row] = selected, { kind, id } = row;
+    if (row.station === '*' && !confirm('Hente nå for alle stasjonene i denne felleshentingen?')) return;
+    lock(true);
+    say('Henter ' + describe(row) + ' …');
+    let message, image;
+    try {
+      const res = await fetch('api/admin/collection/now', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error',
+        headers: { 'Content-Type': 'application/json', traceparent: traceparent() }, body: JSON.stringify({ kind, id }),
+      });
+      if (res.ok && res.headers.get('Content-Type')?.startsWith('image/')) {
+        image = await res.blob();
+        message = 'Bilde hentet uten arkivering.';
+      } else {
+        const data = await res.json();
+        const labels = { new: kind === 'feeds' ? 'Nye målinger lagret.' : 'Nytt bilde arkivert.',
+          same: 'Ingen nye data.', old: 'Bildet er for gammelt til å arkiveres.', error: 'Hentingen feilet. Se ventetiden.' };
+        message = res.ok ? labels[data.result] : data.error;
+      }
+    } catch { /* Oppdater status uten å sende en ny henting. */ }
+    try {
+      await reload();
+      const current = matches.find((r) => r.kind === kind && r.id === id);
+      if (current) {
+        selected.add(current);
+        limit = Math.max(limit, matches.indexOf(current) + 1);
+        render();
+      }
+    } catch {
+      rows = [];
+      filter();
+      message = (message || '') + ' Oppdater oversikten for å se siste status.';
+    } finally {
+      say(describe(row) + ' · ' + (message || 'Ukjent resultat. Kontroller siste forsøk.'), image);
+      lock(false);
+    }
+    if (kind === 'feeds') await refreshFeeds().catch(() => {});
   }
   async function change(update, action) {
     const affected = [...selected].filter((r) => update.group !== undefined || (update.seconds === 0 ? paused(r) : r.enabled && !paused(r)));
@@ -116,11 +178,13 @@ export function initCollection(refreshFeeds) {
   field('clear').onclick = () => { for (const k of filters) field(k).value = ''; say(''); filter(); };
   field('label').oninput = count;
   field('all').onchange = () => {
+    say('');
     selected.clear();
     if (field('all').checked) for (const r of matches) selected.add(r);
     render();
   };
   field('more').onclick = () => { limit += 40; render(); };
+  field('now').onclick = fetchNow;
   field('pause').onclick = () => change({ seconds: Number(field('time').value) }, 'Sett på pause · ' + field('time').selectedOptions[0].text);
   field('resume').onclick = () => change({ seconds: 0 }, 'Fjern pausen og følg vanlig henteplan');
   field('save').onclick = () => change({ group: field('label').value.trim() }, 'Lagre kategori «' + field('label').value.trim() + '»');

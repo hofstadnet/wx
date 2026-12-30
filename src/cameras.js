@@ -25,7 +25,7 @@
 
 import { VISIBLE, viewerOf, visArgs, shareOk } from './viewer.js';
 import { ensureSchema } from './schema.js';
-import { paused, plan, retryAfter } from './schedule.js';
+import { CAMERA_READY, paused, plan, retryAfter } from './schedule.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -152,7 +152,8 @@ async function visibleCamera(db, id, owner) {
   if (!ID.test(String(id))) return null;
   await ensureSchema(db);
   return db.prepare(
-    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h, c.pause_until, c.retry_at, c.image_fails FROM cameras c
+    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h, c.pause_until, c.retry_at,
+            c.image_fails, c.archive_at, ${CAMERA_READY} AS manual_at FROM cameras c
       WHERE c.id = ?5 AND c.enabled = 1
         AND ((c.audience = 'all' OR (c.station IS NULL AND c.place IS NULL))
           OR EXISTS (SELECT 1 FROM stations s WHERE (s.id = c.station OR (c.place IS NOT NULL AND s.place = c.place))
@@ -270,17 +271,7 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
   for (const c of cams.values()) {
     // Behold kameraet i keepOf under pausen, så bildene følger vanlig levetid.
     if (paused(c, sec) || c.retry_at > sec || sec - c.archive_at < Math.max(300, c.refresh_s || 600)) continue;
-    // Bare det siste døgnet trengs for å finne forrige bilde; det gamle sletter feiingen
-    const keep = Math.min(keepOf(c.id), 86400e3);
-    const objs = await listShots(env.RAW, `${SHOTS}${c.id}/`, { startAfter: shotKey(c.id, now - keep) });
-    let prev = null;
-    for (const o of objs) {
-      const at = Number(o.key.split('/')[2]);
-      if (!(at >= now - keep)) continue;
-      const m = o.customMetadata;
-      if (!prev || at > prev.at) prev = { at, sha: m?.sha || null, got: Number(m?.got) || at,
-        etag: m?.etag, modified: Number(m?.modified) || null };
-    }
+    const prev = await previousShot(env.RAW, c, now);
     order.push([Math.max(c.archive_at * 1000, prev?.got || 0), c, prev]);
   }
   order.sort((a, b) => a[0] - b[0]);
@@ -288,26 +279,57 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
     const step = Math.max(300, c.refresh_s || 600) * 1000;
     // Hentes igjen når forrige bilde er en takt gammelt, men ikke oftere enn hvert femte minutt
     if (prev && (now - prev.at < step - 60e3 || now - prev.got < 290e3)) continue;
-    // Pausen kan ha blitt satt mens vi leste tidslinjene.
-    const fresh = await db.prepare(`UPDATE cameras SET archive_at = ?1
-      WHERE id = ?2 AND enabled = 1 AND mode = 'image' AND archive_h > 0 AND image_url = ?3 AND archive_at = ?4
-      AND pause_until BETWEEN 0 AND ?1 AND retry_at <= ?1
-      RETURNING id, image_url, refresh_s, no_cache, pause_until, retry_at, image_fails`)
-      .bind(sec, c.id, c.image_url, c.archive_at).first();
-    if (!fresh) continue;
-    const got = await fetchImage(env, fresh, fetcher, sec, prev);
-    if (!got || got.same) continue;
-    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', got.body))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
-    const at = got.lm != null && got.lm <= now + 60e3 ? got.lm : now;
-    // Et bilde som alt er for gammelt til å tas vare på, eller som vi har, lagres ikke
-    if (at < now - keepOf(c.id) || (prev && (sha === prev.sha || at <= prev.at))) continue;
-    const customMetadata = { sha, got: String(now) };
-    if (got.etag) customMetadata.etag = got.etag;
-    if (got.lm === at) customMetadata.modified = String(at);
-    await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata });
-    saved++;
+    if (await collectImage(env, c, prev, fetcher, now) === 'new') saved++;
   }
   return { saved, removed };
+}
+
+async function previousShot(bucket, c, now) {
+  const from = now - Math.min(archiveHours(c) * 3600e3, 86400e3);
+  const objs = await listShots(bucket, `${SHOTS}${c.id}/`, { startAfter: shotKey(c.id, from) });
+  let prev = null;
+  for (const o of objs) {
+    const at = Number(o.key.split('/')[2]);
+    if (!(at >= from)) continue;
+    const m = o.customMetadata;
+    if (!prev || at > prev.at) prev = { at, sha: m?.sha || null, got: Number(m?.got) || at,
+      etag: m?.etag, modified: Number(m?.modified) || null };
+  }
+  return prev;
+}
+
+export async function cameraNow(env, id, { fetcher = fetch, now = Date.now() } = {}) {
+  const c = await visibleCamera(env.WX_DB, id, true);
+  const sec = Math.floor(now / 1000);
+  if (!c || toCamera(c).mode !== 'image' || paused(c, sec) || c.manual_at > sec) return null;
+  if (archiveHours(c) && !env.RAW) return 'error';
+  const prev = archiveHours(c) ? await previousShot(env.RAW, c, now) : null;
+  return collectImage(env, c, prev, fetcher, now, true);
+}
+
+async function collectImage(env, c, prev, fetcher, now, manual = false) {
+  const sec = Math.floor(now / 1000);
+  // Begge veier reserverer samme forsøk. Oppsett og pause kan være endret mens vi leste tidslinja.
+  const fresh = await env.WX_DB.prepare(`UPDATE cameras AS c SET archive_at = ?1
+    WHERE id = ?2 AND enabled = 1 AND mode = 'image' AND archive_h = ?5 AND image_url = ?3 AND archive_at = ?4
+    AND pause_until BETWEEN 0 AND ?1 AND ${CAMERA_READY} <= ?1
+    RETURNING id, image_url, refresh_s, no_cache, pause_until, retry_at, image_fails`)
+    .bind(sec, c.id, c.image_url, c.archive_at, c.archive_h).first();
+  if (!fresh) return null;
+  if (manual) fresh.no_cache = 1;
+  const got = await fetchImage(env, fresh, fetcher, sec, prev);
+  if (!got) return 'error';
+  if (got.same) return 'same';
+  if (!archiveHours(c)) return new Response(got.body, { headers: imageHeaders(got.type, 'no-store') });
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', got.body))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const at = got.lm != null && got.lm <= now + 60e3 ? got.lm : now;
+  if (at < now - archiveHours(c) * 3600e3) return 'old';
+  if (prev && (sha === prev.sha || at <= prev.at)) return 'same';
+  const customMetadata = { sha, got: String(now) };
+  if (got.etag) customMetadata.etag = got.etag;
+  if (got.lm === at) customMetadata.modified = String(at);
+  await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata });
+  return 'new';
 }
 
 /** Bildene i tidslinja til et kamera: { camera, archive_h, shots: [{ at, image }] }, eldste først. null som cameraImage. */

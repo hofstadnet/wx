@@ -12,6 +12,11 @@
 export const MAX_ERROR_WAIT = 6 * 3600;
 export const paused = (row, at) => row.pause_until === -1 || row.pause_until > at;
 
+// Tidligste manuelle forsøk. Samme grenser i oversikten og når vi reserverer raden.
+export const FEED_READY = `MAX(f.claim_until, COALESCE(f.last_at, 0) + MAX(60, f.min_s),
+  CASE WHEN f.fails > 0 THEN f.next_at ELSE 0 END)`;
+export const CAMERA_READY = 'MAX(c.retry_at, c.archive_at + MAX(60, COALESCE(c.refresh_s, 0)))';
+
 export function retryAfter(res, at) {
   const ra = res.headers.get('Retry-After');
   const sec = ra == null ? NaN : /^\d+$/.test(ra.trim()) ? Number(ra) : Math.ceil(Date.parse(ra) / 1000 - at);

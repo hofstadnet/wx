@@ -1,6 +1,6 @@
 // Værtjenesten.
 //
-// - scheduled: innsamleren (src/harvest.js) hvert minutt. Den eneste som snakker med kildene.
+// - scheduled: innsamleren (src/harvest.js) hvert minutt. Eieren kan også starte én henting fra styringssiden.
 // - fetch: API-et under /api/ bak Access (src/access.js). Sidene i public/ viser bare det API-et gir.
 //   /api/token/v1/ og /api/mcp står utenfor Access og godtar bare tokener (src/tokenapi.js).
 // - WxApi: RPC for Flylogg over service binding, uten offentlig adresse eller token.
@@ -21,11 +21,11 @@ import { airspace, bboxOf } from './airspace.js';
 import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
-import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot } from './cameras.js';
+import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot, cameraNow } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
 import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
 import { stations, observations, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
-import { harvest, testFeed } from './harvest.js';
+import { collectFeed, harvest, testFeed } from './harvest.js';
 import { collection, updateCollection } from './collection.js';
 import { FORMATS } from './formats/index.js';
 import { VERSION } from './contract.js';
@@ -355,6 +355,26 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/collection') return json(await collection(env.WX_DB));
     if (req.method === 'POST' && path === '/api/admin/collection') return json(await updateCollection(env.WX_DB, await req.json()));
+    if (req.method === 'POST' && path === '/api/admin/collection/now') {
+      const { kind, id } = await req.json() || {};
+      if (!['feeds', 'cameras'].includes(kind) || typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) {
+        throw new RangeError('Velg én henting.');
+      }
+      let result;
+      if (kind === 'feeds') {
+        const feed = await feedForTest(env.WX_DB, id);
+        const run = await collectFeed(env, feed, { manual: true });
+        if (run) {
+          await recordHarvest(env.WX_DB, [run], new Map([[id, feed.format]])).catch(() => {});
+          result = run.kind;
+        }
+      } else {
+        result = await cameraNow(env, id);
+        if (result instanceof Response) return result;
+      }
+      if (!result) return json({ error: 'Henting er sperret eller allerede i gang. Se oppdatert status.' }, 409);
+      return json({ result });
+    }
     if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
     if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
     // Kontrollen skriver (varsler, no_temp), så den kjøres bare med POST

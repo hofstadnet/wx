@@ -43,6 +43,19 @@ test('bare eieren kan se og endre henting, og skriving krever riktig opphav', as
   assert.equal((await worker.fetch(post('https://test.example.invalid'), env)).status, 403);
   assert.equal((await worker.fetch(post('http://localhost'), env)).status, 400);
 });
+test('Hent nå krever eier, samme opphav og én aktiv rad', async () => {
+  const { db, env } = await setup();
+  await db.prepare("INSERT INTO feeds (id, station, format, url) VALUES ('a','apen-1','fields-now','https://test.example.invalid/')").run();
+  const path = '/api/admin/collection/now';
+  const post = (body, origin = 'http://localhost') => new Request('http://localhost' + path, { method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const item = { kind: 'feeds', id: 'a' };
+  assert.equal((await worker.fetch(get(path), env)).status, 404);
+  assert.equal((await worker.fetch(post(item), { ...env, DEV_USER: PILOT })).status, 404);
+  assert.equal((await worker.fetch(post(item, 'https://test.example.invalid'), env)).status, 403);
+  assert.equal((await worker.fetch(post({ items: [item] }), env)).status, 400);
+  assert.equal((await worker.fetch(post(item), env)).status, 409);
+});
 const ids = async (r) => (await r.json()).map((s) => s.id).sort();
 
 test('since gir bare det som er endret etter lista siden har', async () => {

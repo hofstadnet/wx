@@ -19,6 +19,21 @@ Tidslinja bruker ETag og Last-Modified når forrige arkivbilde fra siste døgn h
 Et 304-svar sparer bildeoverføringen. Ved fullt svar sammenlignes innholdet før lagring.
 Filens endringstid kan avvike fra opptakstiden. Uten brukbar endringstid brukes hentetiden.
 
+### Hent nå
+
+Velg én aktiv rad og trykk **Hent nå**. En felleshenting krever bekreftelse.
+Resultatet vises ved utvalget. Knappen **Oppdater oversikt** leser bare status.
+
+- En måling går gjennom den vanlige innsamleren, som lagrer nye data og planlegger neste forsøk.
+  **Test** under Kilder lagrer ingen målinger.
+- Et kamera med tidslinje arkiverer bare nye bilder. Uten tidslinje vises bildet i panelet uten arkivering.
+  Kameraer som bare har en lenke, kan ikke hentes.
+- Knappen viser ventetid ved nytt forsøk. Den er minst 60 sekunder fra forrige målehenting eller
+  manuelle eller planlagte bildehenting. Lengre intervall i `min_s` eller `refresh_s` gjelder foran dette.
+  Pause og ventetid ved feil gjelder også, inkludert `Retry-After`.
+- Flere faner og den planlagte jobben deler én reservasjon i databasen. Ved avbrudd utløper
+  reservasjonen for målinger etter to minutter. Knappen sender aldri en ny forespørsel automatisk.
+
 ## Sikkerhetskopi og gjenoppretting
 
 Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato>/` i bøtta `wx-backup` (binding

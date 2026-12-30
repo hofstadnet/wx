@@ -1,7 +1,7 @@
 // Administrasjonen av kilder og stasjoner: test uten lagring, av/på, sletting og feiltekst uten adresse.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { harvest, testFeed } from '../../src/harvest.js';
+import { collectFeed, harvest, testFeed } from '../../src/harvest.js';
 import { putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, observations, stations } from '../../src/api.js';
 import { FORMATS } from '../../src/formats/index.js';
 import { currentFile, memoryD1 } from './helpers.mjs';
@@ -17,6 +17,43 @@ async function setup(enabled = false) {
   await putFeed(db, 'test-1-naa', { station: 'test-1', format: 'fields-now', url: URL_A, enabled }, FORMATS);
   return db;
 }
+
+test('Hent nå lagrer målingen før planlagt tid, og avviser parallelle og gjentatte forsøk', async () => {
+  const db = await setup(true), env = { WX_DB: db };
+  const id = 'test-1-naa';
+  await db.prepare('UPDATE feeds SET next_at = ?, min_s = 180').bind(at + 120).run();
+  let hits = 0;
+  const fetcher = async () => { hits++; return new Response(currentFile()); };
+  const run = async (t) => collectFeed(env, await feedForTest(db, id), { at: t, fetcher, manual: true });
+  const pair = await Promise.all([run(at), run(at)]);
+  assert.equal(pair.filter((r) => r?.kind === 'new').length, 1);
+  assert.equal(hits, 1);
+  assert.equal((await observations(db, 'test-1', at - 3600, at, { owner: true })).length, 1);
+  assert.equal((await collection(db)).rows[0].manual_at, at + 180);
+  assert.equal(await run(at + 179), null);
+  assert.equal((await run(at + 180)).kind, 'same');
+  assert.equal(hits, 2);
+});
+
+test('Hent nå respekterer reservasjon, ventetid fra kilden, pause og avslått henting', async () => {
+  const db = await setup(true), env = { WX_DB: db }, id = 'test-1-naa';
+  let hits = 0;
+  const run = async (t) => collectFeed(env, await feedForTest(db, id), { at: t, fetcher, manual: true });
+  const fetcher = async () => {
+    hits++;
+    if (hits === 1) assert.equal(await run(at), null);
+    return new Response(null, { status: 503, headers: { 'Retry-After': '3600' } });
+  };
+  await harvest(env, { at, fetcher });
+  assert.equal((await collection(db)).rows[0].manual_at, at + 3600);
+  assert.equal(await run(at + 3599), null);
+  await updateCollection(db, { items: [{ kind: 'feeds', id }], seconds: -1 }, at);
+  assert.equal(await run(at + 3600), null);
+  await updateCollection(db, { items: [{ kind: 'feeds', id }], seconds: 0 }, at);
+  await setFeedEnabled(db, id, false);
+  assert.equal(await run(at + 3700), null);
+  assert.equal(hits, 1);
+});
 
 test('valgt pause gjelder bare måleren, varer til fristen og sperrer også manuell test', async () => {
   const db = await setup(true), env = { WX_DB: db };
