@@ -424,6 +424,7 @@ tr.flag td, td.flag { color: var(--warn); }
 #fetch-results { margin-bottom: 10px; }
 #fetch-msg { font-weight: 600; }
 #fetch-msg:empty { display: none; }
+#fetch-preview { max-width: 100%; max-height: 50vh; }
 
 @media (max-width: 560px) {
   main { padding: 8px 10px 40px; }

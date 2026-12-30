@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { putStation, stations } from '../../src/api.js';
-import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot, canShare } from '../../src/cameras.js';
+import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot, canShare, cameraNow } from '../../src/cameras.js';
 import { memoryD1 } from './helpers.mjs';
 import { updateCollection } from '../../src/collection.js';
 
@@ -223,6 +223,47 @@ function memoryR2() {
     },
   };
 }
+
+test('Hent nå gir ett ferskt bilde uten lagring og avviser pause, lenker og nye klikk', async () => {
+  const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW };
+  const now = Date.UTC(2026, 4, 1);
+  const calls = [];
+  const fetcher = async (_, opts) => { calls.push(opts.cache); return new Response(JPEG); };
+  const run = (id, seconds = 0) => cameraNow(env, id, { now: now + seconds * 1000, fetcher });
+  assert.equal(await run('kam-1'), null);
+  await db.prepare("UPDATE cameras SET pause_until = -1 WHERE id = 'kam-6'").run();
+  assert.equal(await run('kam-6'), null);
+  const pair = await Promise.all([run('kam-3'), run('kam-3')]);
+  assert.equal(pair.filter(Boolean).length, 1);
+  const res = pair.find(Boolean);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), JPEG);
+  assert.equal(await run('kam-3', 599), null);
+  assert.equal((await run('kam-3', 600)).status, 200);
+  assert.deepEqual(calls, ['no-store', 'no-store']);
+  assert.equal(RAW.m.size, 0);
+});
+
+test('manuell og planlagt arkivering deler reservasjon, validering og ventetid', async () => {
+  const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW };
+  await db.prepare("UPDATE cameras SET archive_h = 24 WHERE id = 'kam-3'").run();
+  const now = Date.UTC(2026, 4, 1);
+  const tags = [];
+  const fetcher = async (_, opts) => {
+    tags.push(opts.headers['If-None-Match']);
+    if (tags.length === 1) return new Response(JPEG, { headers: { ETag: '"v1"' } });
+    if (tags.length === 2) return new Response(null, { status: 304 });
+    return new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
+  };
+  const run = (seconds) => cameraNow(env, 'kam-3', { now: now + seconds * 1000, fetcher });
+  await Promise.all([run(0), cameraArchiveJob(env, { now, fetcher })]);
+  assert.equal(tags.length, 1);
+  assert.equal(await run(600), 'same');
+  assert.equal(await run(1200), 'error');
+  assert.equal(await run(2000), null);
+  assert.deepEqual(tags, [undefined, '"v1"', '"v1"']);
+  assert.equal(RAW.m.size, 1);
+});
 
 test('pause stanser bilde og tidslinje, og lagrede bilder beholder vanlig levetid', async () => {
   const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW };

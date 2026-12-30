@@ -12,4 +12,9 @@ Bildefeil gir felles ventetid for visning og arkivering. Vi bruker den vanlige b
 som neste forsøk, slik at vi slipper en separat tilgjengelighetssjekk. Bare arkivet har et tidligere
 bilde å vise til ved betinget henting. Sletting etter vanlig levetid fortsetter under pausen.
 
+Manuell henting gjelder én rad om gangen. En betinget oppdatering i databasen reserverer raden før
+nettverkskallet. Målinger bruker `claim_until` fordi eieren kan gå foran den lærte tiden i `next_at`.
+Bilder bruker `archive_at` som tidspunkt for siste planlagte eller manuelle forsøk, også uten arkiv.
+Dermed deler faner og planlagte jobber samme sperre uten å lagre noe om brukeren.
+
 Se [driftsbeskrivelsen](../drift.md#styr-henting).

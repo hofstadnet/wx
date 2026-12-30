@@ -6,7 +6,7 @@
 import { FORMATS, ALL_STATIONS, formatId } from './formats/index.js';
 import { ensureSchema, OBS_FIELDS } from './schema.js';
 import { withinLimits } from './limits.js';
-import { paused, plan, retryAfter } from './schedule.js';
+import { FEED_READY, paused, plan, retryAfter } from './schedule.js';
 import { flagsFor, FLAGS_SQL } from './quality.js';
 import { authHeader, authUrl, authBody, authExtraHeaders, authSpecs } from './auth.js';
 import { kvConf } from './kvconf.js';
@@ -37,26 +37,35 @@ export async function harvest(env, { fetcher = fetch, at = now() } = {}) {
   for (const feed of feeds) {
     // Ikke start nye hentinger når kjøringen nærmer seg neste (hvert minutt), så to kjøringer sjelden går samtidig
     if (Date.now() - started > RUN_BUDGET_MS) break;
-    // Reserver kilden før kallet: en annen kjøring som leste den samme raden, får 0 endrede rader og hopper over den
-    const claim = await db.prepare('UPDATE feeds SET next_at = ? WHERE id = ? AND next_at = ? AND enabled = 1 AND pause_until BETWEEN 0 AND ?')
-      .bind(at + CLAIM_S, feed.id, feed.next_at, at).run();
-    if (claim.meta && claim.meta.changes === 0) continue;
-    let result;
-    try {
-      result = await harvestOne(env, feed, fetcher, at);
-    } catch (e) {
-      result = { kind: 'error', status: 0, error: e?.message || 'feil' };
-    }
-    const next = plan(feed, result, at);
-    await db.prepare(`UPDATE feeds SET next_at = ?, period_s = ?, last_obs = ?, misses = ?, fails = ?, last_at = ?,
-                        last_status = ?, last_error = ?, etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
-                      WHERE id = ?`)
-      .bind(next.next_at, next.period_s, next.last_obs, next.misses, next.fails, at, result.status ?? null,
-        result.kind === 'error' ? errorText(result) : null, result.etag ?? null, result.lastModified ?? null, feed.id).run();
-    console.log(JSON.stringify({ job: 'harvest', feed: feed.id, kind: result.kind, status: result.status ?? null, rows: result.rows ?? 0 }));
-    out.push({ feed: feed.id, ...result, next_at: next.next_at });
+    const result = await collectFeed(env, feed, { fetcher, at });
+    if (result) out.push(result);
   }
   return out;
+}
+
+/** Én ordinær henting. Bare eierens knapp kan gå foran den lærte takten. */
+export async function collectFeed(env, feed, { fetcher = fetch, at = now(), manual = false } = {}) {
+  const db = env.WX_DB;
+  // Begge veier må vinne samme reservasjon, også når neste planlagte tid er uendret.
+  const claim = await db.prepare(`UPDATE feeds AS f SET next_at = ?1, claim_until = ?1
+    WHERE id = ?2 AND next_at = ?3 AND enabled = 1 AND pause_until BETWEEN 0 AND ?4
+    AND claim_until <= ?4 AND ${manual ? FEED_READY : 'next_at'} <= ?4`)
+    .bind(at + CLAIM_S, feed.id, feed.next_at, at).run();
+  if (!claim.meta?.changes) return null;
+  let result;
+  try {
+    result = await harvestOne(env, feed, fetcher, at);
+  } catch (e) {
+    result = { kind: 'error', status: 0, error: e?.message || 'feil' };
+  }
+  const next = plan(feed, result, at);
+  await db.prepare(`UPDATE feeds SET claim_until = 0, next_at = ?, period_s = ?, last_obs = ?, misses = ?, fails = ?, last_at = ?,
+                      last_status = ?, last_error = ?, etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
+                    WHERE id = ? AND claim_until = ?`)
+    .bind(next.next_at, next.period_s, next.last_obs, next.misses, next.fails, at, result.status ?? null,
+      result.kind === 'error' ? errorText(result) : null, result.etag ?? null, result.lastModified ?? null, feed.id, at + CLAIM_S).run();
+  console.log(JSON.stringify({ job: 'harvest', feed: feed.id, kind: result.kind, status: result.status ?? null, rows: result.rows ?? 0 }));
+  return { feed: feed.id, ...result, next_at: next.next_at };
 }
 
 // Bare egne, faste tekster lagres, så verken adressen eller innhold fra kilden havner i databasen eller loggen.
