@@ -35,7 +35,7 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   sti viser derfor Stasjoner og kilder, Drift og Tokener bare en lenke til Værets egen adresse (`ownSiteOnly` i
   `public/lib.js`), og menyen har ikke de punktene der (`public/shell.js`).
 - **Lenker til ruter på forsiden** skrives `./#/stasjon/…`, ikke `/#/…`, så de blir under stien. Adresser fra API-et
-  (kamerabildene) gjøres relative i siden (`apiPath` i `public/camera.js`). `tests/unit/basepath.test.mjs` stopper `/#`
+  (kamerabildene) hentes fra mappen modulen ligger i (`apiPath` i `public/camera.js`), så de også virker når `public/overlay.js` er lastet fra «I dag». `tests/unit/basepath.test.mjs` stopper `/#`
   og `/?`, og nettlesertesten «under en sti (/vaeret/)» åpner siden under en sti og stopper alle kall fra roten.
 - **Felles toppfelt og meny (fellespakken v1 fra Konto):** alle sidene laster `konto/shell/v1/tokens.css`,
   `shell.css` og `public/shell.js`, som henter `api/produkt/v1/meny` og kaller `mountShell` (README i

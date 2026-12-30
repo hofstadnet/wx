@@ -358,7 +358,7 @@ test('favorittene som på stasjonskortet, og siste bilde fra kameraene ved dem',
   assert.ok(top.sectors.length >= 1);
   // Gamle målinger gir bare navn og alder, ingen tall som kan leses som nå
   const s = { id: 'x', name: 'X', sectors: [[180, 270], [270, 300, 'marginal']], latest: { time: new Date(NOW - 5 * 3600e3).toISOString(), wind_ms: 4, gust_ms: 6, dir_deg: 225 } };
-  assert.deepEqual(stationOut(s, windNow(s, NOW), NOW), { label: 'X', href: '#/stasjon/x', tone: 'calm', sectors: [{ from: 180, to: 270, q: 'good' }, { from: 270, to: 300, q: 'marginal' }], age: '5 t siden', flag: 'Gammel måling' });
+  assert.deepEqual(stationOut(s, windNow(s, NOW), NOW), { id: 'x', label: 'X', href: '#/stasjon/x', tone: 'calm', sectors: [{ from: 180, to: 270, q: 'good' }, { from: 270, to: 300, q: 'marginal' }], age: '5 t siden', flag: 'Gammel måling' });
   const doubt = { ...s, alert: 'Mulig ising', latest: { ...s.latest, time: new Date(NOW - 60e3).toISOString(), temp_c: -2.34 } };
   const d = stationOut(doubt, windNow(doubt, NOW), NOW);
   assert.deepEqual([d.flag, d.fit, d.temp, d.age], ['Mulig ising', undefined, -2.3, '1 min siden']);
@@ -379,11 +379,14 @@ test('favorittene som på stasjonskortet, og siste bilde fra kameraene ved dem',
     { id: 'c', cameras: [cam('x', { image: 'https://example.invalid/x.jpg' })] },
   ]);
   assert.deepEqual(imgs, [
-    { src: 'api/v1/cameras/k1/image', label: 'Kamera k1', href: '#/stasjon/a' },
-    { src: 'api/v1/cameras/k2/image', label: 'Kamera k2', href: '#/stasjon/a' },
-    { src: 'api/v1/cameras/k3/image', label: 'Kamera k3', href: '#/stasjon/b' },
+    { id: 'k1', src: 'api/v1/cameras/k1/image', label: 'Kamera k1', href: '#/stasjon/a' },
+    { id: 'k2', src: 'api/v1/cameras/k2/image', label: 'Kamera k2', href: '#/stasjon/a' },
+    { id: 'k3', src: 'api/v1/cameras/k3/image', label: 'Kamera k3', href: '#/stasjon/b' },
   ]);
   const withCams = cards(basic, list.map((x) => (x.id === 'st-start' ? { ...x, cameras: [cam('k1')] } : x)), { favs: ['st-start'], now: NOW });
   valid('produkt-kort', withCams);
-  assert.deepEqual(withCams.cards.find((c) => c.id === 'favoritter').images.map((i) => i.src), ['api/v1/cameras/k1/image']);
+  const wf = withCams.cards.find((c) => c.id === 'favoritter');
+  assert.deepEqual(wf.images.map((i) => i.src), ['api/v1/cameras/k1/image']);
+  assert.equal(wf.viewer, 'overlay.js');
+  assert.equal(favImages([{ id: 'a', cameras: [cam('k9', { shots: '/api/v1/cameras/k9/shots' })] }])[0].timeline, true);
 });

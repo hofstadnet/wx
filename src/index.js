@@ -107,7 +107,13 @@ async function handleApi(req, env, trace = traceFrom(null)) {
         if (!Number.isFinite(since) || since < 0) return json({ error: 'ugyldig since' }, 400);
         return jsonTagged(req, await stationCache(env).changes(scope, since, Date.now(), stale), `${scope}s`);
       }
-      return jsonTagged(req, (await stationCache(env).get(scope, Date.now(), stale)).list, scope);
+      const all = (await stationCache(env).get(scope, Date.now(), stale)).list;
+      // Med ids bare de stasjonene (høyst 20), for visningene oppå «I dag» på den samlede siden (public/overlay.js)
+      if (url.searchParams.has('ids')) {
+        const want = new Set(favList(url.searchParams.get('ids')));
+        return json(all.filter((x) => want.has(x.id)));
+      }
+      return jsonTagged(req, all, scope);
     }
     let m;
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/))) {
