@@ -229,6 +229,15 @@ export function sectorsOut(sectors) {
   return out;
 }
 
+const QUALITY_SHORT = { icing: 'Mulig ising', calm_cold: 'Mulig fastfrosset måler' };
+/** Hvorfor målingen er usikker, kort, som på stasjonskortet: feil hos kilden, varselet fra kontrollen, eller kvalitetsflagget. */
+export function doubtText(s) {
+  const pick = s?.status || (DOUBT_ALERT.test(s?.alert || '') ? s.alert : null);
+  if (pick) return String(pick).split(':')[0].trim().slice(0, 80);
+  const q = (s?.latest?.quality || []).find((x) => QUALITY_SHORT[x]);
+  return q ? QUALITY_SHORT[q] : null;
+}
+
 /**
  * Én favoritt som på stasjonskortet i Været (stations i kontrakten): vind og kast, retning med sektorene, hvordan
  * retningen passer, temperatur og alder. Uten ferske målinger bare navnet og alderen, så gamle tall ikke leses som nå.
@@ -240,7 +249,9 @@ export function stationOut(s, w, now = Date.now()) {
   const sectors = sectorsOut(s.sectors);
   if (sectors.length) out.sectors = sectors;
   if (!o || o.wind_ms == null || !(age <= FRESH_S)) {
-    if (Number.isFinite(age)) { out.age = ageShort(age); out.flag = 'Gammel måling'; }
+    if (Number.isFinite(age)) out.age = ageShort(age);
+    const why = doubtText(s);
+    if (why || Number.isFinite(age)) out.flag = why || 'Gammel måling';
     return out;
   }
   out.wind = clampNum(o.wind_ms, 0, 99);
@@ -250,7 +261,7 @@ export function stationOut(s, w, now = Date.now()) {
   if (fit != null && !(o.wind_ms === 0 && !o.gust_ms)) out.fit = FIT_TEXT[fit];
   if (o.temp_c != null) out.temp = clampNum(o.temp_c, -80, 60);
   out.age = ageShort(age);
-  if (doubtfulWind(s)) { out.flag = 'Usikker måling'; delete out.fit; }
+  if (doubtfulWind(s)) { out.flag = doubtText(s) || 'Usikker måling'; delete out.fit; }
   return out;
 }
 
@@ -297,7 +308,8 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
       // Som stasjonskortet i Været, og siste bilde fra kameraene ved favorittene (rows står for eldre skall)
       stations: winds.slice(0, 5).map(({ s, w }) => stationOut(s, w, now)),
       ...(imgs.length ? { images: imgs } : {}),
-      note: `Vind (kast) i m/s.${winds.slice(0, 5).some(({ w }) => w.short.startsWith('~')) ? ' ~ betyr usikker måling.' : ''}`,
+      // ~ står bare i rows, som eldre skall viser. stations har grunnen i flag.
+      note: 'Vind (kast) i m/s.',
     });
   } else {
     out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
