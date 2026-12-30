@@ -103,6 +103,15 @@ test('sikkerhetskopien lages i biter over flere kjøringer og kan leses tilbake'
   assert.equal(await pruneBackups(env.RAW, at), 1);
   assert.ok(env.RAW.m.has(`backup/${r.date}/manifest.json`));
   await assert.rejects(restore(env, '2020-01-01'), /fant ikke/);
+  // En kopi som pågår, fortsetter når nye tabeller bare er lagt til sist, og tar dem med
+  const done = JSON.parse((await db.prepare(`SELECT v FROM app_kv WHERE k = 'backup'`).first()).v);
+  const mid = { ...done, done: false, table: 1, after: null, part: 0, tables: done.tables.slice(0, -1) };
+  await db.prepare(`UPDATE app_kv SET v = ? WHERE k = 'backup'`).bind(JSON.stringify(mid)).run();
+  await backupJob(env, at + 9600);
+  const cont = JSON.parse((await db.prepare(`SELECT v FROM app_kv WHERE k = 'backup'`).first()).v);
+  assert.equal(cont.started, mid.started, 'samme kopi fortsetter');
+  assert.deepEqual(cont.tables, done.tables);
+  assert.ok(cont.parts.length > mid.parts.length, 'og skriver videre');
 });
 
 test('skriving til API-et stoppes fra andre nettsteder og uten JSON', async () => {

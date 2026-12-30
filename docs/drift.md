@@ -3,7 +3,8 @@
 ## Sikkerhetskopi og gjenoppretting
 
 Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato>/` i bøtta `wx-backup` (binding
-`BACKUP`). Kopiene er låst i 30 dager og slettes av R2 etter 36.
+`BACKUP`). Jobben skriver 10 biter à 5 000 rader hvert femte minutt, så en hel kopi tar omtrent et døgn. Nye tabeller
+lagt til sist i listen tas med i kopien som pågår, uten at den startes på nytt. Kopiene er låst i 30 dager og slettes av R2 etter 36.
 For de siste 30 dagene kan Time Travel i D1 også brukes.
 
 Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny tabell som ikke har et valg:
