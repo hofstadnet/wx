@@ -245,7 +245,7 @@ export function doubtText(s) {
 export function stationOut(s, w, now = Date.now()) {
   const o = s.latest;
   const age = o?.time ? (now - Date.parse(o.time)) / 1000 : Infinity;
-  const out = { label: nameOf(s), href: href(s.id), tone: w.tone };
+  const out = { id: s.id, label: nameOf(s), href: href(s.id), tone: w.tone };
   const sectors = sectorsOut(s.sectors);
   if (sectors.length) out.sectors = sectors;
   if (!o || o.wind_ms == null || !(age <= FRESH_S)) {
@@ -277,7 +277,7 @@ export function favImages(mine) {
       if (out.length >= 3) return out;
       if (c.mode !== 'image' || c.near_m != null || typeof c.image !== 'string' || !/^\/api\/v1\/cameras\/[a-z0-9-]+\/image$/.test(c.image) || seen.has(c.id)) continue;
       seen.add(c.id);
-      out.push({ src: c.image.slice(1), label: String(c.name || 'Webkamera').slice(0, 80), href: href(s.id) });
+      out.push({ id: c.id, src: c.image.slice(1), label: String(c.name || 'Webkamera').slice(0, 80), href: href(s.id), ...(c.shots ? { timeline: true } : {}) });
     }
   }
   return out;
@@ -308,6 +308,8 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
       // Som stasjonskortet i Været, og siste bilde fra kameraene ved favorittene (rows står for eldre skall)
       stations: winds.slice(0, 5).map(({ s, w }) => stationOut(s, w, now)),
       ...(imgs.length ? { images: imgs } : {}),
+      // Stasjonene og bildene åpnes i et vindu oppå «I dag» (public/overlay.js), uten å bytte side
+      viewer: 'overlay.js',
       // ~ står bare i rows, som eldre skall viser. stations har grunnen i flag.
       note: 'Vind (kast) i m/s.',
     });

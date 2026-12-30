@@ -95,6 +95,14 @@ test('lista caches kort i Workeren, og eieren og andre har hver sin', async () =
   assert.deepEqual(full.stations.map((s) => s.id).sort(), ['apen-1', 'apen-2'], 'heller ikke i svaret med since');
 });
 
+test('ids gir bare de stasjonene, og aldri dem brukeren ikke ser', async () => {
+  const { env } = await setup();
+  assert.deepEqual(await ids(await worker.fetch(get('/api/v1/stations?ids=privat-1,apen-2,finnes-ikke'), env)), ['apen-2', 'privat-1']);
+  const pilot = { ...env, DEV_USER: PILOT };
+  assert.deepEqual(await ids(await worker.fetch(get('/api/v1/stations?ids=privat-1,apen-2'), pilot)), ['apen-2']);
+  assert.deepEqual(await ids(await worker.fetch(get('/api/v1/stations?ids=<x>'), pilot)), []);
+});
+
 test('since gir 400 ved ugyldig tid, og en endring fra eieren tømmer hurtiglageret', async () => {
   const { env, reads } = await setup();
   assert.equal((await worker.fetch(get('/api/v1/stations?since=tull'), env)).status, 400);

@@ -1,0 +1,54 @@
+/* Været oppå en annen side (public/overlay.js), som «I dag» på den samlede siden. Fargene kommer fra fellespakken
+   (tokens.css) eller Været. Kameraene bruker de samme stilene som i Været (camera.css). Retningsringen, oversikten og
+   vindgrafen står her med samme mål som i style.css, men bare inne i vinduet, så de ikke rører siden rundt. */
+@import url("camera.css");
+
+.wxo-dialog { width: min(560px, calc(100vw - 24px)); }
+.wxo-body { display: grid; gap: 14px; padding: 14px 16px; }
+.wxo-top { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: center; }
+.wxo-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 0 16px 16px; }
+.wxo-open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--primary, #C8F238); color: var(--on-primary, #0B2433); font-weight: 700; text-decoration: none; }
+.wxo-open:hover, .wxo-open:focus-visible { background: var(--primary-hover, var(--primary, #C8F238)); outline: 2px solid var(--ink); outline-offset: 2px; }
+.wxo-dialog .cam-strip { margin-top: 0; }
+
+/* Oversikten ved peking med mus: ved siden av stasjonen, tar ingen klikk */
+.wxo-pop { position: fixed; left: var(--wxo-x, 0); top: var(--wxo-y, 0); z-index: 70; width: 340px; max-width: calc(100vw - 16px);
+  display: grid; gap: 10px; padding: 12px; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow-hi); pointer-events: none; font-size: 13.5px; }
+.wxo-pop .wxo-top { grid-template-columns: 84px minmax(0, 1fr); }
+
+/* Retningsringen (dirDial i card.js) */
+:is(.wxo-dialog, .wxo-pop) .dial { width: 100%; height: auto; display: block; }
+:is(.wxo-dialog, .wxo-pop) .dial .ring { fill: var(--surface-2); stroke: var(--line); stroke-width: 7; }
+:is(.wxo-dialog, .wxo-pop) .dial .sector { fill: none; stroke: var(--sector, #49C77E); stroke-width: 8; }
+:is(.wxo-dialog, .wxo-pop) .dial .sector.marginal { stroke: var(--sector-m, #E9BE45); }
+:is(.wxo-dialog, .wxo-pop) .dial .cardinal { font: 700 10px var(--mono, ui-monospace, monospace); fill: var(--soft); }
+:is(.wxo-dialog, .wxo-pop) .dial .arrow { fill: var(--ink); }
+:is(.wxo-dialog, .wxo-pop) .dial .calm-dot { fill: var(--soft); }
+:is(.wxo-dialog, .wxo-pop) .dial.m-in .arrow { fill: var(--ok, #6BDB9A); }
+
+/* Oversikten (peek i card.js) */
+:is(.wxo-dialog, .wxo-pop) .peek-one { display: grid; gap: 2px; min-width: 0; }
+:is(.wxo-dialog, .wxo-pop) .peek-name { margin: 0; font-weight: 700; font-size: 14.5px; }
+.wxo-dialog .peek-name { display: none; }
+:is(.wxo-dialog, .wxo-pop) :is(.peek-meta, .peek-age) { margin: 0; color: var(--soft); font-size: 12.5px; }
+:is(.wxo-dialog, .wxo-pop) .peek-age.old { color: var(--warn, var(--soft)); }
+:is(.wxo-dialog, .wxo-pop) .peek-wind { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+:is(.wxo-dialog, .wxo-pop) .peek-wind > span { white-space: nowrap; }
+:is(.wxo-dialog, .wxo-pop) .peek-wind strong { font: 700 20px/1 var(--display, inherit); }
+.wxo-dialog .peek-wind strong { font-size: 30px; }
+:is(.wxo-dialog, .wxo-pop) :is(.peek-wind .k, .peek-wind .u) { color: var(--soft); }
+:is(.wxo-dialog, .wxo-pop) .peek-one.stale .peek-wind strong { color: var(--soft); }
+
+/* Vinden de siste timene (sparkline i card.js) */
+:is(.wxo-dialog, .wxo-pop) .spark { width: 100%; height: 56px; display: block; }
+:is(.wxo-dialog, .wxo-pop) .spark polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+:is(.wxo-dialog, .wxo-pop) .spark .wind { stroke: var(--wind, #73C3E6); }
+:is(.wxo-dialog, .wxo-pop) .spark .area { fill: var(--wind, #73C3E6); opacity: .12; }
+:is(.wxo-dialog, .wxo-pop) .spark .gust { stroke: var(--gust, #F2A14A); stroke-dasharray: 4 3; opacity: .85; }
+:is(.wxo-dialog, .wxo-pop) .spark-label { margin: 2px 0 0; color: var(--soft); font-size: 12px; }
+
+@media (max-width: 600px) {
+  .wxo-dialog { width: 100vw; }
+  .wxo-top { grid-template-columns: 96px minmax(0, 1fr); }
+}

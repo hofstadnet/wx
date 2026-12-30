@@ -19,12 +19,16 @@ export function camIcon(cls = 'cam-ico') {
 
 const every = (s) => (s == null ? null : s < 90 ? `hvert ${Math.round(s)}. sekund` : s < 5400 ? `om lag hvert ${Math.round(s / 60)}. minutt` : `om lag hver ${Math.round(s / 3600)}. time`);
 const hasImage = (c) => c.mode === 'image' && !!c.image;
-/** Adressene fra API-et begynner med /api/. Siden kan ligge under en sti (som /vaeret/), så de hentes relativt. */
-export const apiPath = (u) => (typeof u === 'string' && /^\/api\//.test(u) ? u.slice(1) : u);
+/**
+ * Adressene fra API-et begynner med /api/. Siden kan ligge under en sti (som /vaeret/), så de hentes fra mappen denne
+ * fila ligger i. Da virker de også når visningen er lastet fra en annen side, som «I dag» på den samlede siden.
+ */
+const BASE = new URL('./', import.meta.url).pathname;
+export const apiPath = (u) => (typeof u === 'string' && /^\/api\//.test(u) ? `${BASE}${u.slice(1)}` : u);
 
 // Lenken til kamerakartet rundt stasjonen (GET /api/v1/camera-map), hentet én gang når den trengs
 let mapInfo = null;
-const cameraMapInfo = () => (mapInfo ??= fetch('api/v1/camera-map', { credentials: 'same-origin' })
+const cameraMapInfo = () => (mapInfo ??= fetch(`${BASE}api/v1/camera-map`, { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : { enabled: false })).catch(() => { mapInfo = null; return { enabled: false }; }));
 
 /** Fyller box med lenken «Webkameraer i nærheten» når kamerakartet er satt opp og stasjonen har posisjon. */
@@ -119,7 +123,7 @@ function creditLine(cams) {
 
 /** Bildet stort i et ark (fra et trykk på bildet). Lukkes med krysset, Escape eller trykk utenfor. Har stedet flere
  * kameraer med bilde, byttes de med knappene over bildet, og tidspunktet i tidslinja beholdes. */
-function openBig(s, c) {
+export function openBig(s, c) {
   const dlg = el('dialog', 'cam-dialog');
   const close = el('button', 'cam-close', '×');
   close.type = 'button'; close.setAttribute('aria-label', 'Lukk');
