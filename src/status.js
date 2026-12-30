@@ -97,7 +97,7 @@ export async function recordHarvest(db, results, formatOf, at = nowS()) {
 
 /** Hvor ferske de påslåtte kildene er nå, per format. Samme grense som kontrollen (stoppedFeeds i src/health.js). */
 export async function freshness(db, at = nowS()) {
-  const { results } = await db.prepare('SELECT id, format FROM feeds WHERE enabled = 1').all();
+  const { results } = await db.prepare('SELECT id, format FROM feeds WHERE enabled = 1 AND pause_until BETWEEN 0 AND ?').bind(at).all();
   const stopped = new Set((await stoppedFeeds(db, at)).map((s) => s.feed));
   const per = new Map();
   for (const f of results) {

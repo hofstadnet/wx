@@ -406,6 +406,24 @@ tr.flag td, td.flag { color: var(--warn); }
 .actions { white-space: nowrap; }
 .actions button + button { margin-left: 4px; }
 #admin-status { min-height: 1.4em; }
+#collection { padding-bottom: 20px; border-bottom: 1px solid var(--rule); }
+#fetch-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
+#collection .fetch-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(235px,100%),1fr)); }
+#collection .fetch-row { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+#collection :is(select,input,label,button) { min-width: 0; max-width: 100%; }
+#collection :is(button,summary) { min-height: 44px; }
+#collection summary { cursor: pointer; padding: 10px 0; }
+#collection #fetch-pause { background: var(--primary); color: var(--on-primary); }
+#collection button:disabled { opacity: .55; cursor: default; }
+#collection .fetch-item { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--rule); cursor: pointer; overflow-wrap: anywhere; }
+#collection .fetch-item:has(:checked) { background: var(--surface-2); }
+#collection .fetch-item strong { color: var(--ink); font-size: 16px; }
+#collection .fetch-item span { display: block; }
+#collection .fetch-item .held { color: var(--warn); font-weight: 600; }
+#fetch-count { font-variant-numeric: tabular-nums; }
+#fetch-results { margin-bottom: 10px; }
+#fetch-msg { font-weight: 600; }
+#fetch-msg:empty { display: none; }
 
 @media (max-width: 560px) {
   main { padding: 8px 10px 40px; }

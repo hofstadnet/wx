@@ -5,6 +5,8 @@ import { harvest, testFeed } from '../../src/harvest.js';
 import { putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, observations, stations } from '../../src/api.js';
 import { FORMATS } from '../../src/formats/index.js';
 import { currentFile, memoryD1 } from './helpers.mjs';
+import { collection, updateCollection } from '../../src/collection.js';
+import { freshness } from '../../src/status.js';
 
 const URL_A = 'https://stasjon.example.invalid/hemmelig/naa.txt';
 const at = Date.UTC(2026, 6, 15, 12, 31, 0) / 1000;
@@ -15,6 +17,47 @@ async function setup(enabled = false) {
   await putFeed(db, 'test-1-naa', { station: 'test-1', format: 'fields-now', url: URL_A, enabled }, FORMATS);
   return db;
 }
+
+test('valgt pause gjelder bare måleren, varer til fristen og sperrer også manuell test', async () => {
+  const db = await setup(true), env = { WX_DB: db };
+  const id = 'test-1-naa', items = [{ kind: 'feeds', id }];
+  await db.prepare("INSERT INTO cameras (id, name, station, mode, image_url) VALUES (?, 'Test', 'test-1', 'image', ?)").bind(id, URL_A).run();
+  await updateCollection(db, { items: [...items, { kind: 'cameras', id }], group: 'Testgruppe' }, at);
+  await updateCollection(db, { items, seconds: 3600 }, at);
+  const { rows } = await collection(db);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r) => r.fetch_group === 'Testgruppe'));
+  assert.equal(rows.find((r) => r.kind === 'cameras').pause_until, 0);
+  assert.ok(!JSON.stringify(rows).includes(URL_A));
+  assert.deepEqual(await freshness(db, at), []);
+  let hits = 0;
+  const fetcher = async () => { hits++; return new Response(currentFile()); };
+  await assert.rejects(testFeed(env, await feedForTest(db, id), fetcher, at), /pause/);
+  await harvest(env, { fetcher, at: at + 3599 });
+  assert.equal(hits, 0);
+  await harvest(env, { fetcher, at: at + 3600 });
+  assert.equal(hits, 1);
+  await updateCollection(db, { items, seconds: -1 }, at);
+  await updateCollection(db, { items, seconds: 86400 }, at);
+  await harvest(env, { fetcher, at: at + 800000 });
+  assert.equal(hits, 1);
+  const before = (await feeds(db))[0];
+  await updateCollection(db, { items, seconds: 0 }, at);
+  assert.equal((await feeds(db))[0].next_at, before.next_at);
+  await harvest(env, { fetcher, at: at + 800000 });
+  assert.equal(hits, 2);
+});
+
+test('gruppevalg valideres før endring og kan ikke gi en avslått kilde tilgang', async () => {
+  const db = await setup(false), items = [{ kind: 'feeds', id: 'test-1-naa' }];
+  for (const change of [{ seconds: null }, { seconds: 12 }, { seconds: -1, group: 'Test' }, { group: 'x'.repeat(61) },
+    { seconds: -1, items: [...items, { kind: 'cameras', id: 'ukjent' }] }]) {
+    await assert.rejects(updateCollection(db, { items, ...change }), RangeError);
+  }
+  assert.equal((await feeds(db))[0].pause_until, 0);
+  for (const seconds of [-1, 0]) await updateCollection(db, { items, seconds });
+  assert.equal((await feeds(db))[0].enabled, 0);
+});
 
 test('testen henter én gang og lagrer ingenting', async () => {
   const db = await setup();

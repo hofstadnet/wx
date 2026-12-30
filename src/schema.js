@@ -126,6 +126,14 @@ const COLUMNS = [
   ['stations', 'source', 'TEXT'],
   // Kort feiltekst fra siste henting (aldri adressen eller innhold fra kilden)
   ['feeds', 'last_error', 'TEXT'],
+  // Manuell pause i UTC-sekunder. 0 er normal drift, -1 venter på eieren.
+  ['feeds', 'pause_until', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cameras', 'pause_until', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cameras', 'retry_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cameras', 'image_fails', 'INTEGER NOT NULL DEFAULT 0'],
+  ['cameras', 'archive_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['feeds', 'fetch_group', 'TEXT'],
+  ['cameras', 'fetch_group', 'TEXT'],
   // Hvem som ser stasjonen: owner = bare eieren, all = alle med tilgang. Eldre stasjoner blir owner.
   ['stations', 'visibility', "TEXT NOT NULL DEFAULT 'owner'"],
   // Samme måler fra to kilder: id-en til stasjonen som vises. Stasjonen med duplicate_of tas ikke med i lista, men

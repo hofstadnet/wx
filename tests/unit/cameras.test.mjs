@@ -7,6 +7,7 @@ import addFormats from 'ajv-formats';
 import { putStation, stations } from '../../src/api.js';
 import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot, canShare } from '../../src/cameras.js';
 import { memoryD1 } from './helpers.mjs';
+import { updateCollection } from '../../src/collection.js';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
 
@@ -105,9 +106,12 @@ test('kilden svarer ikke med et bilde: 502, og innholdet sendes ikke videre', as
     new Response('<html>', { headers: { 'Content-Type': 'application/octet-stream' } }),
     new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(6 * 1024 * 1024) } }),
   ]) {
+    // Prøv hver type feil uten ventetid fra forrige tilfelle.
+    await db.prepare("UPDATE cameras SET retry_at = 0, image_fails = 0 WHERE id = 'kam-3'").run();
     const r = await cameraImage(env, 'kam-3', { fetcher: async () => res });
     assert.equal(r.status, 502);
   }
+  await db.prepare("UPDATE cameras SET retry_at = 0, image_fails = 0 WHERE id = 'kam-3'").run();
   const r = await cameraImage(env, 'kam-3', { fetcher: async () => { throw new Error('nede'); } });
   assert.equal(r.status, 502);
 });
@@ -219,6 +223,67 @@ function memoryR2() {
     },
   };
 }
+
+test('pause stanser bilde og tidslinje, og lagrede bilder beholder vanlig levetid', async () => {
+  const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW };
+  await db.prepare("UPDATE cameras SET archive_h = 2 WHERE id = 'kam-3'").run();
+  const now = Date.UTC(2026, 4, 1), items = [{ kind: 'cameras', id: 'kam-3' }];
+  let calls = 0;
+  const fetcher = async () => { calls++; return new Response(JPEG); };
+  await cameraArchiveJob(env, { now, fetcher });
+  await updateCollection(db, { items, seconds: 3600 }, now / 1000);
+  assert.equal((await cameraImage(env, 'kam-3', { now, fetcher })).status, 423);
+  await cameraArchiveJob(env, { now: now + 1800e3, fetcher });
+  assert.equal(RAW.m.size, 1);
+  assert.equal(calls, 1);
+  assert.equal((await cameraImage(env, 'kam-3', { now: now + 3600e3, fetcher })).status, 200);
+  await updateCollection(db, { items, seconds: -1 });
+  await cameraArchiveJob(env, { now: now + 7201e3, fetcher });
+  assert.equal(RAW.m.size, 0);
+  assert.equal(calls, 2);
+});
+
+test('arkiv og visning deler ventetid etter feil, bare ett nytt forsøk, nullstill ved gyldig bilde', async () => {
+  const db = await setup(), env = { WX_DB: db, RAW: memoryR2() }, t = Date.UTC(2026, 4, 1);
+  await db.prepare("UPDATE cameras SET archive_h = 24 WHERE id = 'kam-3'").run();
+  let calls = 0;
+  const fetcher = async () => {
+    calls++;
+    if (calls === 1) return new Response(null, { status: 503, headers: { 'Retry-After': '1800' } });
+    if (calls === 2) throw new Error('nede');
+    return new Response(JPEG);
+  };
+  const image = (seconds) => cameraImage(env, 'kam-3', { now: t + seconds * 1000, fetcher });
+  await image(0);
+  await cameraArchiveJob(env, { now: t + 1200e3, fetcher });
+  await image(1799);
+  assert.equal(calls, 1);
+  await Promise.all([image(1800), image(1800)]);
+  await image(2999);
+  assert.equal(calls, 2);
+  assert.equal((await image(3000)).status, 200);
+  assert.equal((await db.prepare("SELECT image_fails FROM cameras WHERE id = 'kam-3'").first()).image_fails, 0);
+});
+
+test('tidslinja bruker kildefeltene ved ny henting, aldri vårt hentetidspunkt, og tåler like filer med nytt tidspunkt', async () => {
+  for (const validators of [true, false]) {
+    const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW };
+    await db.prepare("UPDATE cameras SET archive_h = 24 WHERE id = 'kam-3'").run();
+    const t = Date.UTC(2026, 4, 1), lm = new Date(t - 60000).toUTCString(), asked = [];
+    const fetcher = async (_, opts) => {
+      asked.push(opts.headers);
+      if (validators && asked.length === 2) return new Response(null, { status: 304 });
+      const headers = validators ? { ETag: '"v1"', 'Last-Modified': asked.length === 1 ? lm : new Date(t + 900e3).toUTCString() } : {};
+      return new Response(JPEG, { headers });
+    };
+    for (const s of [0, 600, 900, 1200]) await cameraArchiveJob(env, { now: t + s * 1000, fetcher });
+    assert.equal(asked.length, 3);
+    assert.equal(asked[1]['If-None-Match'], validators ? '"v1"' : undefined);
+    assert.equal(asked[1]['If-Modified-Since'], validators ? lm : undefined);
+    assert.equal(RAW.m.size, 1);
+    assert.equal((await db.prepare("SELECT image_fails FROM cameras WHERE id = 'kam-3'").first()).image_fails, 0);
+  }
+});
 
 test('tidslinja: av som standard, ingen lagring og ingen shots i kontrakten', async () => {
   const db = await setup();
