@@ -361,7 +361,15 @@ test('favorittene som på stasjonskortet, og siste bilde fra kameraene ved dem',
   assert.deepEqual(stationOut(s, windNow(s, NOW), NOW), { label: 'X', href: '#/stasjon/x', tone: 'calm', sectors: [{ from: 180, to: 270, q: 'good' }, { from: 270, to: 300, q: 'marginal' }], age: '5 t siden', flag: 'Gammel måling' });
   const doubt = { ...s, alert: 'Mulig ising', latest: { ...s.latest, time: new Date(NOW - 60e3).toISOString(), temp_c: -2.34 } };
   const d = stationOut(doubt, windNow(doubt, NOW), NOW);
-  assert.deepEqual([d.flag, d.fit, d.temp, d.age], ['Usikker måling', undefined, -2.3, '1 min siden']);
+  assert.deepEqual([d.flag, d.fit, d.temp, d.age], ['Mulig ising', undefined, -2.3, '1 min siden']);
+  // Grunnen står kort: varselet fra kontrollen, feilen hos kilden, eller kvalitetsflagget
+  const fresh = { ...s, latest: { ...s.latest, time: new Date(NOW - 60e3).toISOString() } };
+  const flagOf = (x) => stationOut(x, windNow(x, NOW), NOW).flag;
+  assert.equal(flagOf({ ...fresh, alert: 'Mulig ising: viser mye mindre vind enn sensoren ved siden av' }), 'Mulig ising');
+  assert.equal(flagOf({ ...fresh, latest: { ...fresh.latest, quality: ['icing'] } }), 'Mulig ising');
+  assert.equal(flagOf({ ...fresh, alert: 'Vindmåleren ser ut til å stå fast' }), 'Vindmåleren ser ut til å stå fast');
+  assert.equal(flagOf({ ...fresh, alert: 'Lavt batteri' }), undefined, 'lavt batteri gjør ikke vinden usikker');
+  assert.equal(flagOf({ id: 'y', name: 'Y', status: 'Lavt batteri: stasjonen sender ikke', latest: null }), 'Lavt batteri');
   assert.deepEqual(sectorsOut([{ from: -10, to: 370, quality: 'yellow' }, ['x', 2]]), [{ from: 350, to: 10, q: 'marginal' }]);
   // Bildene: bare stasjonens egne kameraer som vises hos oss, ett av hvert, høyst tre
   const cam = (id, extra = {}) => ({ id, name: `Kamera ${id}`, mode: 'image', image: `/api/v1/cameras/${id}/image`, ...extra });
