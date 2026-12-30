@@ -95,7 +95,8 @@ function frame(c, when) {
   }).catch((e) => {
     box.classList.remove('loading'); box.classList.add('failed');
     // 404: kameraet finnes ikke (lenger) for deg. Ellers svarte ikke kameraet.
-    box.replaceChildren(el('p', 'cam-fail', e?.message === '404' ? 'Fant ikke kameraet.' : 'Kameraet svarte ikke med et bilde nå. Prøv igjen om litt.'));
+    box.replaceChildren(el('p', 'cam-fail', e?.message === '423' ? 'Bildehenting er på pause.' :
+      e?.message === '404' ? 'Fant ikke kameraet.' : 'Kameraet svarte ikke med et bilde nå. Prøv igjen om litt.'));
   });
   return box;
 }

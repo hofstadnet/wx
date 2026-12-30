@@ -27,3 +27,4 @@ Valg som binder tjenesten for lengre tid. Ett notat per valg, nummerert. Ta numm
 | [0020](0020-kan-det-passe.md) | «Kan det passe nå?» per startsted med samme regel som Flyvær, og kastregelen prøvd mot flydagene |
 | [0021](0021-epost-kvelden-for.md) | E-post kvelden før når en favoritt kan passe, bare til eieren |
 | [0022](0022-varsler-i-nettleseren.md) | Varsler i nettleseren kvelden før, uten innhold i selve varselet |
+| [0023](0023-styrt-henting.md) | Pause og kategori per henting, med felles ventetid for visning og arkivering av bilder |

@@ -10,6 +10,13 @@
 // min_s er nedre grense, satt per kilde. Grenser fra kilden eller eieren legges inn der og går alltid foran.
 
 export const MAX_ERROR_WAIT = 6 * 3600;
+export const paused = (row, at) => row.pause_until === -1 || row.pause_until > at;
+
+export function retryAfter(res, at) {
+  const ra = res.headers.get('Retry-After');
+  const sec = ra == null ? NaN : /^\d+$/.test(ra.trim()) ? Number(ra) : Math.ceil(Date.parse(ra) / 1000 - at);
+  return Number.isFinite(sec) && sec > 0 ? Math.min(sec, 30 * 86400) : 0;
+}
 const TIGHTEN = 0.9;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

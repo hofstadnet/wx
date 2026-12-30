@@ -1,5 +1,24 @@
 # Drift
 
+## Styr henting
+
+1. Gå til **Konto → Admin → Stasjoner og kilder → Styr henting** som eier.
+2. Velg type og filtrer på leverandør, sted, kategori eller status. Søk på navn eller måler for å skille flere stasjoner på samme sted.
+3. Kryss av radene eller bruk **Velg alle treff**. Dette omfatter også treff bak «Vis flere». Bytter du filter, tømmes utvalget.
+4. Velg varighet og **Sett på pause**. Se gjennom antallet og eventuelle felleshentinger før du bekrefter.
+   En felleshenting gjelder alle stasjonene i samme forespørsel. En tidsbestemt pause utløper av seg selv.
+5. For å starte igjen tidligere, filtrer på **På pause**, velg rader og trykk **Gjenoppta**. Vanlig henteplan og ventetid ved feil gjelder fortsatt.
+
+Bruk **Lagre kategori** for å finne igjen et utvalg, også på tvers av steder og typer. Hver rad kan ha én kategori.
+En pause gjelder de valgte hentingene. Nye rader eller endret kategori påvirker ingen løpende pause.
+Pausen blokkerer også manuelle måletester, etterfylling og direkte bildevisning fra kilden.
+Forespørsler som er sendt kan fullføres. Lagrede bilder følger vanlig sletting. Separate katalogoppdateringer fortsetter.
+
+Ved bildefeil øker ventetiden for nye forsøk. Visning og arkivering deler ventetiden.
+Tidslinja bruker ETag og Last-Modified når forrige arkivbilde fra siste døgn har dem.
+Et 304-svar sparer bildeoverføringen. Ved fullt svar sammenlignes innholdet før lagring.
+Filens endringstid kan avvike fra opptakstiden. Uten brukbar endringstid brukes hentetiden.
+
 ## Sikkerhetskopi og gjenoppretting
 
 Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato>/` i bøtta `wx-backup` (binding

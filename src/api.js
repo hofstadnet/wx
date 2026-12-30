@@ -252,7 +252,7 @@ export async function putFeed(db, id, body, formats) {
 export async function feeds(db) {
   await ensureSchema(db);
   const { results } = await db.prepare(
-    `SELECT id, station, format, url, auth, source, enabled, min_s, max_s, period_s, next_at, last_obs, last_at, last_status, last_error, fails, misses
+    `SELECT id, station, format, url, auth, source, enabled, pause_until, min_s, max_s, period_s, next_at, last_obs, last_at, last_status, last_error, fails, misses
        FROM feeds ORDER BY station, id`).all();
   return results;
 }

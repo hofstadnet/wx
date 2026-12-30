@@ -24,6 +24,8 @@
 // - Deling fra siden (kopier, last ned, GIF av tidslinja) bare når canShare: share i D1, ellers bare kameraer fra en liste.
 
 import { VISIBLE, viewerOf, visArgs, shareOk } from './viewer.js';
+import { ensureSchema } from './schema.js';
+import { paused, plan, retryAfter } from './schedule.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -129,13 +131,15 @@ function meters(a, b) {
  * brukeren ikke ser noen av stasjonene det hører til (samme svar, så det ikke røper noe). 502 når kilden ikke svarer
  * med et bilde.
  */
-export async function cameraImage(env, id, { owner = false, fetcher = fetch } = {}) {
+export async function cameraImage(env, id, { owner = false, fetcher = fetch, now = Date.now() } = {}) {
   const c = await visibleCamera(env.WX_DB, id, owner);
   if (!c || toCamera(c).mode !== 'image') return null;
-  const got = await fetchImage(env, c, fetcher);
+  const at = Math.floor(now / 1000);
+  if (paused(c, at)) return new Response(null, { status: 423, headers: { 'Cache-Control': 'no-store' } });
+  const got = await fetchImage(env, c, fetcher, at);
   if (!got) return new Response(null, { status: 502 });
   const out = imageHeaders(got.type, c.no_cache ? 'no-store' : 'private, max-age=60');
-  // Når bildet er tatt, slik kilden oppgir det, så siden kan vise alderen
+  // Sist endret hos kilden. Dette kan avvike fra opptakstiden.
   if (got.lm != null) out['Last-Modified'] = new Date(got.lm).toUTCString();
   return new Response(got.body, { headers: out });
 }
@@ -146,26 +150,52 @@ const imageHeaders = (type, cache) => ({ 'Content-Type': type, 'Cache-Control': 
 /** Kameraet når brukeren ser det (samme regler som i camerasFor), ellers null. Samme svar for ukjent og skjult. */
 async function visibleCamera(db, id, owner) {
   if (!ID.test(String(id))) return null;
+  await ensureSchema(db);
   return db.prepare(
-    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h FROM cameras c
+    `SELECT c.id, c.mode, c.image_url, c.credit, c.refresh_s, c.no_cache, c.archive_h, c.pause_until, c.retry_at, c.image_fails FROM cameras c
       WHERE c.id = ?5 AND c.enabled = 1
         AND ((c.audience = 'all' OR (c.station IS NULL AND c.place IS NULL))
           OR EXISTS (SELECT 1 FROM stations s WHERE (s.id = c.station OR (c.place IS NOT NULL AND s.place = c.place))
                     AND s.duplicate_of IS NULL AND ${VISIBLE}))`).bind(...visArgs(viewerOf(owner)), String(id)).first();
 }
 
-/** Henter bildet fra kilden: { body, type, lm } eller null når kilden ikke svarer med et bilde. */
-async function fetchImage(env, c, fetcher) {
-  // Kilden spørres høyst én gang per halve oppdateringstakt (mellom 1 og 10 minutter), uansett hvor mange som ser
+/** Visning, RPC og tidslinja deler ventetid. Ved feil får bare én prøve igjen når ventetiden er ute. */
+async function fetchImage(env, c, fetcher, at, prev = null) {
+  if (paused(c, at) || c.retry_at > at) return null;
+  const db = env.WX_DB;
+  let claim = c.retry_at;
+  if (c.image_fails) {
+    claim = at + 60;
+    const r = await db.prepare(`UPDATE cameras SET retry_at = ? WHERE id = ? AND retry_at = ? AND enabled = 1
+      AND pause_until BETWEEN 0 AND ?`).bind(claim, c.id, c.retry_at, at).run();
+    if (!r.meta?.changes) return null;
+  }
+  const response = await requestImage(env, c, fetcher, prev).catch(() => null);
+  const got = response && (response.status === 304 && (prev?.etag || prev?.modified)
+    ? { same: true } : await readImage(response).catch(() => null));
+  if (!got) {
+    const wait = plan({ min_s: Math.max(300, c.refresh_s || 600), fails: c.image_fails },
+      { kind: 'error', retryAfter: response ? retryAfter(response, at) : 0 }, at);
+    await db.prepare(`UPDATE cameras SET image_fails = ?, retry_at = MAX(retry_at, ?) WHERE id = ? AND image_fails = ?`)
+      .bind(wait.fails, wait.next_at, c.id, c.image_fails).run();
+  } else if (c.image_fails) {
+    await db.prepare('UPDATE cameras SET image_fails = 0, retry_at = 0 WHERE id = ? AND retry_at = ?').bind(c.id, claim).run();
+  }
+  return got;
+}
+
+async function requestImage(env, c, fetcher, prev) {
   const ttl = Math.min(600, Math.max(60, Math.round((c.refresh_s || 600) / 2)));
   const headers = { Accept: 'image/jpeg,image/png,image/webp' };
   if (env.USER_AGENT) headers['User-Agent'] = env.USER_AGENT;
-  let r;
-  try {
-    // no_cache: rett gjennom, uten hurtiglager hos Cloudflare eller i nettleseren
-    const how = c.no_cache ? { cache: 'no-store' } : { cf: { cacheTtl: ttl, cacheEverything: true } };
-    r = await fetcher(c.image_url, { headers, redirect: 'follow', ...how, signal: AbortSignal.timeout(10e3) });
-  } catch { return null; }
+  // Bare tidslinja har et tidligere bilde å bygge et 304-svar på.
+  if (prev?.etag) headers['If-None-Match'] = prev.etag;
+  if (prev?.modified) headers['If-Modified-Since'] = new Date(prev.modified).toUTCString();
+  const how = c.no_cache ? { cache: 'no-store' } : { cf: { cacheTtl: ttl, cacheEverything: true } };
+  return fetcher(c.image_url, { headers, redirect: 'follow', ...how, signal: AbortSignal.timeout(10e3) });
+}
+
+async function readImage(r) {
   const type = (r.headers.get('Content-Type') || '').toLowerCase();
   const len = Number(r.headers.get('Content-Length'));
   // Noen kameraer sier image/jpg eller application/octet-stream: da avgjør de første bytene
@@ -175,7 +205,9 @@ async function fetchImage(env, c, fetcher) {
   const real = sniff(body);
   if (!real) return null;
   const lm = Date.parse(r.headers.get('Last-Modified') || '');
-  return { body, type: real, lm: Number.isFinite(lm) ? lm : null };
+  const tag = r.headers.get('ETag');
+  const etag = tag && /^(?:W\/)?"[!#-~]{0,250}"$/.test(tag) ? tag : null;
+  return { body, type: real, lm: Number.isFinite(lm) ? lm : null, etag };
 }
 
 // Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller
@@ -212,8 +244,10 @@ const SWEEP_PER_RUN = 1000;
 export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() } = {}) {
   if (!env.RAW) return { saved: 0, removed: 0 };
   const db = env.WX_DB;
+  await ensureSchema(db);
+  const sec = Math.floor(now / 1000);
   const { results } = await db.prepare(
-    "SELECT id, mode, image_url, refresh_s, no_cache, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0").all();
+    "SELECT id, mode, image_url, refresh_s, no_cache, archive_h, pause_until, retry_at, archive_at FROM cameras WHERE enabled = 1 AND archive_h > 0").all();
   const cams = new Map(results.filter((c) => ID.test(String(c.id)) && toCamera(c).mode === 'image').map((c) => [c.id, c]));
   const keepOf = (id) => { const c = cams.get(id); return c ? archiveHours(c) * 3600e3 : 0; };
   let removed = 0, saved = 0;
@@ -234,6 +268,8 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
   // 1. Kameraene som har ventet lengst, først
   const order = [];
   for (const c of cams.values()) {
+    // Behold kameraet i keepOf under pausen, så bildene følger vanlig levetid.
+    if (paused(c, sec) || c.retry_at > sec || sec - c.archive_at < Math.max(300, c.refresh_s || 600)) continue;
     // Bare det siste døgnet trengs for å finne forrige bilde; det gamle sletter feiingen
     const keep = Math.min(keepOf(c.id), 86400e3);
     const objs = await listShots(env.RAW, `${SHOTS}${c.id}/`, { startAfter: shotKey(c.id, now - keep) });
@@ -241,22 +277,34 @@ export async function cameraArchiveJob(env, { fetcher = fetch, now = Date.now() 
     for (const o of objs) {
       const at = Number(o.key.split('/')[2]);
       if (!(at >= now - keep)) continue;
-      if (!prev || at > prev.at) prev = { at, sha: o.customMetadata?.sha || null, got: Number(o.customMetadata?.got) || at };
+      const m = o.customMetadata;
+      if (!prev || at > prev.at) prev = { at, sha: m?.sha || null, got: Number(m?.got) || at,
+        etag: m?.etag, modified: Number(m?.modified) || null };
     }
-    order.push([prev ? prev.got : 0, c, prev]);
+    order.push([Math.max(c.archive_at * 1000, prev?.got || 0), c, prev]);
   }
   order.sort((a, b) => a[0] - b[0]);
   for (const [, c, prev] of order.slice(0, ARCHIVE_PER_RUN)) {
     const step = Math.max(300, c.refresh_s || 600) * 1000;
     // Hentes igjen når forrige bilde er en takt gammelt, men ikke oftere enn hvert femte minutt
     if (prev && (now - prev.at < step - 60e3 || now - prev.got < 290e3)) continue;
-    const got = await fetchImage(env, c, fetcher);
-    if (!got) continue;
+    // Pausen kan ha blitt satt mens vi leste tidslinjene.
+    const fresh = await db.prepare(`UPDATE cameras SET archive_at = ?1
+      WHERE id = ?2 AND enabled = 1 AND mode = 'image' AND archive_h > 0 AND image_url = ?3 AND archive_at = ?4
+      AND pause_until BETWEEN 0 AND ?1 AND retry_at <= ?1
+      RETURNING id, image_url, refresh_s, no_cache, pause_until, retry_at, image_fails`)
+      .bind(sec, c.id, c.image_url, c.archive_at).first();
+    if (!fresh) continue;
+    const got = await fetchImage(env, fresh, fetcher, sec, prev);
+    if (!got || got.same) continue;
     const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', got.body))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
     const at = got.lm != null && got.lm <= now + 60e3 ? got.lm : now;
     // Et bilde som alt er for gammelt til å tas vare på, eller som vi har, lagres ikke
     if (at < now - keepOf(c.id) || (prev && (sha === prev.sha || at <= prev.at))) continue;
-    await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata: { sha, got: String(now) } });
+    const customMetadata = { sha, got: String(now) };
+    if (got.etag) customMetadata.etag = got.etag;
+    if (got.lm === at) customMetadata.modified = String(at);
+    await env.RAW.put(shotKey(c.id, at), got.body, { httpMetadata: { contentType: got.type }, customMetadata });
     saved++;
   }
   return { saved, removed };

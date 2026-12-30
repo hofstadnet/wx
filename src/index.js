@@ -26,6 +26,7 @@ import { visionJob, visionTrial, visionResults, usage as visionUsage } from './v
 import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
 import { stations, observations, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { harvest, testFeed } from './harvest.js';
+import { collection, updateCollection } from './collection.js';
 import { FORMATS } from './formats/index.js';
 import { VERSION } from './contract.js';
 import { ensureSchema } from './schema.js';
@@ -352,6 +353,8 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       return json(r, r.error ? 400 : 200);
     }
     if (req.method === 'GET' && path === '/api/admin/feeds') return json(await feeds(env.WX_DB));
+    if (req.method === 'GET' && path === '/api/admin/collection') return json(await collection(env.WX_DB));
+    if (req.method === 'POST' && path === '/api/admin/collection') return json(await updateCollection(env.WX_DB, await req.json()));
     if (req.method === 'GET' && path === '/api/admin/formats') return json(Object.keys(FORMATS));
     if (req.method === 'GET' && path === '/api/admin/auth-keys') return json(await authKeyNames(env.WX_DB));
     // Kontrollen skriver (varsler, no_temp), så den kjøres bare med POST

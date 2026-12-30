@@ -33,6 +33,16 @@ async function setup() {
   return { db, env, reads: () => reads };
 }
 const get = (path) => new Request(`http://localhost${path}`);
+test('bare eieren kan se og endre henting, og skriving krever riktig opphav', async () => {
+  const { env } = await setup(), pilot = { ...env, DEV_USER: PILOT };
+  const path = '/api/admin/collection';
+  const post = (origin) => new Request('http://localhost' + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal((await worker.fetch(get(path), env)).status, 200);
+  assert.equal((await worker.fetch(get(path), pilot)).status, 404);
+  assert.equal((await worker.fetch(post('http://localhost'), pilot)).status, 404);
+  assert.equal((await worker.fetch(post('https://test.example.invalid'), env)).status, 403);
+  assert.equal((await worker.fetch(post('http://localhost'), env)).status, 400);
+});
 const ids = async (r) => (await r.json()).map((s) => s.id).sort();
 
 test('since gir bare det som er endret etter lista siden har', async () => {

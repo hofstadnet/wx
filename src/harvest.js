@@ -6,7 +6,7 @@
 import { FORMATS, ALL_STATIONS, formatId } from './formats/index.js';
 import { ensureSchema, OBS_FIELDS } from './schema.js';
 import { withinLimits } from './limits.js';
-import { plan } from './schedule.js';
+import { paused, plan, retryAfter } from './schedule.js';
 import { flagsFor, FLAGS_SQL } from './quality.js';
 import { authHeader, authUrl, authBody, authExtraHeaders, authSpecs } from './auth.js';
 import { kvConf } from './kvconf.js';
@@ -30,7 +30,7 @@ export async function harvest(env, { fetcher = fetch, at = now() } = {}) {
   await ensureSchema(db);
   const { results: feeds } = await db
     .prepare(`SELECT f.*, s.tz FROM feeds f LEFT JOIN stations s ON s.id = f.station
-              WHERE f.enabled = 1 AND f.next_at <= ? ORDER BY f.next_at LIMIT ?`)
+              WHERE f.enabled = 1 AND f.next_at <= ?1 AND f.pause_until BETWEEN 0 AND ?1 ORDER BY f.next_at LIMIT ?2`)
     .bind(at, MAX_PER_RUN).all();
   const out = [];
   const started = Date.now();
@@ -38,8 +38,8 @@ export async function harvest(env, { fetcher = fetch, at = now() } = {}) {
     // Ikke start nye hentinger når kjøringen nærmer seg neste (hvert minutt), så to kjøringer sjelden går samtidig
     if (Date.now() - started > RUN_BUDGET_MS) break;
     // Reserver kilden før kallet: en annen kjøring som leste den samme raden, får 0 endrede rader og hopper over den
-    const claim = await db.prepare('UPDATE feeds SET next_at = ? WHERE id = ? AND next_at = ? AND enabled = 1')
-      .bind(at + CLAIM_S, feed.id, feed.next_at).run();
+    const claim = await db.prepare('UPDATE feeds SET next_at = ? WHERE id = ? AND next_at = ? AND enabled = 1 AND pause_until BETWEEN 0 AND ?')
+      .bind(at + CLAIM_S, feed.id, feed.next_at, at).run();
     if (claim.meta && claim.meta.changes === 0) continue;
     let result;
     try {
@@ -71,6 +71,7 @@ export function errorText(result) {
 
 /** Én henting uten å lagre noe, for testknappen på siden. */
 export async function testFeed(env, feed, fetcher = fetch, at = now()) {
+  if (paused(feed, at)) throw new RangeError('Hentingen er på pause.');
   try {
     const r = await harvestOne(env, { ...feed, etag: null, last_modified: null, last_obs: null, keep_raw: 0 }, fetcher, at, { dryRun: true });
     return { ok: r.kind !== 'error', status: r.status ?? null, error: r.kind === 'error' ? errorText(r) : null, rows: r.rows ?? 0, latest: r.latest ?? null };
@@ -143,9 +144,8 @@ export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}
   if (res.status === 304) return { kind: 'same', status: 304 };
   if (!res.ok) {
     // Kvote brukt opp eller tjeneren er opptatt: vent minst så lenge kilden ber om (Retry-After, sekunder eller dato)
-    const ra = res.headers.get('Retry-After');
-    const sec = ra == null ? NaN : /^\d+$/.test(ra.trim()) ? Number(ra) : Math.round((Date.parse(ra) / 1000) - at);
-    return { kind: 'error', status: res.status, ...(Number.isFinite(sec) && sec > 0 ? { retryAfter: Math.min(sec, 30 * 86400) } : {}) };
+    const sec = retryAfter(res, at);
+    return { kind: 'error', status: res.status, ...(sec ? { retryAfter: sec } : {}) };
   }
   const buf = await readLimited(res, format.multi ? MAX_BYTES_MULTI : MAX_BYTES);
   if (!buf) return { kind: 'error', status: res.status, error: 'for stor' };

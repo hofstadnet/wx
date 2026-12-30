@@ -1,6 +1,9 @@
 // Styringssiden for eieren: stasjoner og kilder. Adressene til kildene vises bare her og ligger bare i databasen.
 
 import { $, el, num, fmtTime, ageText, get, send, credit, HttpError, ownSiteOnly } from './lib.js';
+import { initCollection } from './collection.js';
+
+let refreshCollection;
 
 const status = (t) => { $('#admin-status').textContent = t; };
 
@@ -75,7 +78,8 @@ async function showFeeds() {
     id.title = f.url;
     cell(tr, f.station);
     cell(tr, f.format + (f.auth ? ` (${f.auth})` : ''));
-    cell(tr, f.enabled ? 'ja' : 'nei');
+    const paused = f.pause_until === -1 || f.pause_until > Date.now() / 1000;
+    cell(tr, paused ? 'Pause' : f.enabled ? 'ja' : 'nei');
     cell(tr, !f.period_s ? '–' : f.period_s < 120 ? `${Math.round(f.period_s)} s` : `${Math.round(f.period_s / 60)} min`);
     cell(tr, fmtTime(f.last_obs));
     const st = f.last_status == null && !f.last_error ? '–'
@@ -94,14 +98,17 @@ async function showFeeds() {
       button(f.enabled ? 'Slå av' : 'Slå på', async () => {
         if (!f.enabled && !confirm(`Slå på ${f.id}? For private stasjoner bare med ja fra eieren.`)) return;
         await send('POST', `api/admin/feeds/${encodeURIComponent(f.id)}/enabled`, { enabled: !f.enabled });
-        await showFeeds();
+        await Promise.all([showFeeds(), refreshCollection()]);
       }),
       button('Slett', async () => {
         if (!confirm(`Slette kilden ${f.id}? Målingene blir liggende.`)) return;
         await send('DELETE', `api/admin/feeds/${encodeURIComponent(f.id)}`);
-        await showFeeds();
+        await Promise.all([showFeeds(), refreshCollection()]);
       }),
     );
+    if (paused) {
+      for (const b of act.querySelectorAll('button')) b.disabled = true;
+    }
     return tr;
   }));
 }
@@ -133,7 +140,7 @@ async function setup() {
       try {
         await send('PUT', base + encodeURIComponent(id), body);
         status('Lagret.');
-        await Promise.all([showStations(), showFeeds()]);
+        await Promise.all([showStations(), showFeeds(), refreshCollection()]);
       } catch (e) { status(e.message); }
     });
   }
@@ -144,7 +151,8 @@ async function main() {
     const me = await get('api/me');
     if (!me.owner) { $('#denied').hidden = false; return; }
     $('#admin').hidden = false;
-    await Promise.all([showStations(), showFeeds(), setup()]);
+    refreshCollection = initCollection(showFeeds);
+    await Promise.all([showStations(), showFeeds(), setup(), refreshCollection()]);
   } catch (e) {
     // Ikke logget inn: til forsiden, der innloggingen starter
     if (e instanceof HttpError && e.status === 401) { location.replace('./'); return; }
