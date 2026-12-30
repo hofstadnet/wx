@@ -212,6 +212,66 @@ export function steps(user, { favs = [], areaChosen = false, club = null } = {})
   ];
 }
 
+const FIT_TEXT = { 1: 'Rett inn', 0.5: 'Grenseretning', 0: 'Utenfor' };
+// Én desimal, som på stasjonskortet
+const clampNum = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 10) / 10)) : null);
+const ageShort = (sec) => `${sec < 3600 ? `${Math.max(1, Math.round(sec / 60))} min` : sec < 172800 ? `${Math.round(sec / 3600)} t` : `${Math.round(sec / 86400)} d`} siden`;
+
+/** Sektorene som { from, to, q } til ringen på «I dag». Tåler [fra, til, kvalitet] og objekter, som sectorFit. */
+export function sectorsOut(sectors) {
+  if (!Array.isArray(sectors)) return [];
+  const out = [];
+  for (const x of sectors.slice(0, 8)) {
+    const [from, to, q] = Array.isArray(x) ? x : [x?.from, x?.to, x?.quality ?? x?.q];
+    if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+    out.push({ from: ((from % 360) + 360) % 360, to: ((to % 360) + 360) % 360, q: q === 'marginal' || q === 'yellow' ? 'marginal' : 'good' });
+  }
+  return out;
+}
+
+/**
+ * Én favoritt som på stasjonskortet i Været (stations i kontrakten): vind og kast, retning med sektorene, hvordan
+ * retningen passer, temperatur og alder. Uten ferske målinger bare navnet og alderen, så gamle tall ikke leses som nå.
+ */
+export function stationOut(s, w, now = Date.now()) {
+  const o = s.latest;
+  const age = o?.time ? (now - Date.parse(o.time)) / 1000 : Infinity;
+  const out = { label: nameOf(s), href: href(s.id), tone: w.tone };
+  const sectors = sectorsOut(s.sectors);
+  if (sectors.length) out.sectors = sectors;
+  if (!o || o.wind_ms == null || !(age <= FRESH_S)) {
+    if (Number.isFinite(age)) { out.age = ageShort(age); out.flag = 'Gammel måling'; }
+    return out;
+  }
+  out.wind = clampNum(o.wind_ms, 0, 99);
+  if (o.gust_ms != null) out.gust = clampNum(o.gust_ms, 0, 99);
+  if (o.dir_deg != null) out.dir = ((Math.round(o.dir_deg) % 360) + 360) % 360;
+  const fit = sectorFit(o.dir_deg, s.sectors);
+  if (fit != null && !(o.wind_ms === 0 && !o.gust_ms)) out.fit = FIT_TEXT[fit];
+  if (o.temp_c != null) out.temp = clampNum(o.temp_c, -80, 60);
+  out.age = ageShort(age);
+  if (doubtfulWind(s)) { out.flag = 'Usikker måling'; delete out.fit; }
+  return out;
+}
+
+/**
+ * Siste bilde fra webkameraene ved favorittene (images i kontrakten), høyst tre, i favorittenes rekkefølge. Bare
+ * stasjonens egne kameraer, ikke dem «i nærheten», og bare kameraer som viser bildet hos oss. Synligheten er alt
+ * avgjort i stasjonslista (src/cameras.js camerasFor), så kortet viser aldri mer enn Været.
+ */
+export function favImages(mine) {
+  const out = [], seen = new Set();
+  for (const s of mine) {
+    for (const c of s.cameras || []) {
+      if (out.length >= 3) return out;
+      if (c.mode !== 'image' || c.near_m != null || typeof c.image !== 'string' || !/^\/api\/v1\/cameras\/[a-z0-9-]+\/image$/.test(c.image) || seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push({ src: c.image.slice(1), label: String(c.name || 'Webkamera').slice(0, 80), href: href(s.id) });
+    }
+  }
+  return out;
+}
+
 export function cards(user, list, { favs = [], outlook = null, now = Date.now(), club = null, clubKm, picked = null, areaChosen = false } = {}) {
   if (!user || user.unavailable) return { v: PRODUKT_VERSION, cards: [] };
   const byId = new Map(list.map((s) => [s.id, s]));
@@ -229,10 +289,14 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
       action: { label: 'Se stasjonen', href: href(first.s.id) },
     });
   }
+  const imgs = favImages(mine);
   if (mine.length) {
     out.push({
       id: 'favoritter', title: 'Favoritter nå', priority: 80, kind: 'list', href: '#/liste',
       rows: winds.slice(0, 5).map(({ s, w }) => ({ label: nameOf(s), value: w.short, tone: w.tone, href: href(s.id) })),
+      // Som stasjonskortet i Været, og siste bilde fra kameraene ved favorittene (rows står for eldre skall)
+      stations: winds.slice(0, 5).map(({ s, w }) => stationOut(s, w, now)),
+      ...(imgs.length ? { images: imgs } : {}),
       note: `Vind (kast) i m/s.${winds.slice(0, 5).some(({ w }) => w.short.startsWith('~')) ? ' ~ betyr usikker måling.' : ''}`,
     });
   } else {
