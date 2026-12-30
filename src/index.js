@@ -538,7 +538,8 @@ export default {
       const n = await notifyJob(env).catch((e) => ({ error: /^E_[A-Z_]{2,40}$/.test(e?.code) ? e.code : 'feil' }));
       return { stopped: r.stopped.length, alerts: Object.keys(r.alerts).length, mail: n.error ?? (n.test ? 'test' : n.sent ?? n.skipped) };
     }));
-    if (min % 10 === 8) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
+    // Hvert femte minutt: en hel kopi av Været tar da omtrent et døgn
+    if (min % 5 === 3) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
     // Høyden for nye stasjoner uten høyde (veistasjoner), én gang i timen
     if (min === 17) ctx.waitUntil(runJob(env, 'elevation', () => elevationJob(env)));
     // Stedsnivåene (land, fylke, kommune) for stasjoner som ikke er slått opp, hvert tiende minutt
