@@ -23,7 +23,9 @@ const hasImage = (c) => c.mode === 'image' && !!c.image;
  * Adressene fra API-et begynner med /api/. Siden kan ligge under en sti (som /vaeret/), så de hentes fra mappen denne
  * fila ligger i. Da virker de også når visningen er lastet fra en annen side, som «I dag» på den samlede siden.
  */
-const BASE = new URL('./', import.meta.url).pathname;
+// Fra roten relativt (som før), ellers mappen modulen ligger i (som /vaeret/ når skallet laster den)
+const HERE = new URL('./', import.meta.url).pathname;
+const BASE = HERE === '/' ? '' : HERE;
 export const apiPath = (u) => (typeof u === 'string' && /^\/api\//.test(u) ? `${BASE}${u.slice(1)}` : u);
 
 // Lenken til kamerakartet rundt stasjonen (GET /api/v1/camera-map), hentet én gang når den trengs

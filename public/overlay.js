@@ -15,7 +15,9 @@ import { sectorMatch, windLevel, freshness, doubtful, setSources } from './wind.
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const KEEP_MS = 60e3;
 // Mappen denne fila ligger i (/vaeret/ på den samlede siden), så API-et nås uansett hvilken side som laster den
-const BASE = new URL('./', import.meta.url).pathname;
+// Fra roten relativt (som før), ellers mappen modulen ligger i (som /vaeret/ når skallet laster den)
+const HERE = new URL('./', import.meta.url).pathname;
+const BASE = HERE === '/' ? '' : HERE;
 
 let css = null;
 function styles() {
