@@ -96,6 +96,139 @@
               }
             }
           },
+          "stations": {
+            "type": "array",
+            "maxItems": 5,
+            "description": "Favorittene som på stasjonskortet: vind og kast, retning med sektorene, hvordan den passer, temperatur og alder. rows står der likevel, for eldre skall",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "label"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "href": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+                  "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+                },
+                "tone": {
+                  "enum": [
+                    "ok",
+                    "warn",
+                    "bad",
+                    "calm"
+                  ]
+                },
+                "wind": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 99
+                },
+                "gust": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 99
+                },
+                "dir": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 360
+                },
+                "sectors": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 360
+                      },
+                      "to": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 360
+                      },
+                      "q": {
+                        "enum": [
+                          "good",
+                          "marginal"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "fit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "temp": {
+                  "type": "number",
+                  "minimum": -80,
+                  "maximum": 60
+                },
+                "age": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "flag": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              }
+            }
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "Siste bilde fra webkameraene ved favorittene (bare stasjonens egne). src er relativ til delens prefiks",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "src",
+                "label"
+              ],
+              "properties": {
+                "src": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+                  "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "href": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
+                  "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+                }
+              }
+            }
+          },
           "value": {
             "type": "string",
             "minLength": 1,

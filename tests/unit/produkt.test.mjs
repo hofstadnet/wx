@@ -7,7 +7,7 @@ import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { putStation, stations } from '../../src/api.js';
 import { storeObs } from '../../src/harvest.js';
-import { menu, cards, search, favList, windNow, sectorFit } from '../../src/produkt.js';
+import { menu, cards, search, favList, windNow, sectorFit, stationOut, favImages, sectorsOut } from '../../src/produkt.js';
 import { viewerOf } from '../../src/viewer.js';
 import { osloDate } from '../../src/levels.js';
 import { memoryD1 } from './helpers.mjs';
@@ -344,4 +344,38 @@ test('«Kom i gang»: område og favoritter, ferdige når de er valgt eller klub
   assert.equal(klubb.steps[0].done, true);
   assert.match(klubb.steps[0].note, /Prøvestart/);
   assert.equal(cards(null, list).steps, undefined, 'ingen steg uten tilgang');
+});
+
+test('favorittene som på stasjonskortet, og siste bilde fra kameraene ved dem', async () => {
+  const db = await setup();
+  const list = await listFor(db, basic);
+  const out = cards(basic, list, { favs: ['st-start', 'st-dal'], now: NOW });
+  valid('produkt-kort', out);
+  const fav = out.cards.find((c) => c.id === 'favoritter');
+  assert.equal(fav.stations.length, fav.rows.length, 'rows står der likevel for eldre skall');
+  const [top] = fav.stations;
+  assert.deepEqual([top.label, top.wind, top.gust, top.dir, top.fit, top.age, top.href], ['Testtoppen', 4.2, 6.1, 225, 'Rett inn', '5 min siden', '#/stasjon/st-start']);
+  assert.ok(top.sectors.length >= 1);
+  // Gamle målinger gir bare navn og alder, ingen tall som kan leses som nå
+  const s = { id: 'x', name: 'X', sectors: [[180, 270], [270, 300, 'marginal']], latest: { time: new Date(NOW - 5 * 3600e3).toISOString(), wind_ms: 4, gust_ms: 6, dir_deg: 225 } };
+  assert.deepEqual(stationOut(s, windNow(s, NOW), NOW), { label: 'X', href: '#/stasjon/x', tone: 'calm', sectors: [{ from: 180, to: 270, q: 'good' }, { from: 270, to: 300, q: 'marginal' }], age: '5 t siden', flag: 'Gammel måling' });
+  const doubt = { ...s, alert: 'Mulig ising', latest: { ...s.latest, time: new Date(NOW - 60e3).toISOString(), temp_c: -2.34 } };
+  const d = stationOut(doubt, windNow(doubt, NOW), NOW);
+  assert.deepEqual([d.flag, d.fit, d.temp, d.age], ['Usikker måling', undefined, -2.3, '1 min siden']);
+  assert.deepEqual(sectorsOut([{ from: -10, to: 370, quality: 'yellow' }, ['x', 2]]), [{ from: 350, to: 10, q: 'marginal' }]);
+  // Bildene: bare stasjonens egne kameraer som vises hos oss, ett av hvert, høyst tre
+  const cam = (id, extra = {}) => ({ id, name: `Kamera ${id}`, mode: 'image', image: `/api/v1/cameras/${id}/image`, ...extra });
+  const imgs = favImages([
+    { id: 'a', cameras: [cam('k1'), cam('k2'), cam('n1', { near_m: 3000 }), { id: 'l1', mode: 'link', image: null }] },
+    { id: 'b', cameras: [cam('k1'), cam('k3'), cam('k4')] },
+    { id: 'c', cameras: [cam('x', { image: 'https://example.invalid/x.jpg' })] },
+  ]);
+  assert.deepEqual(imgs, [
+    { src: 'api/v1/cameras/k1/image', label: 'Kamera k1', href: '#/stasjon/a' },
+    { src: 'api/v1/cameras/k2/image', label: 'Kamera k2', href: '#/stasjon/a' },
+    { src: 'api/v1/cameras/k3/image', label: 'Kamera k3', href: '#/stasjon/b' },
+  ]);
+  const withCams = cards(basic, list.map((x) => (x.id === 'st-start' ? { ...x, cameras: [cam('k1')] } : x)), { favs: ['st-start'], now: NOW });
+  valid('produkt-kort', withCams);
+  assert.deepEqual(withCams.cards.find((c) => c.id === 'favoritter').images.map((i) => i.src), ['api/v1/cameras/k1/image']);
 });
