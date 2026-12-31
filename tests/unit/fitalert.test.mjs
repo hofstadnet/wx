@@ -200,6 +200,9 @@ test('pushJob: varsler dem som har valget på og en enhet, én gang per kveld, m
   assert.deepEqual(e.calls, [['vaeret', 'fitAlert']]);
   assert.equal(e.pushed.length, 1);
   assert.ok(e.pushed[0].url.endsWith('enhet-1'));
+  // p3 slo varselet av et annet sted (Konto › Varsler): enheten slettes, som når det slås av på enheten
+  assert.equal((await e.WX_DB.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE person = 'p3'").first()).n, 0);
+  assert.equal((await e.WX_DB.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE person = 'p1'").first()).n, 1);
   const m = await latestNotice(e.WX_DB, 'p1', NOW);
   assert.match(m.title, /^Heia kan passe i morgen, \S+ \d+\. \S+$/);
   assert.match(m.body, /Heia kl\. 10–13\. Etter værmodellene, ikke et klarsignal\./);

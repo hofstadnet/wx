@@ -52,6 +52,26 @@ test('flisen hentes gjennom Workeren med utsnittet, tiden og fargeskalaen, med h
   assert.equal(bad.status, 404);
 });
 
+test('vindretningen til pilene: små fliser med retningen som gråtone, bare når den er satt opp', async () => {
+  const asked = [];
+  const fetcher = async (u) => { asked.push(new URL(u)); return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'Content-Type': 'image/png' } }); };
+  const off = { WX_DB: await db() };
+  assert.equal((await fieldsInfo(off, { now: NOW })).arrows, false);
+  assert.equal(await fieldTile(off, { id: 'retning', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 64 }, { fetcher, now: NOW }), null, 'uten oppsett');
+  const env = { WX_DB: await db({ ...CONF, arrows: { layer: 'dir_test', style: 'raster/grey', range: [0, 360] } }) };
+  assert.equal((await fieldsInfo(env, { now: NOW })).arrows, true);
+  const r = await fieldTile(env, { id: 'retning', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 64 }, { fetcher, now: NOW });
+  assert.equal(r.headers.get('Content-Type'), 'image/png');
+  const q = asked[0].searchParams;
+  assert.equal(q.get('layers'), 'dir_test');
+  assert.equal(q.get('styles'), 'raster/grey');
+  assert.equal(q.get('colorscalerange'), '0,360');
+  assert.equal(q.get('numcolorbands'), '250');
+  assert.equal(q.get('width'), '64');
+  assert.equal(await fieldTile(env, { id: 'retning', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 512 }, { fetcher, now: NOW }), null, 'bare små fliser');
+  assert.equal(await fieldTile(env, { id: 'vind', z: 6, x: 34, y: 14, t: '2026-07-01T14', size: 64 }, { fetcher, now: NOW }), null, 'fargekartet bare 256 og 512');
+});
+
 test('flisens utsnitt i EPSG:3857', () => {
   assert.deepEqual(tileBbox(0, 0, 0), [-20037508.34, -20037508.34, 20037508.34, 20037508.34]);
 });

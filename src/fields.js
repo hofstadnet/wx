@@ -4,6 +4,8 @@
 // Oppsettet i app_kv 'fields' (JSON):
 //   { name, url, model, model_id, wms, hours, minZoom, maxZoom,
 //     layers: [{ id, label, layer, style, range: [fra, til], bands, unit, legend: [{ color, label }], scale: [fra, til], clear_below }] }
+//   arrows: { layer, style, range: [0, 360], bands } (valgfritt): retningen vinden kommer fra som gråtone, så siden kan
+//   lese verdiene av en liten flis (lag-id «retning», 64 eller 128 punkter) og tegne piler selv (public/map.js).
 // - model_id: modellen i varselmodulen som kartet tilhører. scale: fargeskalaen i visningsenheten (for kartene fra
 //   modellfilene), clear_below: verdier under skalaen vises ikke.
 // - wms: adressen til tjenesten (GetMap med EPSG:3857), hours: hvor mange timer framover (standard 54).
@@ -32,8 +34,12 @@ export async function fieldsConf(db, now = Date.now()) {
         legend: Array.isArray(l.legend) ? l.legend.filter((x) => x && /^#[0-9a-f]{6}$/i.test(x.color) && typeof x.label === 'string').slice(0, 12)
           .map((x) => ({ color: x.color.toLowerCase(), label: x.label.slice(0, 20) })) : [],
       }));
+      const a = c.arrows;
+      const arrows = a && typeof a.layer === 'string' && /^[\w-]{1,60}$/.test(a.layer) && /^[\w/-]{1,60}$/.test(a.style || '')
+        && Array.isArray(a.range) && a.range.length === 2 && a.range.every(Number.isFinite)
+        ? { id: 'retning', layer: a.layer, style: a.style, range: a.range, bands: Math.min(250, Math.max(2, +a.bands || 250)) } : null;
       if (layers.length) {
-        v = { name: c.name.slice(0, 80), url: c.url, model: typeof c.model === 'string' ? c.model.slice(0, 40) : null, model_id: /^[a-z0-9-]{1,30}$/.test(c.model_id || '') ? c.model_id : null, wms: c.wms,
+        v = { arrows, name: c.name.slice(0, 80), url: c.url, model: typeof c.model === 'string' ? c.model.slice(0, 40) : null, model_id: /^[a-z0-9-]{1,30}$/.test(c.model_id || '') ? c.model_id : null, wms: c.wms,
           hours: Math.min(120, Math.max(6, +c.hours || 54)), minZoom: +c.minZoom || 3, maxZoom: +c.maxZoom || 12, layers };
       }
     }
@@ -45,14 +51,14 @@ export const resetFieldsConf = () => { conf = { at: 0, v: null }; };
 
 const hourIso = (ms) => new Date(Math.floor(ms / 3600e3) * 3600e3).toISOString().slice(0, 13);
 
-/** Det siden trenger: { enabled, name, url, model, minZoom, maxZoom, from, to, layers: [{ id, label, unit, legend }] }. */
+/** Det siden trenger: { enabled, name, url, model, arrows, minZoom, maxZoom, from, to, layers: [{ id, label, unit, legend }] }. */
 // until (ms): siste time etter nivået (src/levels.js), null uten grense.
 export async function fieldsInfo(env, { now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return { enabled: false, layers: [] };
   return { enabled: true, name: c.name, url: c.url, model: c.model, model_id: c.model_id, minZoom: c.minZoom, maxZoom: c.maxZoom,
     from: `${hourIso(now)}:00:00Z`, to: `${hourIso(Math.min(now + c.hours * 3600e3, until == null ? Infinity : until - 3600e3))}:00:00Z`,
-    layers: c.layers.map(({ id, label, unit, legend, scale }) => ({ id, label, unit, legend, scale })) };
+    arrows: !!c.arrows, layers: c.layers.map(({ id, label, unit, legend, scale }) => ({ id, label, unit, legend, scale })) };
 }
 
 /** Utsnittet for en flis i EPSG:3857. */
@@ -69,10 +75,13 @@ export function tileBbox(z, x, y) {
 export async function fieldTile(env, { id, z, x, y, t, size = 256 }, { fetcher = fetch, now = Date.now(), until = null } = {}) {
   const c = await fieldsConf(env.WX_DB, now);
   if (!c) return new Response(null, { status: 404 });
-  const l = c.layers.find((v) => v.id === id);
+  // Retningen til pilene hentes som små fliser (64 eller 128 punkter) med verdiene som gråtone
+  const arrows = id === 'retning' && c.arrows;
+  const l = arrows ? c.arrows : c.layers.find((v) => v.id === id);
   const at = /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(String(t)) ? Date.parse(`${t}:00:00Z`) : NaN;
   const ok = l && Number.isInteger(z) && z >= c.minZoom && z <= c.maxZoom && Number.isInteger(x) && Number.isInteger(y)
-    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3 && (until == null || at < until) && (size === 256 || size === 512);
+    && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z && Number.isFinite(at) && at >= now - 3 * 3600e3 && at <= now + c.hours * 3600e3 && (until == null || at < until)
+    && (arrows ? size === 64 || size === 128 : size === 256 || size === 512);
   if (!ok) return null;
   const q = new URLSearchParams({
     service: 'WMS', version: '1.3.0', request: 'GetMap', layers: l.layer, styles: l.style, crs: 'EPSG:3857',
