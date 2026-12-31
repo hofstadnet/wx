@@ -1,6 +1,6 @@
 # 0024: Svak vind fra en annen kant enn startretningene teller halvt, prøvd time for time mot turene
 
-- **Status:** Foreslått (31.12.2026). Regelen blir mindre streng, så den tas i bruk først når eieren har valgt det.
+- **Status:** Vedtatt (31.12.2026). Regelen blir mindre streng, så eieren valgte grensen: 3 m/s.
 
 ## Bakgrunn
 Flyvær og «Kan det passe nå?» bruker samme regel per time (`hourFit` i `fc/src/outlook.js`, beslutning 0011 og 0020).
@@ -29,21 +29,21 @@ timene som fikk «kan passe» eller «kan være vanskelig».
 | Variant | Dager «kan passe» | Av dem fløyet | Fløyne dager med «passer trolig ikke» | Dager med minst 5 turer med «passer trolig ikke» | Starter i timer med «passer trolig ikke» | Målt vind over 6 m/s i timer som kan passe |
 |---|---|---|---|---|---|---|
 | Som nå | 861 | 57,5 % | 537 av 2 240 (24 %) | 137 av 830 (16,5 %) | 42 % | 0 av 3 284 |
-| **Svak vind (høyst 2 m/s) fra feil kant teller halvt** | 1 090 | 55,4 % | 217 (9,7 %) | 31 (3,7 %) | 16,5 % | 0 av 4 707 |
-| Det samme til og med 3 m/s | 1 197 | 54,4 % | 134 (6,0 %) | 16 (1,9 %) | 6,3 % | 0 av 5 214 |
+| Svak vind (høyst 2 m/s) fra feil kant teller halvt | 1 090 | 55,4 % | 217 (9,7 %) | 31 (3,7 %) | 16,5 % | 0 av 4 707 |
+| **Valgt: det samme til og med 3 m/s** | 1 197 | 54,4 % | 134 (6,0 %) | 16 (1,9 %) | 6,3 % | 0 av 5 214 |
 | Svak vind fra feil kant teller helt | 2 592 | 45,9 % | 125 (5,6 %) | 13 (1,6 %) | 9,2 % | 0 av 12 794 |
 
-Målt kast over 10 m/s i timene som kan passe: 3 av 3 223 som nå, 3 av 4 644 med forslaget. Ved Sollifjellet og Heia,
-der sektorene kommer fra Flylogg og ikke fra sporene, sa regelen nei på 3 av 104 flydager allerede, og forslaget endrer
-ingen av dem. Ved Kilhusåsen går nei-dagene fra 10 til 3 av 21.
+Målt kast over 10 m/s i timene som kan passe: 3 av 3 223 som nå, 4 av 5 147 med 3 m/s. Ved Sollifjellet og Heia,
+der sektorene kommer fra Flylogg og ikke fra sporene, sa regelen nei på 3 av 104 flydager allerede, og 3 m/s endrer
+ingen av dem. Ved Kilhusåsen går nei-dagene fra 10 til 2 av 21.
 
 ## Beslutning
 1. Vind fra en annen kant enn sektorene teller halvt, som gul sektor, når snittvinden er høyst `LIMITS.LIGHT_MS`
-   (2 m/s) i modellen. Retningen står som grunn. En time med bare slike svar blir «kan være vanskelig», aldri «kan passe».
-2. Over 2 m/s fra feil kant stopper som før. Alle de andre grensene gjelder som før, og rettingen for kjent feil gjør
-   fortsatt bare varselet strengere: blir vinden over 2 m/s med rettingen, stopper timen.
-3. 2 m/s og ikke 3: med 3 blir enda færre flydager feil, men regelen godtar da vind fra feil kant som mange piloter ikke
-   vil starte i. Med 2 er endringen liten der regelen allerede traff (Sollifjellet, Heia).
+   (3 m/s) i modellen. Retningen står som grunn. En time med bare slike svar blir «kan være vanskelig», aldri «kan passe».
+2. Over 3 m/s fra feil kant stopper som før. Alle de andre grensene gjelder som før, og rettingen for kjent feil gjør
+   fortsatt bare varselet strengere: blir vinden over 3 m/s med rettingen, stopper timen.
+3. Eieren valgte 3 m/s framfor 2 (31.12.2026): fløyne dager med nei går til 6 % (2 m/s: 9,7 %). Mange piloter vil ikke
+   starte i 3 m/s fra feil kant, men timen blir bare «kan være vanskelig», med retningen som grunn.
 4. Personlige grenser i varslene (`fitAlert`) kan fortsatt bare gjøre svaret strengere, og bruker timene som kan passe.
 
 ## Forbehold

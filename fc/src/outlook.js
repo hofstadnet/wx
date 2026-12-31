@@ -25,7 +25,7 @@ import { sounding, OUTLOOK_S } from './sounding.js';
 import { thermalDay } from './thermal.js';
 import { modelName as contractName, defaultThermal, loadModels } from './models.js';
 
-export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200, LIGHT_MS: 2 };
+export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200, LIGHT_MS: 3 };
 export const DAY_HOURS = [10, 18]; // norsk tid, begge med
 /** Om timen som slutter ved t (ms, valid i varselet), er en av timene som vurderes: slutter mellom DAY_HOURS norsk tid. */
 export const inDayHours = (t) => { const h = osloOf(t).hour; return h >= DAY_HOURS[0] && h <= DAY_HOURS[1]; };

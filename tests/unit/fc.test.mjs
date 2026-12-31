@@ -335,10 +335,10 @@ test('sektor og time', () => {
 test('svak vind utenfor sektoren teller halvt, aldri helt, og sterkere vind fra feil kant stopper', () => {
   const p = { sectors: [{ from: 200, to: 280, quality: 'good' }], elevation: 500 };
   const h = (w) => hourFit({ wind_ms: w, gust_ms: w + 1, dir_deg: 100, precip_mm: 0, cloudbase_m: 1500 }, p);
-  assert.equal(LIMITS.LIGHT_MS, 2);
+  assert.equal(LIMITS.LIGHT_MS, 3);
   assert.deepEqual(h(0.5), { ok: 0.5, why: [], soft: ['dir'] });
-  assert.deepEqual(h(2), { ok: 0.5, why: [], soft: ['dir'] }, '2 m/s er med');
-  assert.deepEqual([h(2.1).ok, h(2.1).why], [0, ['dir']], 'over 2 m/s stopper som før');
+  assert.deepEqual(h(3), { ok: 0.5, why: [], soft: ['dir'] }, '3 m/s er med');
+  assert.deepEqual([h(3.1).ok, h(3.1).why], [0, ['dir']], 'over 3 m/s stopper som før');
   // Andre grenser gjelder fortsatt: svak vind fra feil kant med regn stopper
   assert.equal(hourFit({ wind_ms: 1, gust_ms: 2, dir_deg: 100, precip_mm: 1, cloudbase_m: 1500 }, p).ok, 0);
   // Innenfor sektoren er svak vind som før
