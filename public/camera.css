@@ -134,3 +134,6 @@ a.cam-row:hover { background: var(--surface-3); }
 .cam-dialog .snap-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .cam-dialog .snap-acts .snap-alt { border-style: dashed; }
 .cam-dialog .cam-share-panel .quiet { margin: 0; font-size: 13px; color: var(--soft); }
+/* «Prøv igjen» når opplysningene om kameraet mangler, og et eldre bilde når kameraet ikke svarer */
+.cam-retry { font: inherit; color: var(--text); background: none; border: 1px solid var(--rule); border-radius: 8px; padding: 2px 10px; cursor: pointer; }
+.cam-frame.stale .cam-img { opacity: .75; }

@@ -49,6 +49,14 @@ export function initCollection(refreshFeeds) {
     return [...out.values()].sort((a, b) => a.sort - b.sort || a.label.localeCompare(b.label, 'nb'));
   }
 
+  // «2 stasjoner, 1 kamera og 3 hentinger»
+  function count({ stations = 0, cameras = 0, feeds = 0 }) {
+    const parts = [stations && stations + (stations === 1 ? ' stasjon' : ' stasjoner'),
+      cameras && cameras + (cameras === 1 ? ' kamera' : ' kameraer'),
+      feeds && feeds + (feeds === 1 ? ' henting' : ' hentinger')].filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' og ' + parts.at(-1) : parts[0] || 'ingenting';
+  }
+
   // Det gruppebryteren gjelder: hentinger og kameraer med lov til å hente
   const fetches = (g) => [...g.feeds, ...g.cameras].filter((r) => r.enabled);
   const running = (list) => list.filter((r) => !paused(r));
@@ -170,16 +178,19 @@ export function initCollection(refreshFeeds) {
         s.oninput = () => { local.set(g.key, s.value); limit.delete(g.key); render(); $(`[data-group="${CSS.escape(g.key)}"] .src-search`)?.focus(); };
         body.append(s);
       }
-      const shown = [...m.stations.map((s) => ({ ...s, kind: 'stations' })), ...m.cameras];
-      if (shown.length > 1) {
-        const bulk = (v) => change(shown, v, (v ? 'Slå på' : 'Slå av') + ' ' + shown.length + ' viste i ' + g.label, null, true);
-        const a = el('button', null, 'Slå av alle viste'), b = el('button', null, 'Slå på alle viste');
+      // Alle treff i kortet, også de «Vis flere» ikke har vist ennå, og de felles hentingene som står i kortet
+      const hits = [...m.stations.map((s) => ({ ...s, kind: 'stations' })), ...m.cameras, ...m.shared.filter((f) => f.enabled)];
+      if (hits.length > 1) {
+        const what = q ? 'alle treff på «' + q + '» i ' + g.label : 'alt i ' + g.label + ' hver for seg';
+        const bulk = (v) => change(hits, v, what, null, true);
+        const a = el('button', null, 'Slå av alle treff'), b = el('button', null, 'Slå på alle treff');
         a.type = b.type = 'button';
-        a.disabled = !shown.some((r) => !paused(r) && (r.kind === 'stations' || r.enabled));
-        b.disabled = !shown.some(paused);
+        a.disabled = !hits.some((r) => !paused(r) && (r.kind === 'stations' || r.enabled));
+        b.disabled = !hits.some(paused);
         a.onclick = () => bulk(false);
         b.onclick = () => bulk(true);
-        body.append(el('div', 'src-bulk', null, el('span', 'quiet', shown.length + ' viste'), a, b));
+        const n = { stations: m.stations.length, cameras: m.cameras.length, feeds: m.shared.filter((f) => f.enabled).length };
+        body.append(el('div', 'src-bulk', null, el('span', 'quiet', (q ? 'Treff: ' : 'Alle: ') + count(n)), a, b));
       }
       const placed = new Set();
       if (m.stations.length) {
@@ -194,12 +205,16 @@ export function initCollection(refreshFeeds) {
         }
         for (const [k, list] of places) {
           const cams = k.startsWith('#') ? [] : m.cameras.filter((c) => c.place === k);
-          if (list.length + cams.length > 1) {
-            const members = [...list.map((s) => ({ ...s, kind: 'stations' })), ...cams.filter((c) => c.enabled)];
-            const name = placeName(list);
+          // Bryteren gjelder alt på stedet i leverandøren, også det søket eller «Vis flere» skjuler
+          const allSt = k.startsWith('#') ? list : g.stations.filter((s) => s.place === k);
+          const allCams = k.startsWith('#') ? [] : g.cameras.filter((c) => c.place === k);
+          if (allSt.length + allCams.length > 1) {
+            const members = [...allSt.map((s) => ({ ...s, kind: 'stations' })), ...allCams.filter((c) => c.enabled)];
+            const name = placeName(allSt);
             const allOn = members.every((r) => !paused(r));
+            const hidden = allSt.length + allCams.length - list.length - cams.length;
             const place = el('div', 'hl-place', null, el('div', 'hl-place-head', null,
-              el('strong', null, name), el('span', 'quiet', `${list.length} stasjoner${cams.length ? ` og ${cams.length} kameraer` : ''}`),
+              el('strong', null, name), el('span', 'quiet', count({ stations: allSt.length, cameras: allCams.length }) + (hidden > 0 ? ` (${hidden} skjult av søket)` : '')),
               toggle(allOn, 'Hent alt på ' + name, (v) => change(members, v, 'alt på ' + name, null, true))));
             place.append(...list.map((s) => stationItem(s, g)), ...cams.map(cameraItem));
             for (const c of cams) placed.add(c);
@@ -301,10 +316,16 @@ export function initCollection(refreshFeeds) {
     const seconds = on ? 0 : Number(field('time').value);
     const shared = affected.filter((r) => r.station === '*').length;
     if (g || ask || shared || affected.length > 1) {
-      const lines = [(on ? 'Slå på ' : 'Slå av ') + what + '?'];
-      if (!on) lines.push('Lengde: ' + field('time').selectedOptions[0].text + '.');
+      const n = { stations: 0, cameras: 0, feeds: 0 };
+      for (const r of affected) n[r.kind]++;
+      const time = field('time').selectedOptions[0].text;
+      const lines = [what[0].toUpperCase() + what.slice(1) + ':',
+        on ? `Slå på ${count(n)}?` : `Sett ${count(n)} på pause ${seconds === -1 ? 'til du slår på igjen' : 'i ' + time}?`];
+      const skip = list.length - affected.length;
+      if (skip > 0) lines.push(`${skip} er alt ${on ? 'på' : 'av'} eller ikke slått på i oppsettet, og endres ikke.`);
       if (g && !on && g.stations.length) lines.push(`${g.stations.length} stasjoner får ingen nye målinger.`);
-      if (shared && !g) lines.push(`${shared} felles hentinger gjelder mange stasjoner.`);
+      if (shared) lines.push(`${shared} felles ${shared === 1 ? 'henting gjelder' : 'hentinger gjelder'} mange stasjoner.`);
+      if (n.stations && !on) lines.push('En stasjon på pause får ingen målinger fra felles hentinger heller. De andre stasjonene i samme henting lagres som før.');
       lines.push('Det som alt er lagret, blir liggende.');
       if (!confirm(lines.join('\n'))) return;
     }

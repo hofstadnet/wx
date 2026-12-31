@@ -10,9 +10,12 @@ Gå til **Konto → Admin → Stasjoner og kilder** som eier. Øverst under **He
    kilder som henter mange stasjoner i felles hentinger.
 3. **Hver for seg** viser stasjonene, kameraene og de felles hentingene med egen bryter. Kort for egne stasjoner og lokale
    leverandører (`sources.local`) er åpne fra start. Et sted med flere stasjoner eller kameraer (samme `place`) får én
-   bryter for alt på stedet.
-4. Med søket i kortet og **Slå av alle viste** eller **Slå på alle viste** endres alle treffene på én gang. Søket øverst
-   leter i alle kortene.
+   bryter for alt på stedet i kortet, også det som søket eller **Vis flere** skjuler (antallet skjulte står ved stedet).
+4. **Slå av alle treff** og **Slå på alle treff** gjelder alle treff på søket i kortet (alt i kortet uten søk): stasjoner,
+   kameraer og felles hentinger, også de som ikke er vist ennå. Antallet står ved knappene. Søket øverst leter i alle
+   kortene.
+5. Før en endring av flere ting samtidig viser bekreftelsen hva som endres, for eksempel «Sett 2 stasjoner, 1 kamera og
+   3 hentinger på pause i 6 timer?», og hvor mange som alt var av eller på og ikke endres.
 
 En stasjon som er slått av (`stations.pause_until`), får ingen nye målinger: egne kilder hentes ikke, og målingene til den
 i felles hentinger forkastes, mens de andre stasjonene i samme svar lagres som før. Kontrollen varsler ikke om den, og
@@ -20,10 +23,15 @@ historikken hentes ikke bakover. Bryteren på kortet endrer ikke stasjoner som e
 Hentinger som ikke er slått på i oppsettet (`feeds.enabled`, lov fra eieren av kilden), vises uten bryter og slås på
 under **Oppsett**.
 
-Pausen blokkerer også manuelle måletester, etterfylling og direkte bildevisning fra kilden.
+Pausen blokkerer også manuelle måletester (**Test** under Kilder, både når hentingen og når stasjonen er på pause),
+etterfylling og direkte bildevisning fra kilden. En henting som ikke er slått på i oppsettet, kan testes før den slås på.
 Forespørsler som er sendt kan fullføres. Lagrede bilder følger vanlig sletting. Separate katalogoppdateringer fortsetter.
 
 Ved bildefeil øker ventetiden for nye forsøk. Visning og arkivering deler ventetiden.
+Direktevisningen av et kamera med tidslinje gir siste lagrede bilde når det er yngre enn én takt (`refresh_s`, minst 5 min),
+uten kall til kilden. Svarer ikke kilden, vises siste lagrede bilde merket som eldre (`X-Camera-Stale`). Kameraer uten
+hurtiglager (`no_cache`) hentes høyst én gang hvert 30. sekund for alle som ser på (`cameras.live_at`), de andre får 503
+med `Retry-After`. Andre kameraer går gjennom hurtiglageret i Cloudflare (halve takten, 1–10 min).
 Tidslinja bruker ETag og Last-Modified når forrige arkivbilde fra siste døgn har dem.
 Et 304-svar sparer bildeoverføringen. Ved fullt svar sammenlignes innholdet før lagring.
 Filens endringstid kan avvike fra opptakstiden. Uten brukbar endringstid brukes hentetiden.
@@ -54,9 +62,9 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 
 | Valg | Tabeller | Ved gjenoppretting |
 |---|---|---|
-| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `schema`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
-| Kopieres ikke | `konto_token_calls`, `metrics_*` | Dagskvoten for tokenene og driftstallene begynner på nytt. Tokenene selv ligger i Konto |
+| Kopieres ikke | `konto_token_calls`, `metrics_*`, `daytext_cache`, `push_subs`, `fit_notices` | Dagskvoten for tokenene, driftstallene og hurtiglageret for dagsteksten begynner på nytt. Tokenene selv ligger i Konto. Varslene i nettleseren hører til nøkkelparet i `app_kv` `notify:vapid`, som ikke er med, så siden abonnerer på nytt |
 
 Kopien har ingen hemmeligheter. `auth_keys` har bare navnet på hver hemmelighet og verten den sendes til, så nøklene til
 kildene legges inn i Workeren på nytt (`wrangler secret put` med navnene fra `auth_keys`). Varselmodulen `wx-fc` har
@@ -77,16 +85,49 @@ Gjenoppretting, som eier, innlogget på værsiden:
      if (!next.done && next.after === r.after) { console.error('ingen fremdrift', r.after); break; }
      console.log(next.rows);
      r = next;
-     if (r.done) { console.log('ferdig', r.verified ? 'og kontrollert mot manifestet' : '(eldre kopi uten kontroll)'); break; }
+     if (r.done) { console.log(r.restored ? 'gjenopprettet' : 'lest inn, men IKKE gjenopprettet', r.total, r.conflict_examples); break; }
    }
    ```
    Hver del kontrolleres mot manifestet (sha-256 og antall rader) før den leses inn, og første kall kontrollerer at alle
    delene finnes. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
-   Rader som finnes, beholdes. Gjør det derfor mot en tom database, eller etter at Time Travel har satt databasen
-   tilbake til før feilen, så de nyeste dataene ikke blandes med eldre.
+
+   Standard er en tom database: har en av tabellene i kopien (utenom `app_kv`) data fra før, stopper første kall. Skal
+   kopien leses inn i en database med data, for eksempel etter at Time Travel har satt den tilbake til før feilen, send
+   `merge: true` i hvert kall. Da beholdes rader som finnes, og hver rad som ikke ble satt inn, sammenlignes med raden i
+   databasen.
+
+   Svaret har tallene for kallet per tabell og summen for hele gjenopprettingen i `total`:
+
+   | Felt | Betyr |
+   |---|---|
+   | `read` (`rows` per kall) | Rader lest fra kopien |
+   | `inserted` | Satt inn |
+   | `identical` | Fantes fra før med samme innhold |
+   | `conflicts` | Fantes fra før med annet innhold. Raden i databasen er beholdt. Opptil 20 nøkler står i `conflict_examples` |
+   | `rejected` | Ikke satt inn, og finnes ikke (avvist av databasen) |
+
+   `done` betyr bare at alle delene er lest. `restored` er `true` først når alt er lest, kopien er kontrollert mot
+   manifestet og ingen rad var i konflikt eller avvist.
 3. Er databasen ødelagt eller slettet: lag en tom database med `infra/` (apply), publiser Workeren, og gjør steg 2.
    Tabellene lages av seg selv. Legg så inn hemmelighetene for kildene (navnene står i `auth_keys`), og sjekk at en
    stasjon får nye målinger, at krediteringen vises og at kartet og kameraene er der.
+
+## Publisering og kontroll etterpå
+
+`deploy` i `.github/workflows/ci.yml` publiserer varselmodulen (wx-fc) og så wx. Før publiseringen lagres versjonene som
+kjører, og hva helsesjekken (`/health`) svarer. Etterpå kontrolleres det at:
+
+- Access stopper `/api/` og at API-et og MCP med token stopper forespørsler uten token (røyktesten).
+- Den nye versjonen av wx kjører (`wrangler deployments status`).
+- Helsesjekken ikke er blitt verre: var den 200 før, skal den være 200 etter (prøver i to minutter). Var den 503 før,
+  holder det at den svarer med et helsesvar, fordi feilen var der fra før og vises på statussiden.
+
+Feiler noe av dette, settes wx tilbake til versjonen fra før, og varselmodulen også når den ble publisert i samme
+kjøring. Jobben blir rød. Databasene endres ikke: skjemaet utvides bare (`addColumn`), så de forrige versjonene virker mot
+det. Feiler publiseringen av varselmodulen, publiseres wx likevel (beslutning 0011). Da kjører wx mot den forrige
+varselmodulen til neste publisering.
+
+Etter `deploy` kjører samspillet i hofstadnet/operations (`crosscheck.mjs --smoke`). Det setter ikke noe tilbake.
 
 ## Stasjoner uten temperaturmåler
 
@@ -110,6 +151,9 @@ Kontrollen skriver, så den kjøres bare med POST på `/api/admin/health`. Var m
   (vanlig for veistasjoner), hentes perioden på nytt med verdier hvert tiende minutt, 20 dager per kall, og timeverdien er
   målingen ved hel time (`backfill.res`). Perioder med høyere `backfill.prio` hentes først. Den settes rett i databasen
   når en analyse trenger noen stasjoner og år tidlig.
+- Dagskvotene i varselmodulen (`fc_kv` `quota-ahead` for varselet framover og kartet, `quota-thermal` for termikken)
+  reserveres i én SQL-setning i `fc/src/quota.js`: forbruket leses, sjekkes mot grensen og økes samtidig, så kall som
+  kommer samtidig, ikke kan gå over grensen. Alle fire stedene som bruker kvotene, går gjennom den.
 
 ## Varsel på e-post
 
@@ -160,6 +204,10 @@ Samme jobb sender varsler i nettleseren til alle som har valget på og minst én
 feiler fem ganger på rad, slettes. Nøkkelparet ligger i `app_kv` `notify:vapid` og er ikke med i sikkerhetskopien;
 slettes det, lages et nytt, og enhetene abonnerer på nytt neste gang Flyvær åpnes. Sende på nytt til én person samme
 kveld: slett raden i `fit_notices`.
+
+Egne grenser for vind og kast står i valget i Konto (`fitAlert` `{ on, wind, gust }`, `limitsOf` i `src/fitalert.js`).
+Får noen ikke varsel en kveld de ventet det, se om grensene deres stopper timene: stedet må ha minst tre timer på rad
+innenfor.
 
 ## Skrevne rader
 

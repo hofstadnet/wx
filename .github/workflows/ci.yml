@@ -7,7 +7,8 @@ name: Build
 #  - deploy: publiserer til adressen i repovariabelen WX_HOSTNAME, i miljøet «production», bare fra main. Hemmelighetene kommer fra miljøet
 #    og sendes til wrangler på stdin. Står repovariabelen DEPLOY_PAUSED til «true», publiseres ingenting.
 #  - crosscheck: etter publiseringen sjekker skriptet i hofstadnet/operations at sidene virker sammen (forsidene,
-#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake.
+#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake:
+#    det gjør kontrollen i deploy (røyktesten, at den nye versjonen kjører og at helsesjekken ikke er blitt verre).
 # Bare deploy har hemmeligheter med tilgang til noe. build får lista over kildenavn (SOURCE_TERMS, en repohemmelighet
 # uten tilgang til noe). Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
@@ -223,9 +224,31 @@ jobs:
           node -e 'const f=process.argv[1],fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/^[ \t]*"routes": \[[^\]]*\],?[^\n]*\n/m,""))' wrangler.jsonc
           if grep -q '"routes"' wrangler.jsonc; then echo "::error::Fikk ikke tatt bort adressen i wrangler.jsonc"; exit 1; fi
 
+      # Versjonene som kjører nå, og om helsesjekken er i orden, så kontrollen etter publiseringen kan gå tilbake til
+      # dem og skille en feil den nye versjonen lager, fra en som var der fra før (for eksempel en kilde som er stille)
+      - id: before
+        name: Versjonene og helsen før
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HOST: ${{ vars.WX_HOSTNAME }}
+          FC: ${{ steps.ids.outputs.fc }}
+        run: |
+          set -o pipefail
+          ver() { npx wrangler deployments status --json "$@" | sed -n '/^{/,$p' | jq -r '[.versions[] | select(.percentage == 100) | .version_id][0] // empty'; }
+          v=$(ver) || v=""
+          if ! [[ "$v" =~ ^[0-9a-f-]{36}$ ]]; then v=""; echo "::warning::Fant ikke versjonen av wx som kjører nå, så kontrollen kan ikke gå tilbake."; fi
+          fc=""
+          if [ "$FC" = "true" ]; then fc=$(ver --config fc/wrangler.jsonc) || fc=""; [[ "$fc" =~ ^[0-9a-f-]{36}$ ]] || fc=""; fi
+          health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/health" || true)
+          { echo "version=$v"; echo "fc=$fc"; echo "health=$health"; } >> "$GITHUB_OUTPUT"
+          echo "Kjører nå: wx ${v:-ukjent}, wx-fc ${fc:-ukjent}. Helsesjekken: $health"
+
       # Varselmodulen først, så wx kan binde seg til den senere. Den trenger bare USER_AGENT.
       # En feil her stopper ikke publiseringen av wx: målingene skal aldri vente på varslene (beslutning 0011)
-      - name: Publiser varselmodulen
+      - id: fc
+        name: Publiser varselmodulen
         if: steps.ids.outputs.ready == 'true' && steps.ids.outputs.fc == 'true'
         continue-on-error: true
         env:
@@ -241,7 +264,8 @@ jobs:
       # argumenter eller filer, og skrives aldri til logg.
       # Nøklene til kildene ligger samlet i FEED_KEYS (JSON: navn → verdi, navnene som i auth_keys i databasen), så
       # repoet ikke sier hvilke kilder som har nøkler. Hemmeligheter som ikke er med, blir stående i Workeren.
-      - name: Publiser
+      - id: deploy
+        name: Publiser
         if: steps.ids.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
@@ -264,7 +288,8 @@ jobs:
             | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
 
       # Uten innlogging skal Access stoppe alt: en omdirigering til innloggingen eller 403, aldri data.
-      - name: Røyktest
+      - id: smoke
+        name: Røyktest
         if: steps.ids.outputs.ready == 'true'
         env:
           HOST: ${{ vars.WX_HOSTNAME }}
@@ -283,6 +308,56 @@ jobs:
             echo "/$p uten token: $code"
             case "$code" in 302|401|403) ;; *) echo "::error::Forventet at /$p uten token ble stoppet"; exit 1 ;; esac
           done
+
+      # Kontrollen etter publiseringen: den nye versjonen kjører, og helsesjekken er ikke blitt verre. Var den i orden
+      # (200) før, skal den være det etter (prøver i to minutter). Var den 503 før, holder det at den svarer med et
+      # helsesvar: feilen var der fra før og vises på statussiden.
+      - id: verify
+        name: Ny versjon kjører, og helsen er ikke verre
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HOST: ${{ vars.WX_HOSTNAME }}
+          BEFORE: ${{ steps.before.outputs.version }}
+          HEALTH_BEFORE: ${{ steps.before.outputs.health }}
+        run: |
+          set -o pipefail
+          v=$(npx wrangler deployments status --json | sed -n '/^{/,$p' | jq -r '[.versions[] | select(.percentage == 100) | .version_id][0] // empty') || v=""
+          echo "Kjører nå: wx ${v:-ukjent}"
+          if [ -n "$BEFORE" ] && [ "$v" = "$BEFORE" ]; then echo "::error::Den nye versjonen kjører ikke: wx er fortsatt på $BEFORE"; exit 1; fi
+          code=000
+          for i in $(seq 1 8); do
+            code=$(curl -s -o /tmp/health.json -w '%{http_code}' --max-time 20 "https://$HOST/health" || true)
+            if [ "$code" = 200 ] || { [ "$HEALTH_BEFORE" != 200 ] && [ "$code" = 503 ]; }; then break; fi
+            sleep 15
+          done
+          echo "Helsesjekken før: ${HEALTH_BEFORE:-ukjent}, etter: $code"
+          jq -e 'has("ok")' /tmp/health.json > /dev/null || { echo "::error::Helsesjekken gir ikke et helsesvar"; exit 1; }
+          if [ "$HEALTH_BEFORE" = 200 ] && [ "$code" != 200 ]; then echo "::error::Helsesjekken var i orden før publiseringen og er det ikke nå ($code)"; exit 1; fi
+          if [ "$code" != 200 ] && [ "$code" != 503 ]; then echo "::error::Helsesjekken svarer $code"; exit 1; fi
+
+      # Feiler røyktesten eller kontrollen, går wx og varselmodulen tilbake til versjonene fra før, og jobben feiler.
+      # Databasene endres ikke: skjemaet utvides bare (addColumn i src/schema.js), så de forrige versjonene virker mot
+      # det. Varselmodulen settes bare tilbake når den ble publisert i denne kjøringen.
+      - name: Tilbake ved feil
+        if: >-
+          failure() && steps.before.outputs.version != '' &&
+          (steps.deploy.outcome == 'success') && (steps.smoke.outcome == 'failure' || steps.verify.outcome == 'failure')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ steps.before.outputs.version }}
+          FC_VERSION: ${{ steps.before.outputs.fc }}
+          FC_DEPLOYED: ${{ steps.fc.outcome }}
+          SHA: ${{ github.sha }}
+        run: |
+          npx wrangler rollback "$VERSION" --message "Kontrollen etter publisering feilet for ${SHA:0:7}" --yes
+          echo "::error::Kontrollen etter publiseringen feilet. wx er satt tilbake til $VERSION."
+          if [ "$FC_DEPLOYED" = success ] && [ -n "$FC_VERSION" ]; then
+            npx wrangler rollback "$FC_VERSION" --config fc/wrangler.jsonc --message "Kontrollen etter publisering feilet for ${SHA:0:7}" --yes
+            echo "::error::Varselmodulen er satt tilbake til $FC_VERSION."
+          fi
 
   # Samspillet mellom sidene etter publiseringen, uten innlogging og uten nøkler: skriptet i hofstadnet/operations
   # (scripts/crosscheck.mjs --smoke, beskrevet i docs/ecosystem.md der). Egen jobb uten miljø og hemmeligheter.

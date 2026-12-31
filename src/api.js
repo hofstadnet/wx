@@ -261,7 +261,7 @@ export async function feeds(db) {
 export async function feedForTest(db, id) {
   if (!ID.test(id)) throw new RangeError('ugyldig id');
   await ensureSchema(db);
-  const f = await db.prepare('SELECT f.*, s.tz FROM feeds f LEFT JOIN stations s ON s.id = f.station WHERE f.id = ?').bind(id).first();
+  const f = await db.prepare('SELECT f.*, s.tz, s.pause_until AS station_pause_until FROM feeds f LEFT JOIN stations s ON s.id = f.station WHERE f.id = ?').bind(id).first();
   if (!f) throw new RangeError('ukjent kilde');
   return f;
 }

@@ -39,6 +39,7 @@
       ],
       "returns": "schema/v1/verify.json"
     },
+    "siteVerify": { "args": ["id", "options"], "returns": "schema/v1/siteverify.json, eller null når stedet ikke er med i varslene" },
     "status": {
       "args": [],
       "returns": "driftsstatus for modulen"

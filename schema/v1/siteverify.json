@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:siteverify",
+  "title": "Hvor godt modellene har truffet på et flysted",
+  "description": "FcApi.siteVerify(id, options), GET /api/v1/takeoffs/{id}/verify og GET /api/v1/stations/{id}/verify-site (fc/src/siteverify.js): varselet laget lead_d døgn før mot målingene ved stasjonen på stedet (basis on eller station), eller ved høyst tre stasjoner innen 15 km og 400 m høydeforskjell når ingen står på starten (basis near). Bare timer UTC 04–20. best er null når ingen modell har minst min_hours timer, eller når forskjellen er innenfor det som kan være tilfeldig: da står de omtrent like i close.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "generated", "id", "name", "basis", "lead_d", "season", "from_month", "to_month", "min_hours", "stations", "best", "close", "models"],
+  "$defs": {
+    "month": { "oneOf": [{ "type": "string", "pattern": "^\\d{4}-\\d{2}$" }, { "type": "null" }] },
+    "model": { "type": "string", "pattern": "^[a-z0-9-]{1,20}$" },
+    "num": {
+      "oneOf": [{ "type": "null" }, {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mae", "bias", "rmse", "hours"],
+        "properties": {
+          "mae": { "type": "number", "minimum": 0, "description": "Snittavvik uten fortegn (m/s eller °C)" },
+          "bias": { "type": "number", "description": "Snittet av varslet minus målt: over null betyr at modellen varsler for mye" },
+          "rmse": { "type": "number", "minimum": 0 },
+          "hours": { "type": "integer", "minimum": 1 }
+        }
+      }]
+    }
+  },
+  "properties": {
+    "v": { "const": 1 },
+    "generated": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "id": { "type": "string" },
+    "name": { "type": ["string", "null"] },
+    "basis": { "enum": ["station", "on", "near"], "description": "station: spurt etter stasjonen. on: stasjonen står på startstedet. near: stasjoner i nærheten" },
+    "lead_d": { "type": "integer", "minimum": 0, "maximum": 3 },
+    "season": { "enum": ["summer", "all"], "description": "summer: april–september" },
+    "from_month": { "$ref": "#/$defs/month" },
+    "to_month": { "$ref": "#/$defs/month" },
+    "min_hours": { "type": "integer", "minimum": 1 },
+    "stations": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "distance_km", "elevation_m"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": ["string", "null"] },
+          "distance_km": { "type": "number", "minimum": 0 },
+          "elevation_m": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    "best": { "oneOf": [{ "$ref": "#/$defs/model" }, { "type": "null" }] },
+    "close": { "type": "array", "items": { "$ref": "#/$defs/model" } },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "hours", "enough", "wind", "gust", "dir", "temp"],
+        "properties": {
+          "model": { "$ref": "#/$defs/model" },
+          "hours": { "type": "integer", "minimum": 1, "description": "Timer med målt vind tallet bygger på" },
+          "enough": { "type": "boolean", "description": "Minst min_hours timer" },
+          "wind": { "$ref": "#/$defs/num" },
+          "gust": { "$ref": "#/$defs/num" },
+          "temp": { "$ref": "#/$defs/num" },
+          "dir": {
+            "oneOf": [{ "type": "null" }, {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mae", "hit_pct", "hours"],
+              "properties": {
+                "mae": { "type": "integer", "minimum": 0, "maximum": 180, "description": "Snittavvik i retning, grader, når målt vind er minst 2 m/s" },
+                "hit_pct": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Andel timer innen 45°" },
+                "hours": { "type": "integer", "minimum": 1 }
+              }
+            }]
+          }
+        }
+      }
+    }
+  }
+}

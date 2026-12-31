@@ -6,9 +6,9 @@
 // Adressene er relative til omfanget (mappen sw.js ligger i), så det samme virker på egen adresse og under en sti på en
 // samlet side. Der deler flere sider opphav, så bare egne mellomlagre (PREFIX) ryddes, og bare egen sti håndteres.
 const PREFIX = 'wx-shell-';
-const CACHE = `${PREFIX}v26`;
+const CACHE = `${PREFIX}v28`;
 const BASE = new URL('./', self.registration?.scope || self.location.href).pathname;
-const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'learn.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'shell.js', 'style.css', 'camera.css', 'icon.svg',
+const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'accuracy.js', 'learn.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'shell.js', 'style.css', 'camera.css', 'icon.svg',
   'vendor/fonts/fonts.css', 'map.js', 'notamtime.js', 'table.js', 'sync.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'].map((p) => BASE + p);
 const TIMEOUT_MS = 6000;
 

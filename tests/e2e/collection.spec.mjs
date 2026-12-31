@@ -76,7 +76,7 @@ test('egne stasjoner og lokale leverandører er åpne, og stedet samler stasjone
   expect(await page.locator('#collection').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });
 
-test('samlet bryter, sted, én stasjon og alle viste sender bare det som endres', async ({ page, api }) => {
+test('samlet bryter, sted, én stasjon og alle treff sender bare det som endres', async ({ page, api }) => {
   const { writes } = await setup(page);
   const b = card(page, 'Kilde B');
   await b.getByRole('switch', { name: 'Hent alt fra Kilde B' }).click();
@@ -95,7 +95,8 @@ test('samlet bryter, sted, én stasjon og alle viste sender bare det som endres'
   const a = card(page, 'Kilde A');
   await a.getByRole('searchbox', { name: 'Søk i Kilde A' }).fill('Testtopp 1');
   await expect(a.locator('.src-body > .it-wrap')).toHaveCount(10);
-  await a.getByRole('button', { name: 'Slå av alle viste' }).click();
+  await expect(a.locator('.src-bulk .quiet')).toHaveText('Treff: 10 stasjoner');
+  await a.getByRole('button', { name: 'Slå av alle treff' }).click();
   expect(writes.at(-1).items).toHaveLength(10);
   await expect(a.locator('.src-note')).toHaveText('10 stasjoner er slått av hver for seg.');
   await expect(a.getByRole('switch', { name: 'Hent alt fra Kilde A' })).toBeChecked();
@@ -124,4 +125,27 @@ test('søket øverst viser bare kortene med treff, og Hent nå gjelder én henti
   await page.locator('#fetch-search').fill('finnes ikke');
   await expect(page.locator('.src-card')).toHaveCount(0);
   await expect(page.locator('#fetch-groups')).toContainText('Ingen treff');
+});
+
+test('stedet gjelder alt på stedet også når søket skjuler noe, og bekreftelsen teller det som endres', async ({ page, api }) => {
+  const { writes } = await setup(page);
+  const asked = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', (d) => { asked.push(d.message()); d.accept(); });
+  await page.locator('#fetch-search').fill('Måler A');
+  const own = card(page, 'Egne stasjoner og kameraer');
+  await expect(own.locator('.hl-place-head .quiet')).toHaveText('2 stasjoner og 2 kameraer (3 skjult av søket)');
+  await page.locator('#fetch-time').selectOption('21600');
+  await own.getByRole('switch', { name: 'Hent alt på Testmasten' }).click();
+  expect(writes.at(-1)).toEqual({ seconds: 21600, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
+  expect(asked.at(-1)).toContain('Sett 2 stasjoner og 2 kameraer på pause i 6 timer?');
+  // Alle treff tar med de felles hentingene som står i kortet
+  await page.locator('#fetch-search').fill('');
+  const b = card(page, 'Kilde B');
+  await b.locator('summary').click();
+  await expect(b.locator('.src-bulk .quiet')).toHaveText('Alle: 12 stasjoner, 1 kamera og 2 hentinger');
+  await b.getByRole('button', { name: 'Slå av alle treff' }).click();
+  expect(writes.at(-1).items).toHaveLength(15);
+  expect(asked.at(-1)).toContain('Sett 12 stasjoner, 1 kamera og 2 hentinger på pause');
+  expect(asked.at(-1)).toContain('2 felles hentinger gjelder mange stasjoner.');
 });

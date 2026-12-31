@@ -170,8 +170,19 @@ test('varselet: modellene stiplet oppå målt vind, og ingen varsel fra en annen
   await expect(box.locator('polyline.fc-1')).toHaveCount(1);
   await expect(box.locator('.fc-credit a')).toHaveText('Kilde A');
   await expect(box.locator('.fc-blend')).toContainText('vår egen modell');
-  await expect(box.locator('.fc-verify tbody tr')).toHaveCount(2);
-  await expect(box.locator('.fc-verify tbody tr').first()).toContainText('Modell B');
+  // Treffsikkerheten: best markert, for få timer grått, retning i grader, og valgene henter på nytt
+  const acc = box.locator('.acc');
+  await expect(acc.locator('.acc-verdict')).toHaveText('Best her: Modell B.');
+  await expect(acc.locator('tbody tr')).toHaveCount(3);
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('Modell B');
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('22°');
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('340');
+  await expect(acc.locator('tbody tr.acc-few')).toContainText('Modell C');
+  await acc.getByRole('button', { name: 'Hele året' }).click();
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('1,8 m/s');
+  await acc.getByRole('button', { name: 'Samme dag' }).click();
+  await expect.poll(() => api.state.accAsked.at(-1)).toBe('/api/v1/stations/testfjell/verify-site?lead=0&season=all');
+  await expect(acc.getByRole('button', { name: 'Samme dag' })).toHaveAttribute('aria-pressed', 'true');
   await expect(box).toContainText('Modell, ikke måling');
   await page.evaluate(() => { location.hash = '#/stasjon/feilstasjon'; });
   await expect(box).toBeHidden();
@@ -279,6 +290,18 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
 });
 
+test('flyværet: hvor godt modellene har truffet, hentet først når det åpnes', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  const rows = page.locator('#ol-list .ol-row');
+  await expect(rows).toHaveCount(3);
+  expect(api.state.accAsked).toEqual([]);
+  const fold = rows.first().locator('.ol-acc');
+  await fold.locator('summary').click();
+  await expect(fold.locator('.acc-verdict')).toHaveText('Best her: Modell B.');
+  await expect(fold.locator('tbody tr')).toHaveCount(3);
+  expect(api.state.accAsked).toEqual(['/api/v1/stations/testfjell/verify-site?lead=1&season=summer']);
+});
+
 test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og valget går til Konto', async ({ page, api }) => {
   // Push-tjenesten finnes ikke i testene: abonnementet er oppdiktet, og lov til varsler er gitt
   await page.context().grantPermissions(['notifications']);
@@ -304,6 +327,13 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 10e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
   await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel');
   await expect(page.locator('#ol-alert-note')).not.toContainText('e-post');
+  // Egne grenser: strengere enn regelen, og de går til Konto sammen med valget
+  await expect(page.locator('#ol-alert-limits')).toBeVisible();
+  await expect(page.locator('#ol-alert-wind')).toHaveValue('');
+  await page.locator('#ol-alert-gust').selectOption('7');
+  await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: true, gust: 7 });
+  await page.locator('#ol-alert-gust').selectOption('');
+  await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: true });
   // Av igjen: valget i Konto og abonnementet på enheten fjernes
   await box.uncheck();
   await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: false });
@@ -2004,6 +2034,31 @@ test('webkamera oppå I dag: samme vindu som i Været, med kreditering, kilde og
   await dlg.locator('.cam-switch-btn', { hasText: 'øst' }).click();
   await expect(dlg.locator('.cam-share-btn')).toHaveCount(0);
   await expect(dlg.locator('.cam-note')).toContainText('Foto: Testkameraeieren');
+});
+
+test('webkamera oppå I dag uten svar fra Været: bildet vises uten deling, med «Prøv igjen», og et kamera som er borte, sies fra om', async ({ page, api }) => {
+  await page.goto('/#/liste');
+  let down = true;
+  await page.route('**/api/v1/stations?ids=*', (route) => (down ? route.fulfill({ status: 503, json: { error: 'nede' } }) : route.fallback()));
+  const open = (items, index = 0) => page.evaluate(async ([items, index]) => (await import('/overlay.js')).open({ kind: 'images', title: 'Webkamera', index, items }), [items, index]);
+  const items = [{ id: 'kam-a', label: 'Kamera', station: 'testfjell', timeline: true }, { id: 'kam-b', label: 'Kamera', station: 'testfjell' }];
+  expect(await open(items, 1)).toBe(true);
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('.cam-share-btn')).toHaveCount(0);
+  await expect(dlg.locator('.cam-foot')).toContainText('Deling og kreditering er ikke tilgjengelig akkurat nå.');
+  await expect(dlg.locator('.cam-switch-btn[aria-pressed="true"]')).toHaveCount(1);
+  down = false;
+  await dlg.getByRole('button', { name: 'Prøv igjen' }).click();
+  // Samme kamera (det andre i lista) med alt fra Været
+  await expect(page.locator('dialog.cam-dialog .cam-name')).toHaveText('Mot øst');
+  await expect(page.locator('dialog.cam-dialog .cam-foot')).toContainText('Foto: Testkameraeieren');
+  await expect(page.locator('dialog.cam-dialog .cam-foot')).not.toContainText('ikke tilgjengelig');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.cam-dialog')).toHaveCount(0);
+  // Det valgte kameraet finnes ikke (lenger): det står over bildet, og et annet vises
+  expect(await open([{ id: 'kam-borte', label: 'Kamera', station: 'testfjell' }, items[0]], 0)).toBe(true);
+  await expect(page.locator('dialog.cam-dialog > .cam-note')).toHaveText('Kameraet du valgte, er ikke tilgjengelig lenger. Viser Mot vest.');
+  await expect(page.locator('dialog.cam-dialog .cam-name')).toHaveText('Mot vest');
 });
 
 test('del bilde: grafene på stasjonssiden kan kopieres og lastes ned, ikke for private stasjoner', async ({ page, context, api }) => {

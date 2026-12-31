@@ -147,6 +147,29 @@ async function handleApi(req, env, trace = traceFrom(null)) {
         return json({ error: 'Varslene svarer ikke nå' }, 503);
       }
     }
+    // Hvor godt modellene har truffet ved en stasjon eller på et startsted i Flylogg (fc/src/siteverify.js,
+    // schema/v1/siteverify.json), med ?lead=0–3 og ?season=summer|all. For et startsted uten stasjon regnes det fra
+    // stasjoner i nærheten, og bare dem brukeren ser: de andre tas ut, og svaret regnes på nytt uten dem.
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/(stations|takeoffs)\/([^/]+)\/(verify-site|verify)$/))
+      && (m[1] === 'stations') === (m[3] === 'verify-site')) {
+      const id = decodeURIComponent(m[2]), q = url.searchParams, viewer = viewerOf(user);
+      const lead = q.has('lead') ? Number(q.get('lead')) : 1, season = q.get('season') || 'summer';
+      if (!Number.isInteger(lead) || lead < 0 || lead > 3 || !['summer', 'all'].includes(season)) return json({ error: 'Ugyldig valg' }, 400);
+      if (m[1] === 'stations' && !(await stationVisible(env.WX_DB, id, viewer))) return json({ error: 'Ikke funnet' }, 404);
+      if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
+      try {
+        let r = await env.FC.siteVerify(id, { lead, season });
+        if (r && r.basis !== 'station') {
+          const hidden = [];
+          for (const s of r.stations) if (!(await stationVisible(env.WX_DB, s.id, viewer))) hidden.push(s.id);
+          if (hidden.length) r = await env.FC.siteVerify(id, { lead, season, skip: hidden });
+        }
+        return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
+      } catch (e) {
+        if (e?.name === 'RangeError') return json({ error: 'Ugyldig valg' }, 400);
+        return json({ error: 'Varslene svarer ikke nå' }, 503);
+      }
+    }
     // Startstedene innen 5 km fra stasjonen, fra Flylogg (src/takeoffs.js, schema/v1/takeoffs.json)
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/takeoffs$/))) {
       const r = await takeoffsFor(env, decodeURIComponent(m[1]), { owner: viewerOf(user) });
@@ -386,12 +409,17 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && path === '/api/admin/status') return json(await status(env.WX_DB));
     if (req.method === 'POST' && path === '/api/admin/status') return json(await measure(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/backups') return json(await listBackups(env));
-    // Gjenoppretting fra en kopi: rader som finnes, erstattes, andre blir stående (docs/drift.md)
+    // Gjenoppretting fra en kopi, til en tom database som standard. Med merge beholdes rader som finnes, og svaret skiller
+    // rader som ble satt inn, like rader og konflikter (src/backup.js, docs/drift.md)
     if (req.method === 'POST' && path === '/api/admin/restore') {
-      const { date, after } = await req.json();
+      const { date, after, merge } = await req.json();
       if (!/^\d{4}-\d\d-\d\d$/.test(String(date))) return json({ error: 'ugyldig dato' }, 400);
       if (after != null && !String(after).startsWith(`backup/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
-      return json(await restore(env, date, { after: after ?? null }));
+      try {
+        return json(await restore(env, date, { after: after ?? null, merge: merge === true }));
+      } catch (e) {
+        return json({ error: String(e?.message || e) }, 409);
+      }
     }
     if (req.method === 'PUT' && (m = path.match(/^\/api\/admin\/stations\/([^/]+)$/))) {
       await putStation(env.WX_DB, m[1], await req.json());

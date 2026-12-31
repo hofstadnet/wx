@@ -152,6 +152,18 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
   station: id, model, lead_d: 1, var: v, n: 240, bias: v === 'dir' ? null : 0.3, mae, rmse: mae * 1.2, hit_pct: v === 'dir' ? 66 : null, from_month: '2026-01', to_month: '2026-12',
 })));
 
+/** Treffsikkerheten per sted (schema/v1/siteverify.json): Modell B best, Modell C med for få timer. */
+const siteVerify = (id, kind, q) => {
+  const lead = Number(q.get('lead') ?? 1), season = q.get('season') || 'summer', k = season === 'all' ? 1.5 : 1;
+  const m = (model, mae, hours) => ({ model, hours, enough: hours >= 100, wind: { mae: mae * k, bias: 0.3, rmse: mae * 1.2, hours }, gust: { mae: 1.5, bias: -0.4, rmse: 2, hours },
+    dir: { mae: Math.round(18 * mae), hit_pct: 80, hours: hours - 20 }, temp: null });
+  const near = kind === 'takeoffs';
+  return { v: 1, generated: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), id, name: 'Testfjellet', basis: near ? 'near' : 'station', lead_d: lead, season,
+    from_month: '2025-04', to_month: '2026-09', min_hours: 100,
+    stations: near ? [{ id: 'dalstasjon', name: 'Dalstasjonen', distance_km: 4.2, elevation_m: 120 }] : [{ id, name: 'Testfjell', distance_km: 0, elevation_m: 800 }],
+    best: 'modell-b', close: [], models: [m('modell-b', 1.2, 340), m('modell-a', 1.8, 320), m('modell-c', 0.9, 40)] };
+};
+
 /**
  * api.set({ me, meBody, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, meBody = svaret fra /api/me, offline = alle kall feiler som uten nett,
  * stationsFail = stasjonslista svarer 500,
@@ -163,7 +175,7 @@ export const test = base.extend({
     // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
     if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], airspaceDown: false, fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
+    const state = { accAsked: [], prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], airspaceDown: false, fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -287,6 +299,11 @@ export const test = base.extend({
         return r.fulfill({ json: thermal(decodeURIComponent(th[1]), u.searchParams.get('model') || 'modell-a') });
       }
       if (u.pathname === '/api/v1/klaff') return r.fulfill({ json: klaff() });
+      const sv = u.pathname.match(/^\/api\/v1\/(stations|takeoffs)\/([^/]+)\/(verify-site|verify)$/);
+      if (sv && (sv[1] === 'stations') === (sv[3] === 'verify-site')) {
+        state.accAsked.push(u.pathname + u.search);
+        return r.fulfill({ json: siteVerify(decodeURIComponent(sv[2]), sv[1], u.searchParams) });
+      }
       const f = u.pathname.match(/^\/api\/v1\/stations\/([^/]+)\/(forecast|verify)$/);
       if (f) {
         if (state.fail.includes(decodeURIComponent(f[1]))) return r.fulfill({ status: 503, json: { error: 'Varslene svarer ikke nå' } });

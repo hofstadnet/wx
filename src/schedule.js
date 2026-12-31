@@ -11,6 +11,9 @@
 
 export const MAX_ERROR_WAIT = 6 * 3600;
 export const paused = (row, at) => row.pause_until === -1 || row.pause_until > at;
+/** Er hentingen eller stasjonen den hører til, satt på pause? `station_pause_until` er stasjonens pause når raden har den
+ *  (feedForTest i src/api.js). Samme regel som STATION_ON for de planlagte og manuelle hentingene. */
+export const feedPaused = (feed, at) => paused(feed, at) || (feed.station_pause_until != null && paused({ pause_until: feed.station_pause_until }, at));
 // En stasjon kan settes på pause for seg (stations.pause_until, samme verdier som på hentingen). Da hentes ikke dens egne
 // kilder, og målingene til den fra felles hentinger forkastes (mapRefs i src/harvest.js). `f` er hentingen, `at` parameteren.
 export const STATION_ON = (f = 'f', at = '?') =>

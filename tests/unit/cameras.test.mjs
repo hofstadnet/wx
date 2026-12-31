@@ -489,3 +489,39 @@ test('deling av stasjonen: share false i svaret bare når brukeren ikke kan dele
   assert.equal('share' in toStation({ ...row, share_ok: true }), false);
   assert.equal('share' in toStation(row), false);
 });
+
+test('direktevisning: ferskt bilde fra tidslinja uten kall til kilden, eldre bilde merkes når kilden svikter', async () => {
+  const db = await setup(), RAW = memoryR2(), env = { WX_DB: db, RAW }, t = Date.UTC(2026, 4, 1);
+  await db.prepare("UPDATE cameras SET archive_h = 24, refresh_s = 600 WHERE id = 'kam-3'").run();
+  let calls = 0, fail = false;
+  const fetcher = async () => { calls++; if (fail) throw new Error('nede'); return new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } }); };
+  await cameraArchiveJob(env, { now: t, fetcher });
+  assert.equal(calls, 1);
+  for (const s of [1, 60, 599]) {
+    const r = await cameraImage(env, 'kam-3', { now: t + s * 1000, fetcher });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('X-Camera-Stale'), null);
+    assert.equal(r.headers.get('Last-Modified'), new Date(t).toUTCString());
+  }
+  assert.equal(calls, 1, 'tidslinjejobben er den eneste som henter mens bildet er ferskt');
+  fail = true;
+  const old = await cameraImage(env, 'kam-3', { now: t + 900e3, fetcher });
+  assert.equal(calls, 2);
+  assert.equal(old.status, 200);
+  assert.equal(old.headers.get('X-Camera-Stale'), '1');
+  assert.equal(old.headers.get('Last-Modified'), new Date(t).toUTCString());
+});
+
+test('direktevisning uten hurtiglager: høyst én henting per LIVE_S for alle som ser på', async () => {
+  const { LIVE_S } = await import('../../src/cameras.js');
+  const db = await setup(), t = Date.UTC(2026, 4, 1);
+  await db.prepare("UPDATE cameras SET no_cache = 1 WHERE id = 'kam-3'").run();
+  let calls = 0;
+  const fetcher = async () => { calls++; return new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } }); };
+  const view = (s) => cameraImage({ WX_DB: db }, 'kam-3', { now: t + s * 1000, fetcher });
+  const first = await Promise.all([view(0), view(0), view(1)]);
+  assert.deepEqual(first.map((r) => r.status), [200, 503, 503]);
+  assert.equal(first[1].headers.get('Retry-After'), String(LIVE_S));
+  assert.equal((await view(LIVE_S)).status, 200);
+  assert.equal(calls, 2);
+});

@@ -17,6 +17,7 @@ import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } f
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
 import { siteFit, fitAt, sitesNow } from './sitefit.js';
+import { siteVerify } from './siteverify.js';
 import { logFit, checkFit, importFitDays, fitTrack } from './fitlog.js';
 import { favoritesFit } from './favfit.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
@@ -205,6 +206,17 @@ export class FcApi extends WorkerEntrypoint {
       JOIN fc_points p ON p.id = v.point AND p.active = 1 WHERE v.point = ?1 AND v.month >= ?2`)
       .bind(station, since || '0000-00').all();
     return toVerify(station, results);
+  }
+
+  /**
+   * Hvor godt hver modell har truffet på et flysted (startsted i Flylogg) eller ved en stasjon (schema/v1/siteverify.json,
+   * src/siteverify.js). options: { lead (0–3), season ('summer' eller 'all'), skip (stasjoner som ikke skal være med) }.
+   * null når stedet ikke er med i varslene.
+   */
+  async siteVerify(id, options = {}) {
+    await ready(this.env.FC_DB);
+    const o = options || {};
+    return siteVerify(this.env, String(id ?? ''), { lead: o.lead ?? 1, season: o.season ?? 'summer', skip: o.skip || [] });
   }
 
   /**
