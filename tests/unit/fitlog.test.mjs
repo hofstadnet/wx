@@ -63,6 +63,14 @@ test('sterk vind gir «passer trolig ikke» med grunnen', async () => {
   assert.deepEqual({ ...r }, { state: 'no', reason: 'wind', yes_h: 0 });
 });
 
+// Codex F18: lagringen skulle bruke det lagrede varselet, men reserverte kvoten før det var klart at den ikke hentet
+test('logFit henter aldri og bruker ikke av kvoten for varslene, også når det lagrede varselet er over en time gammelt', async () => {
+  const db = await setup(EVENING);
+  const r = await logFit({ FC_DB: db }, { now: EVENING });
+  assert.equal(r.logged, 2);
+  assert.equal(await db.prepare("SELECT v FROM fc_kv WHERE k = 'quota-ahead'").first(), null);
+});
+
 test('dayOf: ingen timer den dagen gir null, så stedet prøves igjen', () => {
   assert.equal(dayOf({ hours: [], verdict: { windows: [] } }, '2026-07-01'), null);
   assert.equal(dayOf(null, '2026-07-01'), null);

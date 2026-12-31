@@ -51,12 +51,11 @@ export function dayOf(fit, date) {
   return { state, reason, yes_h: list.filter((h) => h.state === 'yes').length, hours: list.length };
 }
 
-// Lagringen henter aldri varselet selv: den bruker det Flyværet har lagret (høyst seks timer gammelt, src/ahead.js),
-// så den ikke spiser av kvoten for sidene
-const NO_FETCH = async () => new Response(null, { status: 503 });
+// Lagringen henter aldri varselet selv: den bruker bare det Flyværet har lagret (ahead offline, høyst seks timer gammelt,
+// src/ahead.js), så den verken henter eller bruker av kvoten for sidene (Codex F18: før ble kvoten reservert først)
 
 /** Lagrer svaret for stedene som mangler for dagen og ledetiden nå. Gir { date, lead, logged, left } eller { skipped }. */
-export async function logFit(env, { now = Date.now(), fetcher } = {}) {
+export async function logFit(env, { now = Date.now() } = {}) {
   const t = logTarget(now);
   if (!t) return { skipped: 'ikke tid' };
   const db = env.FC_DB;
@@ -68,7 +67,7 @@ export async function logFit(env, { now = Date.now(), fetcher } = {}) {
   let empty = 0;
   for (const takeoff of todo) {
     let fit = null;
-    try { fit = await siteFit(env, takeoff, { now, fetcher: fetcher || NO_FETCH }); } catch { fit = null; }
+    try { fit = await siteFit(env, takeoff, { now, offline: true }); } catch { fit = null; }
     const d = dayOf(fit, t.date);
     if (!d) { empty++; continue; } // ingen timer ennå: prøves igjen neste kjøring
     st.push(db.prepare(`INSERT INTO fc_fit_log (takeoff, date, lead, state, reason, yes_h, hours, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
