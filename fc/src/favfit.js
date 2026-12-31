@@ -5,21 +5,20 @@
 // - Favorittene er stasjoner. En stasjon på et startsted i Flylogg (fc_points.takeoff) eller punktet for selve stedet
 //   (to-<sted>) kan vurderes; andre har ingen rad i loggen.
 // - Timene og tidsrommene for stedene som kan passe kommer fra det lagrede varselet (siteFit uten henting), så e-posten
-//   aldri bruker av kvoten for sidene. Mangler det, sendes svaret uten klokkeslett.
+//   aldri henter eller bruker av kvoten for sidene (ahead offline). Mangler det, sendes svaret uten klokkeslett.
 
 import { siteFit } from './sitefit.js';
 import { osloOf } from './outlook.js';
 
 export const MAX_IDS = 20;
 const ID = /^[\w.:-]{1,64}$/, SLUG = /^[a-z0-9-]{1,64}$/, DATE = /^\d{4}-\d{2}-\d{2}$/;
-const NO_FETCH = async () => new Response(null, { status: 503 });
 
 /**
  * { checked, missing, sites: [{ takeoff, name, hours, windows }] } for datoen. checked: favoritter ved et startsted.
  * missing: av dem, startsteder uten rad i loggen ennå. sites: startstedene som kan passe, hvert bare én gang, i samme
  * rekkefølge som favorittene. hours og windows er bare den dagen.
  */
-export async function favoritesFit(env, ids, date, { now = Date.now(), fetcher = NO_FETCH } = {}) {
+export async function favoritesFit(env, ids, date, { now = Date.now() } = {}) {
   if (!Array.isArray(ids) || !DATE.test(String(date))) throw new RangeError('ugyldig');
   const list = [...new Set(ids.map(String).filter((x) => ID.test(x)))].slice(0, MAX_IDS);
   if (!list.length) return { checked: 0, missing: 0, sites: [] };
@@ -44,7 +43,7 @@ export async function favoritesFit(env, ids, date, { now = Date.now(), fetcher =
   for (const s of sites) {
     if (state.get(s.takeoff) !== 'yes') continue;
     let fit = null;
-    try { fit = await siteFit(env, s.takeoff, { now, fetcher }); } catch { fit = null; }
+    try { fit = await siteFit(env, s.takeoff, { now, offline: true }); } catch { fit = null; }
     out.push({ ...s, hours: (fit?.hours || []).filter((h) => on(h.valid)),
       windows: (fit?.verdict?.windows || []).filter((w) => w.state === 'yes' && w.to && on(w.to)) });
   }

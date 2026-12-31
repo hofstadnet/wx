@@ -26,7 +26,9 @@ sammendraget per startsted og dag (uten navn) som fasit:
    kast mer enn 6 over snittvinden stopper (var 3). Målt vind nå (`src/produkt.js`) beholder 3, fordi målte kast er
    noe annet enn modellenes.
 3. **Svaret per time** er snittet av modellene: minst 0,6 er «kan passe», minst 0,3 «kan være vanskelig», ellers
-   «passer trolig ikke», med det som oftest stopper. Samlet: «kan passe» bare med minst tre timer på rad.
+   «passer trolig ikke», med det som oftest stopper. Samlet: «kan passe» bare med minst tre timer på rad, og tidsrommet som kan passe, er bare de timene. Timene rundt
+   som kan være vanskelige, står som egne tidsrom (rettet 31.12.2026: før ble de tatt med i tidsrommet i e-posten og
+   varslene).
 4. **Ordene** er «kan passe», «kan være vanskelig» og «passer trolig ikke», alltid med grunnen, og aldri at det er
    trygt. Vind i høyden, byger, turbulens og ising er ikke med, og det står på siden.
 5. **Bare startstedet går inn** i kallet. Hvordan pilotene har startet på stedet, vises av Flylogg fra sporene der, med
@@ -55,8 +57,10 @@ Svaret prøves også framover, ikke bare mot gamle dager (`fc/src/fitlog.js`, ta
 
 - Svaret per startsted og dag lagres kvelden før (fra kl. 18) og samme morgen (kl. 07–10), med samme regel og varsel
   som kortet. Lagringen henter aldri varselet selv, men bruker det Flyværet har lagret, så den ikke tar av kvoten.
-- To døgn etter legges målt vind på stasjonen til: høyeste timesnitt og høyeste kast mellom 10 og 18. Startsteder uten
-  stasjon får ingen måling. «Vindfull» er snitt over 8 m/s eller kast over 12 m/s, som i prøven over.
+- To døgn etter legges målt vind på stasjonen til: høyeste timesnitt og høyeste kast i de samme timene som varselet
+  vurderes for (timene som slutter kl. 10–18, altså 09–18, `inDayHours` i `fc/src/outlook.js`). Startsteder uten
+  stasjon får ingen måling. Feiler oppslaget, er det ikke «ingen måling»: dagen prøves igjen ved neste kjøring, og gis
+  først opp etter 14 døgn (`checked` 3, telles ikke i treffsikkerheten) (rettet 31.12.2026). «Vindfull» er snitt over 8 m/s eller kast over 12 m/s, som i prøven over.
 - Flylogg sender antall piloter per startsted og dag for de siste 30 dagene én gang i døgnet (`importFitDays`), uten
   navn og pilot-id. En dag uten turer er ukjent, ikke et bevis på at det ikke gikk.
 - Summene (`fitTrack`, og `track` i svaret) viser for kvelden før og samme morgen hvor mange dager som fikk hvert svar,
