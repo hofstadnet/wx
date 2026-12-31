@@ -13,7 +13,8 @@ favorittene deres kan passe i morgen, uten at Været lagrer e-postadresser.
   personen gjennom push-tjenesten, og innholdet trenger ingen kryptering. Er innloggingen gått ut, vises en nøytral
   tekst.
 - Valget (`fitAlert`) og favorittene står i Konto. Jobben henter dem med `ACCOUNT.prefsWith` (Konto, beslutning 0005),
-  uten adresser eller navn. Abonnementene (`push_subs`) har Konto-id-en og adressen hos push-tjenesten, ingenting annet.
+  uten adresser eller navn, side for side til lista er slutt. Høyst 40 personer behandles per kjøring (kl. 18, 19 og
+  20); resten står som ventende (`left` i jobben) og tas neste time. Abonnementene (`push_subs`) har Konto-id-en og adressen hos push-tjenesten, ingenting annet.
 - Bare adresser hos de kjente push-tjenestene godtas, så Workeren aldri kan brukes til å sende til en annen adresse.
 - Nøkkelparet lager Workeren selv og legger i `app_kv` `notify:vapid`, utenfor sikkerhetskopien. Lages et nytt, abonnerer
   siden på nytt ved neste besøk. Ingen hemmelighet trengs i GitHub.

@@ -245,6 +245,25 @@ test('pushJob: et varsel ingen enhet tok imot, telles ikke som sendt og prøves 
   assert.equal((await pushJob(f, { now: NOW + 2 * 3600e3 + 600e3, fetcher: f.fetcher })).people, 0);
 });
 
+// Codex F16: Konto ga høyst 500, og Været tok høyst 40 per kjøring uten å si at noen ventet
+test('pushJob: henter alle sidene fra Konto, og de som ikke rekkes, står som ventende', async () => {
+  const many = Array.from({ length: 45 }, (_, i) => ({ id: `p${String(i).padStart(2, '0')}`, prefs: on() }));
+  const e = await pushEnv({ people: [] });
+  const asked = [];
+  e.ACCOUNT.prefsWith = async (s, key, opts) => {
+    asked.push(opts?.after || '');
+    const from = opts?.after ? many.findIndex((p) => p.id === opts.after) + 1 : 0;
+    const page = many.slice(from, from + 20);
+    return { ok: true, people: page, next: from + 20 < many.length ? page.at(-1).id : null };
+  };
+  for (const p of many) await saveSub(e.WX_DB, p.id, `https://fcm.googleapis.com/fcm/send/${p.id}`);
+  const r = await pushJob(e, { now: NOW, fetcher: e.fetcher });
+  assert.deepEqual(asked, ['', 'p19', 'p39']);
+  assert.deepEqual([r.people, r.sent, r.left], [40, 40, 5]);
+  const r2 = await pushJob(e, { now: NOW + 3600e3, fetcher: e.fetcher });
+  assert.deepEqual([r2.people, r2.left], [5, undefined]);
+});
+
 test('varselet sier dagen: «i morgen» kvelden før, «i dag» etter midnatt, med datoen', async () => {
   const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }] });
   await saveSub(e.WX_DB, 'p1', EP(1));

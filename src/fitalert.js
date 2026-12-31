@@ -13,7 +13,8 @@
 // - Bare favoritter ved et startsted kan vurderes, høyst MAX_POINTS. Ett kall til varselmodulen per forsøk.
 // - Varsler i nettleseren: personene som har valget på (ACCOUNT.prefsWith, uten adresser) og minst én enhet i push_subs.
 //   Svaret per person og dag lagres i fit_notices, så hver får høyst ett varsel per kveld, og service workeren henter
-//   teksten derfra (/api/push/melding). Høyst MAX_PEOPLE personer per kjøring; resten tas neste time.
+//   teksten derfra (/api/push/melding). Konto gir personene side for side. Høyst MAX_PEOPLE personer per kjøring; resten
+//   står som ventende (left) og tas neste time.
 // Loggene har bare antall, aldri adresser eller steder.
 
 import { pushTo } from './webpush.js';
@@ -21,6 +22,7 @@ import { pushTo } from './webpush.js';
 export const SEND_HOURS = [18, 20]; // norsk tid, begge med: første forsøk kl. 18, siste kl. 20
 export const MAX_POINTS = 20;
 export const MAX_PEOPLE = 40;
+export const MAX_PAGES = 20;
 export const KV = 'notify:fit';
 const OSLO = 'Europe/Oslo';
 const OK_ID = /^[\w.:-]{1,64}$/;
@@ -117,8 +119,9 @@ export function noticeOf(sites, date = null, now = Date.now()) {
 }
 
 /**
- * Varslene i nettleseren. Gir { people, sent, devices, failed, waiting } eller { skipped } / { error }. sent: personer der
- * minst én enhet tok imot, devices: enheter som tok imot, failed: personer der ingen enhet tok imot. fetcher går til
+ * Varslene i nettleseren. Gir { people, sent, devices, failed, waiting, left } eller { skipped } / { error }. sent: personer der
+ * minst én enhet tok imot, devices: enheter som tok imot, failed: personer der ingen enhet tok imot, left: personer som
+ * venter til neste kjøring (bare med når det er noen). fetcher går til
  * pushTo (testene).
  */
 export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
@@ -130,11 +133,20 @@ export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
   await db.prepare('DELETE FROM fit_notices WHERE date < ?1').bind(today).run();
   const { results: subs } = await db.prepare('SELECT DISTINCT person FROM push_subs').all();
   if (!subs.length) return { skipped: 'ingen enheter' };
-  const r = await env.ACCOUNT.prefsWith('vaeret', 'fitAlert').catch(() => null);
-  if (!r?.ok) return { error: 'konto' };
+  // Alle sidene fra Konto (markøren next), så ingen faller utenfor lista
+  const all = [];
+  let after = null, pages = 0;
+  do {
+    const r = await env.ACCOUNT.prefsWith('vaeret', 'fitAlert', ...(after ? [{ after }] : [])).catch(() => null);
+    if (!r?.ok) return { error: 'konto' };
+    all.push(...(r.people || []));
+    after = typeof r.next === 'string' && r.next ? r.next : null;
+  } while (after && ++pages < MAX_PAGES);
   const { results: done } = await db.prepare('SELECT person FROM fit_notices WHERE date = ?1').bind(date).all();
   const has = new Set(subs.map((x) => x.person)), seen = new Set(done.map((x) => x.person));
-  const todo = (r.people || []).filter((p) => p?.id && has.has(p.id) && !seen.has(p.id) && isOn(p.prefs)).slice(0, MAX_PEOPLE);
+  const due = all.filter((p) => p?.id && has.has(p.id) && !seen.has(p.id) && isOn(p.prefs));
+  // Høyst MAX_PEOPLE per kjøring; resten står som ventende (left) og tas neste time
+  const todo = due.slice(0, MAX_PEOPLE), left = due.length - todo.length;
   let people = 0, sent = 0, devices = 0, failed = 0, waiting = 0;
   for (const p of todo) {
     const favs = favoritesOf(p.prefs);
@@ -157,7 +169,7 @@ export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
     else failed++;
     await db.prepare('UPDATE fit_notices SET pushed = ?3 WHERE person = ?1 AND date = ?2').bind(p.id, date, x.sent).run();
   }
-  return { people, sent, devices, failed, waiting };
+  return left ? { people, sent, devices, failed, waiting, left } : { people, sent, devices, failed, waiting };
 }
 
 /** Varselet personen sist fikk for i dag eller senere, til service workeren: { title, body, url }. */
