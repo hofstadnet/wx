@@ -3,6 +3,7 @@
 // - Valget (wx.fitAlert) følger personen mellom enheter gjennom Konto (sync.js). Varslene i nettleseren gjelder hver
 //   enhet for seg: denne enheten abonnerer når valget slås på her, og sier fra om den ikke kan.
 // - Varselet er tomt. Push-tjenesten til nettleseren får ingen tekst, og service workeren henter den fra Været.
+// - Egne grenser for vind og kast (bare strengere enn regelen) står i samme valg og gjelder både varsel og e-post.
 // - Eieren får i tillegg e-post.
 // - Nøkkelen kan byttes på serveren; da abonnerer enheten på nytt med den nye.
 
@@ -12,8 +13,32 @@ import { prefChanged } from './sync.js';
 const KEY = 'wx.fitAlert';
 let me = null;
 
-export const readOn = () => { try { return JSON.parse(localStorage.getItem(KEY))?.on === true; } catch { return false; } };
-const writeOn = (on) => { try { localStorage.setItem(KEY, JSON.stringify({ on })); } catch { /* privat modus */ } prefChanged('fitAlert'); };
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+export const readOn = () => read().on === true;
+/** Lagrer valget og grensene (undefined = regelen) og sender dem til Konto. */
+function write(patch) {
+  const v = { ...read(), ...patch };
+  try { localStorage.setItem(KEY, JSON.stringify({ on: v.on === true, wind: v.wind, gust: v.gust })); } catch { /* privat modus */ }
+  prefChanged('fitAlert');
+}
+const writeOn = (on) => write({ on });
+
+/** Valgene for grensene: «Som regelen» og strengere verdier (src/fitalert.js LIMIT_RANGE). */
+export const LIMIT_CHOICES = { wind: [5, 4, 3, 2], gust: [9, 8, 7, 6, 5, 4] };
+function fillLimits() {
+  const v = read();
+  for (const k of ['wind', 'gust']) {
+    const sel = $(`#ol-alert-${k}`);
+    if (!sel) continue;
+    if (!sel.options.length) {
+      sel.append(new Option('Som regelen', ''));
+      for (const n of LIMIT_CHOICES[k]) sel.append(new Option(`Høyst ${n} m/s`, String(n)));
+    }
+    sel.value = Number.isInteger(v[k]) && LIMIT_CHOICES[k].includes(v[k]) ? String(v[k]) : '';
+  }
+  const lim = $('#ol-alert-limits');
+  if (lim) lim.hidden = !readOn();
+}
 
 export const pushSupported = (w = globalThis) => !!(w.navigator?.serviceWorker && w.PushManager && w.Notification);
 
@@ -77,6 +102,7 @@ export function deviceText({ on, supported, permission, subscribed, owner }) {
 }
 
 async function show() {
+  fillLimits();
   const on = readOn(), supported = pushSupported(), sub = on && supported ? await current().catch(() => null) : null;
   $('#ol-alert-on').checked = on;
   $('#ol-alert-note').textContent = deviceText({ on, supported, permission: supported ? Notification.permission : null, subscribed: !!sub, owner: !!me?.owner });
@@ -106,6 +132,9 @@ export function setupAlert({ onMe = () => {} } = {}) {
       else { writeOn(false); await unsubscribe(); await show(); }
     });
     $('#ol-alert-here').addEventListener('click', turnOn);
+    for (const k of ['wind', 'gust']) {
+      $(`#ol-alert-${k}`)?.addEventListener('change', (e) => write({ [k]: e.target.value ? Number(e.target.value) : undefined }));
+    }
     const sub = await show();
     // Abonnementet sendes på nytt ved hvert besøk, så det står riktig også etter en ny nøkkel eller en ny adresse
     if (sub && readOn()) subscribe().catch(() => {});

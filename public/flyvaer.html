@@ -56,6 +56,11 @@
     <p id="ol-area-note" class="quiet ol-area-note"></p>
     <div id="ol-alert" class="ol-alert" hidden>
       <label><input type="checkbox" id="ol-alert-on"> Varsle meg kvelden før når en favoritt kan passe i morgen</label>
+      <div id="ol-alert-limits" class="ol-alert-limits" hidden>
+        <label>Vind <select id="ol-alert-wind"></select></label>
+        <label>Kast <select id="ol-alert-gust"></select></label>
+        <p class="quiet">Egne grenser gjør varselet strengere: timene må både kunne passe og holde seg under grensene, minst tre timer på rad.</p>
+      </div>
       <p id="ol-alert-note" class="quiet" role="status"></p>
       <button type="button" id="ol-alert-here" class="hn-btn" hidden>Få varsler på denne enheten</button>
     </div>

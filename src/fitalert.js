@@ -4,6 +4,8 @@
 // - Samme svar som «Kan det passe nå?» i Flylogg: raden kvelden før i treffsikkerheten (fc/src/favfit.js,
 //   FcApi.favoritesFit), så e-posten varsler det som måles. Bare «kan passe» (minst tre timer på rad) tas med.
 //   «Kan være vanskelig» gir ingen e-post.
+// - Egne grenser for vind og kast (wx.fitAlert, limitsOf): bare strengere enn regelen. Timene må både kunne passe og
+//   holde seg innenfor grensene, minst tre timer på rad, ellers ingen beskjed for stedet. E-posten sier grensene.
 // - Favorittene og valget (wx.favorites og wx.fitAlert, public/sync.js) står i Konto og hentes med ACCOUNT.ownerPrefs.
 //   Bare eieren: e-posten går til ALERT_TO, den bekreftede mottakeradressen i e-postrutingen (som src/notify.js).
 // - Av som standard. Eieren slår den på under Flyvær (public/flyvaer.js).
@@ -46,7 +48,8 @@ export const compass = (deg) => (deg == null ? null : DIRS[Math.round((((deg % 3
  */
 export function windowsOf(site) {
   return (site?.windows || []).map((w) => {
-    const hs = (site.hours || []).filter((h) => h.valid > w.from && h.valid <= w.to);
+    const from = Date.parse(w.from), to = Date.parse(w.to);
+    const hs = (site.hours || []).filter((h) => { const t = Date.parse(h.valid); return t > from && t <= to; });
     const dirs = hs.map((h) => h.dir_deg).filter((d) => d != null);
     // Retningen som snitt av vektorene, så 350° og 10° gir nord og ikke sør
     const x = dirs.reduce((a, d) => a + Math.sin((d * Math.PI) / 180), 0), y = dirs.reduce((a, d) => a + Math.cos((d * Math.PI) / 180), 0);
@@ -56,6 +59,54 @@ export function windowsOf(site) {
       dir_deg: dirs.length ? (Math.round((Math.atan2(x, y) * 180) / Math.PI) + 360) % 360 : null };
   });
 }
+
+/**
+ * Egne grenser for vind og kast i varselet (wx.fitAlert { on, wind, gust }, public/push.js). Bare strengere enn regelen
+ * for «Kan det passe nå?» (fc/src/outlook.js LIMITS): timene må først kunne passe der, og så holde seg innenfor
+ * grensene. Gir { wind, gust } (null = regelen) eller null uten egne grenser.
+ */
+export const LIMIT_RANGE = { wind: [2, 5], gust: [4, 9] };
+export function limitsOf(prefs) {
+  const v = prefs?.fitAlert?.v || {};
+  const pick = (k) => (Number.isInteger(v[k]) && v[k] >= LIMIT_RANGE[k][0] && v[k] <= LIMIT_RANGE[k][1] ? v[k] : null);
+  const wind = pick('wind'), gust = pick('gust');
+  return wind == null && gust == null ? null : { wind, gust };
+}
+
+export const MIN_RUN = 3; // timer på rad, som «kan passe» i regelen
+const HOUR = 36e5;
+const isoOf = (t) => new Date(t).toISOString().replace('.000Z', 'Z'); // samme form som timene fra varselmodulen
+
+/**
+ * Stedet med bare timene innenfor grensene: tidsrommene som kan passe, kuttet til timene der vinden (median av
+ * modellene) og kastene (den høyeste) er innenfor, og bare tidsrom med minst MIN_RUN timer på rad. Gir null når ingen
+ * tidsrom holder, eller når timene mangler (grensene kan ikke sjekkes, så ingen beskjed i stedet for en feil).
+ */
+export function withinLimits(site, limits) {
+  if (!limits) return site;
+  const inYes = (h) => { const t = Date.parse(h.valid); return (site.windows || []).some((w) => t > Date.parse(w.from) && t <= Date.parse(w.to)); };
+  const ok = (h) => inYes(h) && h.wind_ms != null && h.gust_ms != null
+    && (limits.wind == null || h.wind_ms <= limits.wind) && (limits.gust == null || h.gust_ms <= limits.gust);
+  const hs = (site.hours || []).filter(ok).sort((a, b) => Date.parse(a.valid) - Date.parse(b.valid));
+  const runs = [];
+  for (const h of hs) {
+    const t = Date.parse(h.valid), last = runs.at(-1);
+    if (last && t - last.end === HOUR) { last.end = t; last.n++; } else runs.push({ start: t - HOUR, end: t, n: 1 });
+  }
+  const windows = runs.filter((r) => r.n >= MIN_RUN)
+    .map((r) => ({ from: isoOf(r.start), to: isoOf(r.end), state: 'yes' }));
+  return windows.length ? { ...site, windows } : null;
+}
+
+/** Grensene som tekst: «vind høyst 4 m/s og kast høyst 7 m/s». */
+export function limitsText(l) {
+  if (!l) return '';
+  return [l.wind != null ? `vind høyst ${l.wind} m/s` : null, l.gust != null ? `kast høyst ${l.gust} m/s` : null].filter(Boolean).join(' og ');
+}
+
+/** Stedene som kan passe for personen: med egne grenser bare de som holder seg innenfor, med tidsrommene etter dem. */
+export const sitesFor = (sites, limits) => (sites || []).map((x) => withinLimits(x, limits)).filter(Boolean)
+  .map((x) => ({ name: x.name || 'Favoritt', windows: windowsOf(x) }));
 
 /** Én linje per sted: «- Heia: kl. 11–15, vind 4 m/s fra SV, kast opptil 7 m/s». */
 /** Navnet på stedet som én linje uten kontrolltegn: det kommer fra registeret over startsteder og står i emnefeltet. */
@@ -73,11 +124,12 @@ export function lineOf(s) {
 const DAY = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('nb-NO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Emne og tekst i e-posten. */
-export function mailOf(list, date, site) {
+export function mailOf(list, date, site, limits = null) {
   const w = list[0]?.windows?.[0];
   const subject = list.length === 1 ? `Flyvær i morgen: ${plainName(list[0].name)} kan passe${w ? ` kl. ${clock(w.from)}–${clock(w.to)}` : ''}`
     : `Flyvær i morgen: ${list.length} av favorittene kan passe`;
   const text = [`Kan passe i morgen, ${DAY(date)}, etter værmodellene:`, '', ...list.map(lineOf), '',
+    ...(limits ? [`Bare timene med ${limitsText(limits)}, etter grensene du har satt under Flyvær.`, ''] : []),
     'Dette er modeller, ikke målinger, og ikke et klarsignal. Vind i høyden, byger og turbulens er ikke med. Se på målingene og vurder selv før du drar.',
     '', site ? `Flyvær: ${site}flyvaer.html` : '', '',
     'Du får denne e-posten fordi den er slått på under Flyvær. Slå den av samme sted.'].join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
@@ -155,7 +207,7 @@ export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
       const fit = await env.FC.favoritesFit(favs, date).catch(() => null);
       if (!fit) continue; // prøves igjen neste time
       if (fit.missing && hour < SEND_HOURS[1]) { waiting++; continue; }
-      sites = (fit.sites || []).map((x) => ({ name: x.name || 'Favoritt', windows: windowsOf(x) }));
+      sites = sitesFor(fit.sites, limitsOf(p.prefs));
     }
     await db.prepare('INSERT INTO fit_notices (person, date, sites, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING')
       .bind(p.id, date, JSON.stringify(sites), Math.floor(now / 1000)).run();
@@ -203,10 +255,11 @@ export async function ownerMailJob(env, { now = Date.now() } = {}) {
   const fit = await env.FC.favoritesFit(favs, date).catch(() => null);
   if (!fit) return { error: 'varsel' };
   if (fit.missing && hour < SEND_HOURS[1]) return { skipped: 'venter', missing: fit.missing };
-  const list = (fit.sites || []).map((s) => ({ name: s.name || 'Favoritt', windows: windowsOf(s) }));
+  const limits = limitsOf(r.prefs);
+  const list = sitesFor(fit.sites, limits);
   if (list.length) {
     const site = env.WX_HOSTNAME ? `https://${env.WX_HOSTNAME}/` : null;
-    const m = mailOf(list, date, site);
+    const m = mailOf(list, date, site, limits);
     await env.EMAIL.send({ from: env.ALERT_FROM, to: env.ALERT_TO, subject: m.subject, text: m.text });
   }
   await mark();
