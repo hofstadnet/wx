@@ -383,7 +383,11 @@ function renderStatus() {
   } else if (problem === 'offline') {
     b.textContent = fetchedAt ? `Ingen forbindelse. Viser målingene hentet kl. ${clock(fetchedAt)}.` : 'Ingen forbindelse, og ingen lagrede målinger ennå.';
   } else if (problem === 'error') {
-    b.textContent = `${problemText}.${fetchedAt ? ` Viser målingene hentet kl. ${clock(fetchedAt)}.` : ''}`;
+    // Samme som på I dag og i Konto: hva som skjedde, og «Prøv igjen» (siden prøver også selv hvert minutt)
+    const retry = el('button', 'link-btn', 'Prøv igjen');
+    retry.type = 'button';
+    retry.addEventListener('click', () => refresh());
+    b.append(el('span', null, `${problemText.replace(/\.$/, '')}.${fetchedAt ? ` Viser målingene hentet kl. ${clock(fetchedAt)}.` : ''} `), retry);
   }
 }
 
