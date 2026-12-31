@@ -135,6 +135,9 @@ const COLUMNS = [
   ['cameras', 'archive_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['feeds', 'fetch_group', 'TEXT'],
   ['cameras', 'fetch_group', 'TEXT'],
+  // Pause for én stasjon (samme verdier som feeds.pause_until): egne kilder hentes ikke, og målinger fra felles
+  // hentinger forkastes for den (src/harvest.js mapRefs).
+  ['stations', 'pause_until', 'INTEGER NOT NULL DEFAULT 0'],
   // Hvem som ser stasjonen: owner = bare eieren, all = alle med tilgang. Eldre stasjoner blir owner.
   ['stations', 'visibility', "TEXT NOT NULL DEFAULT 'owner'"],
   // Samme måler fra to kilder: id-en til stasjonen som vises. Stasjonen med duplicate_of tas ikke med i lista, men

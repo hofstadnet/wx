@@ -11,6 +11,7 @@
 
 import { BATTERY } from './contract.js';
 import { ensureSchema } from './schema.js';
+import { STATION_ON } from './schedule.js';
 import { distanceKm } from './api.js';
 import { OBS_SINCE } from './history.js';
 
@@ -33,7 +34,7 @@ const SHARED_STOP_H = 6;
 /** Kildene som har stoppet: { feed, station, since }. */
 export async function stoppedFeeds(db, at = now()) {
   const { results } = await db.prepare(
-    `SELECT id, station, last_obs, period_s, fails FROM feeds WHERE enabled = 1 AND pause_until BETWEEN 0 AND ?`).bind(at).all();
+    `SELECT id, station, last_obs, period_s, fails FROM feeds f WHERE enabled = 1 AND pause_until BETWEEN 0 AND ?1 AND ${STATION_ON('f', '?1')}`).bind(at).all();
   return results.filter((f) => {
     const limit = Math.max(2 * 3600, 3 * (f.period_s || 600));
     return f.last_obs == null ? f.fails >= 3 : at - f.last_obs > limit;
@@ -76,7 +77,7 @@ export async function healthJob(db, at = now()) {
 
   const stopped = await stoppedFeeds(db, at);
   // En stasjon har stoppet bare når alle kildene dens har stoppet
-  const { results: feedCount } = await db.prepare(`SELECT station, COUNT(*) AS n FROM feeds WHERE enabled = 1 AND pause_until BETWEEN 0 AND ? GROUP BY station`).bind(at).all();
+  const { results: feedCount } = await db.prepare(`SELECT station, COUNT(*) AS n FROM feeds f WHERE enabled = 1 AND pause_until BETWEEN 0 AND ?1 AND ${STATION_ON('f', '?1')} GROUP BY station`).bind(at).all();
   const per = new Map(feedCount.map((r) => [r.station, r.n]));
   const stoppedPer = new Map();
   for (const s of stopped) stoppedPer.set(s.station, (stoppedPer.get(s.station) || 0) + 1);
@@ -86,10 +87,10 @@ export async function healthJob(db, at = now()) {
   // stasjon har stoppet. Stoppet når siste måling er eldre enn SHARED_STOP_H timer, men fra den siste uka (eldre er
   // nedlagt eller tatt ut, og varsles ikke). Stasjoner der kilden selv melder feil, får kildens tekst lenger ned.
   const { results: shared } = await db.prepare(
-    `SELECT * FROM (SELECT s.id AS station, (SELECT MAX(o.time) FROM obs o WHERE o.station = s.id AND o.time >= ?) AS last
-      FROM stations s WHERE s.source_ref IS NOT NULL AND s.source_status IS NULL
+    `SELECT * FROM (SELECT s.id AS station, (SELECT MAX(o.time) FROM obs o WHERE o.station = s.id AND o.time >= ?1) AS last
+      FROM stations s WHERE s.source_ref IS NOT NULL AND s.source_status IS NULL AND s.pause_until BETWEEN 0 AND ?2
         AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1)
-        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station = '*' AND f.enabled = 1 AND f.pause_until BETWEEN 0 AND ? AND s.source_ref LIKE f.format || ':%'))
+        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station = '*' AND f.enabled = 1 AND f.pause_until BETWEEN 0 AND ?2 AND s.source_ref LIKE f.format || ':%'))
       WHERE last IS NOT NULL`).bind(at - 7 * 86400, at).all();
   for (const r of shared) if (at - r.last > SHARED_STOP_H * 3600) { add(r.station, 'stopped'); stopped.push({ feed: '*', station: r.station, since: r.last }); }
 

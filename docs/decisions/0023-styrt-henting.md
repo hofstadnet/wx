@@ -18,3 +18,10 @@ Bilder bruker `archive_at` som tidspunkt for siste planlagte eller manuelle fors
 Dermed deler faner og planlagte jobber samme sperre uten å lagre noe om brukeren.
 
 Se [driftsbeskrivelsen](../drift.md#styr-henting).
+
+## Tillegg 31.12.2026: pause per stasjon og samlet visning
+
+En felles henting gir mange stasjoner i ett svar, så en pause på hentingen kan ikke stoppe én av dem. Vi lagrer derfor
+også `pause_until` på `stations`, med samme verdier. En stasjon på pause hentes ikke fra egne kilder, og målingene til den
+i felles svar forkastes. Siden viser ett kort per leverandør med samlet bryter, og hver stasjon, hvert kamera og hver
+henting med egen bryter. Kategoriene (`fetch_group`) står igjen i databasen, men vises bare som tekst.

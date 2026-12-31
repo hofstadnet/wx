@@ -2,15 +2,24 @@
 
 ## Styr henting
 
-1. Gå til **Konto → Admin → Stasjoner og kilder → Styr henting** som eier.
-2. Velg type og filtrer på leverandør, sted, kategori eller status. Søk på navn eller måler for å skille flere stasjoner på samme sted.
-3. Kryss av radene eller bruk **Velg alle treff**. Dette omfatter også treff bak «Vis flere». Bytter du filter, tømmes utvalget.
-4. Velg varighet og **Sett på pause**. Se gjennom antallet og eventuelle felleshentinger før du bekrefter.
-   En felleshenting gjelder alle stasjonene i samme forespørsel. En tidsbestemt pause utløper av seg selv.
-5. For å starte igjen tidligere, filtrer på **På pause**, velg rader og trykk **Gjenoppta**. Vanlig henteplan og ventetid ved feil gjelder fortsatt.
+Gå til **Konto → Admin → Stasjoner og kilder** som eier. Øverst under **Henting** står ett kort per leverandør
+(navnet fra `sources` i databasen) og ett for egne stasjoner og kameraer uten leverandør.
 
-Bruk **Lagre kategori** for å finne igjen et utvalg, også på tvers av steder og typer. Hver rad kan ha én kategori.
-En pause gjelder de valgte hentingene. Nye rader eller endret kategori påvirker ingen løpende pause.
+1. Velg først **Når du slår av**: til du slår på igjen, eller 1 time til 7 døgn. En tidsbestemt pause utløper av seg selv.
+2. **Bryteren på kortet** slår av eller på alle hentingene og kameraene til leverandøren samlet. Brukes for store
+   kilder som henter mange stasjoner i felles hentinger.
+3. **Hver for seg** viser stasjonene, kameraene og de felles hentingene med egen bryter. Kort for egne stasjoner og lokale
+   leverandører (`sources.local`) er åpne fra start. Et sted med flere stasjoner eller kameraer (samme `place`) får én
+   bryter for alt på stedet.
+4. Med søket i kortet og **Slå av alle viste** eller **Slå på alle viste** endres alle treffene på én gang. Søket øverst
+   leter i alle kortene.
+
+En stasjon som er slått av (`stations.pause_until`), får ingen nye målinger: egne kilder hentes ikke, og målingene til den
+i felles hentinger forkastes, mens de andre stasjonene i samme svar lagres som før. Kontrollen varsler ikke om den, og
+historikken hentes ikke bakover. Bryteren på kortet endrer ikke stasjoner som er slått av hver for seg.
+Hentinger som ikke er slått på i oppsettet (`feeds.enabled`, lov fra eieren av kilden), vises uten bryter og slås på
+under **Oppsett**.
+
 Pausen blokkerer også manuelle måletester, etterfylling og direkte bildevisning fra kilden.
 Forespørsler som er sendt kan fullføres. Lagrede bilder følger vanlig sletting. Separate katalogoppdateringer fortsetter.
 
@@ -21,8 +30,8 @@ Filens endringstid kan avvike fra opptakstiden. Uten brukbar endringstid brukes 
 
 ### Hent nå
 
-Velg én aktiv rad og trykk **Hent nå**. En felleshenting krever bekreftelse.
-Resultatet vises ved utvalget. Knappen **Oppdater oversikt** leser bare status.
+Trykk **Hent nå** på hentingen eller kameraet. En felles henting krever bekreftelse.
+Resultatet vises øverst. Knappen **Oppdater** leser bare status.
 
 - En måling går gjennom den vanlige innsamleren, som lagrer nye data og planlegger neste forsøk.
   **Test** under Kilder lagrer ingen målinger.

@@ -1,106 +1,127 @@
+// Henting på styringssiden: ett kort per leverandør med samlet bryter, og hver stasjon, hvert kamera og hver henting
+// for seg. Oppdiktede leverandører, stasjoner og kameraer.
 import { test, expect } from './fixtures.mjs';
 
-test('Hent nå gjelder én aktiv rad og sperrer ny henting underveis og etter omlasting', async ({ page, api }) => {
-  const base = { enabled: 1, pause_until: 0, kind: 'feeds', manual_at: 0 };
-  const rows = [
-    { ...base, id: 'a', name: 'Topp' },
-    { ...base, id: 'b', name: 'Dal', pause_until: -1 },
-    { ...base, id: 'c', name: 'Utsikt', kind: 'cameras' },
-  ];
-  const writes = [];
-  let release;
-  const ready = new Promise((resolve) => { release = resolve; });
-  const now = () => Math.floor(Date.now() / 1000);
-  await page.route('**/api/admin/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/collection')) return route.fulfill({ json: { at: now(), rows } });
-    if (!path.endsWith('/collection/now')) return route.fulfill({ json: [] });
-    const body = route.request().postDataJSON();
-    writes.push(body);
-    await ready;
-    rows.find((r) => r.id === body.id).manual_at = now() + 600;
-    if (body.kind === 'cameras') return route.fulfill({ contentType: 'image/png',
-      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
-    return route.fulfill({ json: { result: 'new' } });
-  });
-  await page.goto('/stasjoner.html');
-  const button = page.getByRole('button', { name: 'Hent nå' });
-  const row = (name) => page.locator('.fetch-item').filter({ hasText: name }).locator('input');
-  await expect(button).toBeDisabled();
-  await row('Dal').check();
-  await expect(button).toBeDisabled();
-  await row('Topp').check();
-  await expect(button).toBeDisabled();
-  await row('Dal').uncheck();
-  await button.click();
-  await expect.poll(() => writes.length).toBe(1);
-  await expect(button).toBeDisabled();
-  await button.dispatchEvent('click');
-  release();
-  await expect(page.locator('#fetch-msg')).toContainText('Nye målinger lagret');
-  await page.reload();
-  await row('Topp').check();
-  await expect(button).toBeDisabled();
-  await expect(page.locator('#fetch-hint')).toContainText('Vent');
-  await row('Topp').uncheck();
-  await row('Utsikt').check();
-  await button.click();
-  await expect(page.locator('#fetch-preview')).toBeVisible();
-  await expect(page.locator('#fetch-msg')).toContainText('uten arkivering');
-  await expect(button).toBeDisabled();
-  expect(writes).toEqual([{ kind: 'feeds', id: 'a' }, { kind: 'cameras', id: 'c' }]);
-});
+const now = () => Math.floor(Date.now() / 1000);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
-test('eieren filtrerer per sted, måler og leverandør og kan pause og gruppere uten å endre naboen', async ({ page, api }) => {
-  const base = { enabled: 1, pause_until: 0, kind: 'feeds', name: 'Testtopp', place: 'topp', provider: 'Gruppe A' };
-  const rows = [
-    { ...base, id: 'a', sensor: 'Vind' },
-    { ...base, id: 'b', sensor: 'Reserve', provider: 'Gruppe B' },
-    { ...base, id: 'c', name: 'Utsikt', kind: 'cameras' },
-    { ...base, id: 'd', name: 'Testdal', place: 'dal' },
-  ];
-  const writes = [];
+function fake() {
+  const feed = (id, station, source, o = {}) => ({ kind: 'feeds', id, station, name: null, source, provider: source, enabled: 1, pause_until: 0, manual_at: 0, ...o });
+  const cam = (id, name, o = {}) => ({ kind: 'cameras', id, name, station: null, source: null, enabled: 1, pause_until: 0, manual_at: 0, ...o });
+  const st = (id, name, o = {}) => ({ id, name, kind: 'official', source: null, place: null, area: null, pause_until: 0, own: 0, ...o });
+  return {
+    sources: [{ id: 'kilde-a', label: 'Kilde A', local: 1, sort: 1 }, { id: 'kilde-b', label: 'Kilde B', local: 0, sort: 2 }],
+    rows: [
+      feed('mast-1-naa', 'mast-1', null), feed('mast-1-time', 'mast-1', null), feed('mast-2-naa', 'mast-2', null),
+      cam('kam-1', 'Testmasten mot nord', { place: 'sted-1' }), cam('kam-2', 'Testmasten mot sør', { place: 'sted-1' }),
+      feed('ka-alle', '*', 'kilde-a'), feed('ka-5-live', 'ka-5', 'kilde-a'),
+      feed('kb-1', '*', 'kilde-b'), feed('kb-2', '*', 'kilde-b'), feed('kb-gammel', '*', 'kilde-b', { enabled: 0 }),
+      cam('vei-1', 'Testveien', { source: 'kilde-b' }),
+    ],
+    stations: [
+      st('mast-1', 'Testmasten (Måler A)', { kind: 'private', place: 'sted-1', own: 1 }),
+      st('mast-2', 'Testmasten (Måler B)', { kind: 'private', place: 'sted-1', own: 1 }),
+      st('mast-3', 'Testhytta', { kind: 'private' }),
+      ...Array.from({ length: 50 }, (_, i) => st('ka-' + i, 'Testtopp ' + String(i).padStart(2, '0'), { source: 'kilde-a', own: i === 5 ? 1 : 0 })),
+      ...Array.from({ length: 12 }, (_, i) => st('kb-st-' + i, 'Teststasjon B' + i, { source: 'kilde-b' })),
+    ],
+  };
+}
+
+async function setup(page) {
+  const data = fake(), writes = [], manual = [];
   await page.route('**/api/admin/**', async (route) => {
-    if (!route.request().url().endsWith('/collection')) return route.fulfill({ json: [] });
-    if (route.request().method() === 'GET') return route.fulfill({ json: { at: Math.floor(Date.now()/1000), rows } });
-    const { items, seconds, group } = route.request().postDataJSON();
-    writes.push(items.map((x) => x.id));
-    for (const r of rows.filter((x) => writes.at(-1).includes(x.id))) {
-      if (group !== undefined) r.fetch_group = group;
-      else r.pause_until = seconds;
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path.endsWith('/collection') && req.method() === 'GET') return route.fulfill({ json: { at: now(), ...data } });
+    if (path.endsWith('/collection')) {
+      const { items, seconds } = req.postDataJSON();
+      writes.push({ seconds, items: items.map((x) => x.kind[0] + ':' + x.id).sort() });
+      for (const { kind, id } of items) {
+        const list = kind === 'stations' ? data.stations : data.rows;
+        const r = list.find((x) => x.id === id && (kind === 'stations' || x.kind === kind));
+        r.pause_until = seconds > 0 ? now() + seconds : seconds;
+      }
+      return route.fulfill({ json: { ok: true } });
     }
-    return route.fulfill({ json: { ok: true } });
+    if (path.endsWith('/collection/now')) {
+      const body = req.postDataJSON();
+      manual.push(body.kind[0] + ':' + body.id);
+      data.rows.find((r) => r.id === body.id).manual_at = now() + 600;
+      if (body.kind === 'cameras') return route.fulfill({ contentType: 'image/png', body: PNG });
+      return route.fulfill({ json: { result: 'new' } });
+    }
+    return route.fulfill({ json: [] });
   });
   page.on('dialog', (d) => d.accept());
   await page.goto('/stasjoner.html');
-  const select = (k, v) => page.locator('#fetch-' + k).selectOption(v);
-  const all = page.locator('#fetch-all');
-  await expect(page.locator('.fetch-item')).toHaveCount(4);
-  await select('kind', 'feeds');
-  await select('place', 'topp');
-  await expect(page.locator('.fetch-item')).toHaveCount(2);
-  await all.check();
-  await select('provider', 'Gruppe A');
-  await expect(all).not.toBeChecked();
-  await all.check();
-  await page.locator('#fetch-pause').click();
-  await expect(page.locator('.fetch-item .held')).toHaveText('På pause');
-  expect(writes).toEqual([['a']]);
-  await page.locator('#fetch-clear').click();
-  await select('place', 'topp');
-  await select('provider', 'Gruppe A');
-  await all.check();
-  await page.locator('#collection summary').click();
-  await page.locator('#fetch-label').fill('Mine');
-  await page.locator('#fetch-save').click();
-  await select('group', 'Mine');
-  await expect(page.locator('.fetch-item')).toHaveCount(2);
-  await all.check();
-  await page.locator('#fetch-pause').click();
-  await expect(page.locator('.fetch-item .held')).toHaveCount(2);
-  await all.check();
-  await page.locator('#fetch-resume').click();
-  await expect(page.locator('.fetch-item .held')).toHaveCount(0);
-  expect(writes).toEqual([['a'], ['a','c'], ['c'], ['a','c']]);
+  await expect(page.locator('.src-card')).toHaveCount(3);
+  return { data, writes, manual };
+}
+const card = (page, name) => page.locator('.src-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+
+test('egne stasjoner og lokale leverandører er åpne, og stedet samler stasjonene og kameraene', async ({ page, api }) => {
+  await setup(page);
+  const own = card(page, 'Egne stasjoner og kameraer');
+  await expect(own.locator('details')).toHaveAttribute('open', '');
+  await expect(card(page, 'Kilde A').locator('details')).toHaveAttribute('open', '');
+  await expect(card(page, 'Kilde B').locator('details')).not.toHaveAttribute('open', '');
+  const place = own.locator('.hl-place');
+  await expect(place.locator('.hl-place-head strong')).toHaveText('Testmasten');
+  await expect(place.locator('.it')).toHaveCount(6);
+  await expect(place.getByRole('switch', { name: 'Hent bilder fra Testmasten mot nord' })).toBeVisible();
+  await expect(own.getByRole('switch', { name: 'Hent Testhytta' })).toBeChecked();
+  await expect(card(page, 'Kilde A').locator('.src-body > .it-wrap')).toHaveCount(40);
+  await card(page, 'Kilde A').getByRole('button', { name: /Vis flere/ }).click();
+  await expect(card(page, 'Kilde A').locator('.src-body > .it-wrap')).toHaveCount(50);
   expect(await page.locator('#collection').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
+
+test('samlet bryter, sted, én stasjon og alle viste sender bare det som endres', async ({ page, api }) => {
+  const { writes } = await setup(page);
+  const b = card(page, 'Kilde B');
+  await b.getByRole('switch', { name: 'Hent alt fra Kilde B' }).click();
+  await expect(b.locator('.hl-pill')).toHaveText('Av');
+  await expect(b).toHaveClass(/is-off/);
+  expect(writes.at(-1)).toEqual({ seconds: -1, items: ['c:vei-1', 'f:kb-1', 'f:kb-2'] });
+
+  const own = card(page, 'Egne stasjoner og kameraer');
+  await page.locator('#fetch-time').selectOption('86400');
+  await own.getByRole('switch', { name: 'Hent alt på Testmasten' }).click();
+  expect(writes.at(-1)).toEqual({ seconds: 86400, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
+  await expect(own.getByRole('switch', { name: 'Hent Testmasten (Måler A)' })).not.toBeChecked();
+  await own.getByRole('switch', { name: 'Hent bilder fra Testmasten mot sør' }).click();
+  expect(writes.at(-1)).toEqual({ seconds: 0, items: ['c:kam-2'] });
+
+  const a = card(page, 'Kilde A');
+  await a.getByRole('searchbox', { name: 'Søk i Kilde A' }).fill('Testtopp 1');
+  await expect(a.locator('.src-body > .it-wrap')).toHaveCount(10);
+  await a.getByRole('button', { name: 'Slå av alle viste' }).click();
+  expect(writes.at(-1).items).toHaveLength(10);
+  await expect(a.locator('.src-note')).toHaveText('10 stasjoner er slått av hver for seg.');
+  await expect(a.getByRole('switch', { name: 'Hent alt fra Kilde A' })).toBeChecked();
+  await a.getByRole('switch', { name: 'Hent Testtopp 10' }).click();
+  expect(writes.at(-1)).toEqual({ seconds: 0, items: ['s:ka-10'] });
+});
+
+test('søket øverst viser bare kortene med treff, og Hent nå gjelder én henting med ventetid', async ({ page, api }) => {
+  const { manual } = await setup(page);
+  await page.locator('#fetch-search').fill('Testveien');
+  await expect(page.locator('.src-card')).toHaveCount(1);
+  const b = card(page, 'Kilde B');
+  await expect(b.locator('details')).toHaveAttribute('open', '');
+  const now = b.locator('.it').filter({ hasText: 'Testveien' }).getByRole('button', { name: 'Hent nå' });
+  await now.click();
+  await expect(page.locator('#fetch-preview')).toBeVisible();
+  await expect(page.locator('#fetch-msg')).toContainText('uten arkivering');
+  await expect(b.locator('.it').filter({ hasText: 'Testveien' }).getByRole('button', { name: 'Hent nå' })).toBeDisabled();
+  await page.locator('#fetch-search').fill('Måler A');
+  const own = card(page, 'Egne stasjoner og kameraer');
+  const feeds = own.locator('.it-feeds .it');
+  await expect(feeds).toHaveCount(2);
+  await feeds.filter({ hasText: 'mast-1-time' }).getByRole('button', { name: 'Hent nå' }).click();
+  await expect(page.locator('#fetch-msg')).toContainText('Nye målinger lagret');
+  expect(manual).toEqual(['c:vei-1', 'f:mast-1-time']);
+  await page.locator('#fetch-search').fill('finnes ikke');
+  await expect(page.locator('.src-card')).toHaveCount(0);
+  await expect(page.locator('#fetch-groups')).toContainText('Ingen treff');
 });
