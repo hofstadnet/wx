@@ -122,7 +122,7 @@ export async function siteVerify(env, id, { lead = 1, season = 'summer', skip = 
   const models = summarize(rows), { best, close } = bestOf(models);
   const monthsSeen = rows.filter((r) => r.n > 0).map((r) => r.month).sort();
   return {
-    v: VERSION, generated: iso(now), id: String(id), name: p.takeoff_name || p.name || null, basis, lead_d: lead, season,
+    v: VERSION, generated: iso(now), id: String(id), name: p.takeoff_name || (skipSet.has(p.id) ? null : p.name) || null, basis, lead_d: lead, season,
     from_month: monthsSeen[0] || null, to_month: monthsSeen.at(-1) || null, min_hours: MIN_HOURS,
     stations: stations.map((s) => ({ id: s.id, name: s.name || null, distance_km: r1(s.distance_km),
       elevation_m: Number.isFinite(s.elevation_m) ? Math.round(s.elevation_m) : null })),
