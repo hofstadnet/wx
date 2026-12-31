@@ -11,23 +11,19 @@
     2. Spør om repovariablene som mangler (konto, adresse, Access-team, Google-innloggingen, bøtta for state).
     3. Lager passfrasen til state (TOFU_STATE_PASSPHRASE) hvis den mangler, legger den i begge infra-miljøene og
        kopierer den til utklippstavlen, så du kan lagre den i passordbehandleren.
-    4. Lager tokenene i Cloudflare fra infra/tokens.json og legger dem rett i hemmelighetene. Du lager bare et
-       oppstartstoken, som ikke lagres. Kjør med -Replace for å bytte tokenene før de går ut.
+    4. Lager ikke tokenene i Cloudflare: fornyeren (hofstadnet/token-rotator) lager dem fra tokens.json der, som er
+       den eneste lista over rettighetene. Skriptet sier hvordan de lages for hånd.
     5. Spør om de andre hemmelighetene som mangler, én gang. Det du skriver, vises ikke og lagres ikke på PC-en.
     6. Setter TOFU_ENABLED til true og tilbyr å starte infra.
   Ingen verdier står i repoet. Med -Replace spør skriptet også om hemmeligheter som alt finnes.
 #>
 param(
   [string]$Repo = '',
-  [switch]$Replace,
-  # Lag bare disse tokenene på nytt, f.eks. -ReplaceTokens wx-tofu
-  [string[]]$ReplaceTokens = @()
+  [switch]$Replace
 )
 # Continue, ikke Stop: i Windows PowerShell 5.1 blir feilmeldinger fra gh på stderr ellers en stoppende feil før
 # skriptet rekker å lese svaret. Hvert kall sjekker $LASTEXITCODE, og throw stopper alltid.
 $ErrorActionPreference = 'Continue'
-# -File gir «a,b» som én tekst, så listen deles her
-$ReplaceTokens = @($ReplaceTokens | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # Det som sendes til gh, skal være UTF-8 uten BOM, uansett tegnsett i konsollen. Windows PowerShell 5.1 legger ellers
 # en BOM foran det som går gjennom et rør når konsollen står i UTF-8, og GitHub avviser JSON-en.
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -171,102 +167,15 @@ if ($Replace -or ($passEnvs | Where-Object { $existing[$_] -notcontains $pass })
   Set-Secret $pass $passphrase $passEnvs
 }
 
-# 4. Tokenene i Cloudflare og hemmelighetene for dem, som kode i infra/tokens.json (beslutning 0003). Lages med
-#    Cloudflare-API-et direkte, så ingen ekstra programmer kjøres på PC-en. Du lager bare oppstartstokenet.
-$spec = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot '..\infra\tokens.json') | ConvertFrom-Json
-$api = "https://api.cloudflare.com/client/v4"
-function Invoke-Cf([string]$Method, [string]$Path, $Body) {
-  $p = @{ Method = $Method; Uri = "$api$Path"; Headers = @{ Authorization = "Bearer $script:boot" } }
-  if ($null -ne $Body) {
-    $p.ContentType = 'application/json; charset=utf-8'
-    $p.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 10 -Compress))
-  }
-  try { return Invoke-RestMethod @p } catch {
-    $msg = $_.ErrorDetails.Message
-    if (-not $msg) { $msg = $_.Exception.Message }
-    throw "Cloudflare svarte med feil på $Method $Path`: $msg"
-  }
-}
-
-$plan = @()
-foreach ($t in $spec.tokens) {
-  $missing = @($t.secrets | Where-Object { $existing[$_.env] -notcontains $_.name })
-  if ($Replace -or $missing.Count -gt 0 -or $ReplaceTokens -contains $t.name) { $plan += $t }
-}
+# 4. Tokenene i Cloudflare lages ikke her. Fornyeren (hofstadnet/token-rotator) lager og fornyer dem fra tokens.json
+#    der, som er den eneste lista over rettighetene. Mangler noen, lager fornyeren dem neste natt, eller de lages nå
+#    for hånd fra samme liste med scripts/tokens.mjs der.
+$repoName = $Repo.Split('/')[-1]
 Write-Host ''
-if ($plan.Count -eq 0) {
-  Write-Host 'Tokenene: alle hemmelighetene finnes, hopper over. Kjør med -Replace eller -ReplaceTokens <navn> for å lage dem på nytt.'
-} else {
-  Write-Host "Tokenene: lager $(($plan | ForEach-Object { $_.name }) -join ', ')."
-  Write-Host ''
-  Write-Host '  Lag oppstartstokenet i Cloudflare: Manage Account → Account API Tokens → Create Token → Custom token.'
-  Write-Host '  Navn wx-bootstrap, utløp 1 dag, med Account: Account API Tokens Edit og Zone: Zone Read.'
-  Write-Host '  Det brukes bare her og lagres ikke.'
-  $script:boot = Read-Secret '  Oppstartstokenet'
-  if (-not $script:boot) { throw 'Oppstartstokenet kan ikke være tomt.' }
-  try {
-    $null = Invoke-Cf 'GET' "/accounts/$accountId/tokens/verify"
-
-    # Samme navn kan finnes for flere slags ressurser, så rettigheten velges etter navn og ressurstype.
-    $scopeOf = @{ account = 'com.cloudflare.api.account'; zone = 'com.cloudflare.api.account.zone'; bucket = 'com.cloudflare.edge.r2.bucket' }
-    $allGroups = @((Invoke-Cf 'GET' "/accounts/$accountId/tokens/permission_groups").result)
-    function Find-Group([string]$Name, [string]$Scope) {
-      $hit = @($allGroups | Where-Object { $_.name -eq $Name -and @($_.scopes) -contains $scopeOf[$Scope] })
-      if ($hit.Count -eq 0) { throw "Rettigheten «$Name» for $Scope finnes ikke i Cloudflare. Rett navnet i infra/tokens.json." }
-      return $hit[0].id
-    }
-    $zoneName = $hostname.Substring($hostname.IndexOf('.') + 1)
-    $zones = (Invoke-Cf 'GET' "/zones?name=$zoneName&account.id=$accountId").result
-    if (@($zones).Count -ne 1) { throw "Fant ikke sonen $zoneName i kontoen." }
-    $resources = @{
-      account = @{ "com.cloudflare.api.account.$accountId" = '*' }
-      zone    = @{ "com.cloudflare.api.account.zone.$($zones[0].id)" = '*' }
-      bucket  = @{ "com.cloudflare.edge.r2.bucket.${accountId}_default_$bucket" = '*' }
-    }
-    $current = @((Invoke-Cf 'GET' "/accounts/$accountId/tokens?per_page=50").result)
-
-    foreach ($t in $plan) {
-      $policies = @()
-      foreach ($p in $t.policies) {
-        $ids = @()
-        foreach ($n in $p.groups) {
-          $ids += @{ id = (Find-Group $n $p.scope) }
-        }
-        $policies += @{ effect = 'allow'; permission_groups = $ids; resources = $resources[$p.scope] }
-      }
-      $old = @($current | Where-Object { $_.name -eq $t.name })
-      $expires = (Get-Date).ToUniversalTime().AddDays([int]$t.days).ToString('yyyy-MM-ddTHH:mm:ssZ')
-      $made = (Invoke-Cf 'POST' "/accounts/$accountId/tokens" @{ name = $t.name; policies = $policies; expires_on = $expires }).result
-      Write-Host "  Laget $($t.name), går ut $($expires.Substring(0, 10))."
-      # Sjekk at det nye tokenet faktisk får svar der det trenger det. Nye tokens kan bruke noen sekunder på å virke.
-      foreach ($c in @($t.check)) {
-        if (-not $c) { continue }
-        $path = $c.Replace('{account}', $accountId)
-        $ok = $false
-        for ($try = 0; $try -lt 5 -and -not $ok; $try++) {
-          try { $null = Invoke-RestMethod -Method GET -Uri "$api$path" -Headers @{ Authorization = "Bearer $($made.value)" }; $ok = $true }
-          catch { Start-Sleep -Seconds 3 }
-        }
-        if (-not $ok) { throw "$($t.name) får ikke lese $($c.Replace('/accounts/{account}', '')). Rettighetene i infra/tokens.json virker ikke. Send meldingen videre." }
-        Write-Host "    $($t.name) kan lese $($c.Replace('/accounts/{account}', ''))."
-      }
-      foreach ($sec in $t.secrets) {
-        $value = switch ($sec.from) { 'value' { $made.value } 'id' { $made.id } 'sha256' { Get-Sha256Hex $made.value } }
-        Set-Secret $sec.name $value @($sec.env)
-      }
-      # Først når det nye tokenet virker og er lagret, slettes de gamle med samme navn, så det bare finnes ett
-      foreach ($o in $old) {
-        if ($o.id -eq $made.id) { continue }
-        $null = Invoke-Cf 'DELETE' "/accounts/$accountId/tokens/$($o.id)"
-        Write-Host "  Slettet det gamle $($t.name)."
-      }
-      $made = $null; $value = $null
-    }
-  } finally {
-    $script:boot = $null
-  }
-  Write-Host '  Tokenene er laget. Du kan slette wx-bootstrap i Cloudflare nå.'
-}
+Write-Host 'Tokenene i Cloudflare lages av fornyeren fra tokens.json i hofstadnet/token-rotator, ikke her.'
+Write-Host '  Mangler noen, lager fornyeren dem neste natt. Vil du ha dem nå, lag et oppstartstoken i Cloudflare'
+Write-Host '  (Account API Tokens Edit og Zone Read, utløp 1 dag) og kjør:'
+Write-Host "    cd D:\git\hofstadnet\token-rotator; git pull; npm.cmd ci; node scripts\tokens.mjs --repo $repoName --account $accountId"
 $passphrase = $null
 
 # 5. De andre hemmelighetene
