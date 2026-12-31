@@ -43,6 +43,7 @@ import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { fitAlertJob, latestNotice } from './fitalert.js';
+import { alertsFor } from './varsler.js';
 import { vapidKeys, saveSub, deleteSub } from './webpush.js';
 import { exportFor } from './eksport.js';
 import { lapseNear, toSeconds } from './lapse.js';
@@ -496,9 +497,16 @@ const produktJson = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 async function produkt(path, url, user, env, req) {
   const part = path.slice('/api/produkt/v1/'.length);
-  if (!['meny', 'kort', 'sok', 'eksport'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
+  if (!['meny', 'kort', 'sok', 'eksport', 'varsler'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
   if (user?.unavailable) return json({ error: 'Kan ikke sjekke tilgangen akkurat nå', code: 'access_unavailable' }, 503);
   if (part === 'meny') return produktJson(menu(user));
+  // Varsler i Konto (src/varsler.js): det som er aktuelt nå og antall enheter, bare for den innloggede
+  if (part === 'varsler') {
+    if (!user) return json({ error: 'Logg inn' }, 401);
+    const person = await personOf(env, user);
+    if (!person) return json({ error: 'Kan ikke sjekke kontoen akkurat nå, prøv igjen om litt' }, 503);
+    return produktJson(await alertsFor(env.WX_DB, person));
+  }
   // «Last ned alt ditt»: varslene i nettleseren (src/eksport.js). Uten innlogging eller Konto-id: ingen filer
   if (part === 'eksport') {
     if (!user) return json({ error: 'Logg inn' }, 401);
