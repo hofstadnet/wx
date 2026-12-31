@@ -92,7 +92,7 @@ test('jobben lager stegene i rekkefølge, bytter manifestet når alt er ferdig, 
   const man = JSON.parse(new TextDecoder().decode(GRID.m.get('grid/modell-x/latest.json')));
   assert.equal(man.run, '2026-07-01T12:00:00Z');
   assert.deepEqual(man.steps.map((s) => s.valid), ['2026-07-01T12:00:00Z', '2026-07-01T15:00:00Z', '2026-07-01T18:00:00Z']);
-  assert.deepEqual(man.have, ['vind', 'temp', 'nedbor']);
+  assert.deepEqual(man.have, ['vind', 'retning', 'temp', 'nedbor']);
   assert.ok(!GRID.m.has('grid/modell-x/2026-06-30T12/0.bin'), 'forrige kjøring er slettet');
   assert.ok(![...GRID.m.keys()].some((k) => k.endsWith('.f32')), 'mellomsummene er slettet');
   assert.equal(JSON.parse(new TextDecoder().decode(GRID.m.get('grid/index.json'))).models.length, 1);
@@ -116,6 +116,28 @@ test('wx: lista og rutenettene følger nivået', async () => {
   assert.equal(await gridStep(env, 'modell-x', '2026-07-03T12:00:00Z', { until }), null, 'etter grensen');
   assert.equal(await gridStep(env, '../x', '2026-07-02T12:00:00Z', {}), null);
   assert.equal(await gridStep(env, 'modell-x', '2026-07-02T13:00:00Z', {}), null, 'ingen kart den timen');
+  // Kjøringen i adressen (?r=): bare den som ligger ute nå, så en gammel time aldri vises under en ny kjøring
+  assert.ok(await gridStep(env, 'modell-x', '2026-07-02T12:00:00Z', { run: `${run}:00:00Z` }));
+  assert.equal(await gridStep(env, 'modell-x', '2026-07-02T12:00:00Z', { run: '2026-07-01T00:00:00Z' }), null, 'annen kjøring');
+});
+
+test('vindretningen regnes fra samme komponenter som styrken, som retningen vinden kommer fra', () => {
+  const at = (u, v) => {
+    const msgs = [{ discipline: 0, category: 2, number: 2, grid: { la1: 72, lo1: 0, di: 0.25, dj: 0.25, ni: NI, nj: NJ, scan: 0 }, values: new Float32Array(NI * NJ).fill(u) },
+      { discipline: 0, category: 2, number: 3, grid: { la1: 72, lo1: 0, di: 0.25, dj: 0.25, ni: NI, nj: NJ, scan: 0 }, values: new Float32Array(NI * NJ).fill(v) }];
+    const src = { fields: { u: { d: 0, c: 2, n: 2 }, v: { d: 0, c: 2, n: 3 } } };
+    const { values } = compute(src, msgs, 0, null);
+    return { dir: values.retning[0], speed: values.vind[0] };
+  };
+  // Vind mot sør (v < 0) kommer fra nord, mot øst (u > 0) fra vest
+  assert.equal(Math.round(at(0, -5).dir), 0);
+  assert.equal(Math.round(at(5, 0).dir), 270);
+  assert.equal(Math.round(at(0, 5).dir), 180);
+  assert.equal(Math.round(at(-5, 0).dir), 90);
+  assert.ok(Number.isNaN(at(0, 0).dir), 'stille har ingen retning');
+  const k = FIELDS.findIndex((f) => f.id === 'retning');
+  const p = pack({ retning: new Float32Array(NI * NJ).fill(271) });
+  assert.equal(FIELDS[k].offset + p[k * NI * NJ] * FIELDS[k].scale, 272);
 });
 
 test('svaret fra /api/v1/fields med modellene følger skjemaet', async () => {

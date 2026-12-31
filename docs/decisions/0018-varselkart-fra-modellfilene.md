@@ -16,7 +16,7 @@ Norden er et lite utsnitt av dem.
 2. **Hvilke modeller og filer står bare i databasen** (`fc_kv` `grid:sources`), som de andre kildene
    ([0016](0016-kildene-bare-i-databasen.md)). Nye modeller legges inn der, ikke i koden.
 3. **Et lite rutenett per time:** jobben (`fc/src/gridmaps.js`, hvert 10. minutt) klipper ut Norden (54–72° N, 0–35° Ø,
-   0,25°), regner om til vind, kast, temperatur, skydekke og nedbør per time, og pakker hvert felt i én byte per rute.
+   0,25°), regner om til vind, kast, temperatur, skydekke, nedbør og vindretning (fra 31.12.2026, sist i fila, så eldre filer leses som før) per time, og pakker hvert felt i én byte per rute.
    Ett steg er rundt 50 kB i bøtta til wx under `grid/`. Høyst tre steg per modell hver gang, så en kjøring er ferdig
    etter en til to timer. Manifestet byttes først når alle stegene er laget, og forrige kjøring slettes da.
 4. **Siden farger kartet selv** med fargeskalaen til varselkartet fra karttjenesten (`scale` og `legend` i `app_kv`

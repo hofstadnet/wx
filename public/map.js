@@ -385,7 +385,7 @@ function prefetch(l, next) {
 // Leaflet sender flisenes egen zoom til getTileUrl; med zoomOffset er zoomen i adressen én lavere
 const urlZoom = (l, c) => c.z + (l.options.zoomOffset || 0);
 /** Laster et prognoselag noen ganger flisene ennå? Avspillingen venter på det i stedet for å hoppe videre. */
-export const layersBusy = () => !!(ovSwap?.busy || fdSwap?.busy);
+export const layersBusy = () => !!(ovSwap?.busy || fdSwap?.busy || arSwap?.busy || gridBusy);
 
 // --- Kartlaget med termikk fra en ekstern kilde (GET /api/v1/overlay, flisene gjennom Workeren) ---
 let overlayKey = '', ovSwap = null;
@@ -454,25 +454,147 @@ export function gridImage(o) {
   ctx.putImageData(img, 0, 0);
   return { canvas: cv, bounds: [[s, w], [n, e]] };
 }
+// Ferdige bilder per kart (modell, kjøring, time og lag), så avspilling og bla tilbake ikke tegner det samme på nytt
+const gridImgs = new Map(), GRID_IMGS = 12;
+let gridBusy = false;
+async function gridBlobUrl(o) {
+  if (gridImgs.has(o.key)) return gridImgs.get(o.key);
+  const { canvas, bounds } = gridImage(o);
+  const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+  if (!blob) return null;
+  const v = { url: URL.createObjectURL(blob), bounds };
+  gridImgs.set(o.key, v);
+  // Det eldste ut, men aldri det som vises nå
+  for (const [k, x] of gridImgs) {
+    if (gridImgs.size <= GRID_IMGS) break;
+    if (x.url === gridUrl) continue;
+    URL.revokeObjectURL(x.url);
+    gridImgs.delete(k);
+  }
+  return v;
+}
 /** Legger på kartet fra modellfilene ({ key, …gridImage-valgene }), eller tar det bort (null). */
 export async function setGrid(o) {
   await ready;
   const key = o ? o.key : '';
   if (key === gridKey) return;
   gridKey = key;
-  const old = gridLayer, oldUrl = gridUrl;
-  gridLayer = null; gridUrl = null;
-  const drop = () => { if (old && map.hasLayer(old)) map.removeLayer(old); if (oldUrl) URL.revokeObjectURL(oldUrl); };
-  if (!o) { drop(); fcState('grid', null); return; }
+  const old = gridLayer;
+  gridLayer = null;
+  const drop = () => { if (old && map.hasLayer(old)) map.removeLayer(old); };
+  if (!o) { drop(); gridUrl = null; gridBusy = false; fcState('grid', null); return; }
   fcState('grid', 12);
-  const { canvas, bounds } = gridImage(o);
-  const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
-  if (gridKey !== key || !blob) return;
-  gridUrl = URL.createObjectURL(blob);
+  gridBusy = true;
+  let img = null;
+  try { img = await gridBlobUrl(o); } finally { gridBusy = gridKey !== key ? gridBusy : false; }
+  if (gridKey !== key || !img) return;
+  gridUrl = img.url;
   const dark = document.documentElement.dataset.theme === 'dark';
-  gridLayer = L.imageOverlay(gridUrl, bounds, { className: 'ov-layer grid-layer', opacity: dark ? 0.5 : 0.6, interactive: false }).addTo(map);
+  gridLayer = L.imageOverlay(img.url, img.bounds, { className: 'ov-layer grid-layer', opacity: dark ? 0.5 : 0.6, interactive: false }).addTo(map);
+  // Hvilket kart bildet er (modell|kjøring|time|lag), så testene ser at kartet følger timen i panelet
+  gridLayer.getElement()?.setAttribute('data-key', key);
   gridLayer.once('load', drop);
   setTimeout(drop, 4000);
+}
+
+// --- Vindretningen som piler over varselkartet (Codex F08) ---
+// Pilene tegnes her på lerret, flis for flis, med fast avstand på skjermen uansett zoom (ARROW_GAP), og peker dit vinden
+// blåser. Retningen kommer fra samme kart, kjøring og time som fargene: rutenettet fra modellfilene (feltet «retning»),
+// eller små fliser fra karttjenesten med retningen som gråtone (src/fields.js). Der retningen mangler, tegnes ingen pil,
+// så manglende data aldri ser ut som stille.
+const ARROW_GAP = 56;
+let arrowKey = '', arSwap = null;
+/** Retningen vinden kommer fra (0–360) i én gråtone fra karttjenesten (250 trinn over 0–360), eller NaN når punktet mangler. */
+export const greyDir = (g, a) => (a < 128 ? NaN : ((Math.round((g / 255) * 249) + 0.5) * 360) / 250);
+/** Retningen vinden kommer fra i et punkt i rutenettet (nærmeste rute), eller NaN. */
+export function gridDir(o, lat, lon) {
+  const g = o.grid, j = Math.round((g.n - lat) / g.d), i = Math.round((lon - g.w) / g.d);
+  if (j < 0 || j >= g.nj || i < 0 || i >= g.ni) return NaN;
+  const q = o.data[o.index * g.ni * g.nj + j * g.ni + i];
+  return q === 255 || q == null ? NaN : o.offset + q * o.scale;
+}
+/** Én pil midt i (x, y) som peker dit vinden blåser (fra + 180°), hvit med mørk kant så den synes på alle fargene. */
+export function drawArrow(ctx, x, y, from, len = 16) {
+  const a = ((from + 180) * Math.PI) / 180, dx = Math.sin(a), dy = -Math.cos(a);
+  const hx = x + (dx * len) / 2, hy = y + (dy * len) / 2, tx = x - (dx * len) / 2, ty = y - (dy * len) / 2, w = len * 0.32;
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(tx, ty); ctx.lineTo(hx - dx * w * 0.6, hy - dy * w * 0.6);
+    ctx.moveTo(hx, hy); ctx.lineTo(hx - dx * w - dy * w * 0.7, hy - dy * w + dx * w * 0.7);
+    ctx.lineTo(hx - dx * w + dy * w * 0.7, hy - dy * w - dx * w * 0.7); ctx.closePath();
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  path(); ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 4; ctx.stroke();
+  path(); ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke(); ctx.fill();
+}
+// Retningen for en flis: en funksjon (px, py) → grader, med punktene i flisen (0–size)
+function tileDirs(o, c, size) {
+  if (o.kind === 'grid') {
+    return Promise.resolve((px, py) => {
+      const ll = map.unproject(L.point(c.x * size + px, c.y * size + py), c.z);
+      return gridDir(o, ll.lat, ll.lng);
+    });
+  }
+  // Karttjenesten: en liten flis (64 punkter) for samme flis, lest som gråtone
+  const n = 64, z = Math.min(Math.max(c.z, o.minZoom), o.maxZoom);
+  if (z !== c.z) return Promise.resolve(null);
+  return new Promise((ok) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = n; cv.height = n;
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(img, 0, 0, n, n);
+        const d = cx.getImageData(0, 0, n, n).data;
+        ok((px, py) => {
+          const k = (Math.min(n - 1, Math.floor((py / size) * n)) * n + Math.min(n - 1, Math.floor((px / size) * n))) * 4;
+          return greyDir(d[k], d[k + 3]);
+        });
+      } catch { ok(null); }
+    };
+    img.onerror = () => ok(null);
+    img.src = `api/v1/overlay/fields/retning/${c.z}/${c.x}/${c.y}.png?t=${encodeURIComponent(o.t)}&s=${n}`;
+  });
+}
+function arrowLayer(o) {
+  const Layer = L.GridLayer.extend({
+    createTile(c, done) {
+      const size = this.getTileSize().x, r = Math.min(2, window.devicePixelRatio || 1);
+      const cv = document.createElement('canvas');
+      cv.width = size * r; cv.height = size * r;
+      tileDirs(o, c, size).then((dirAt) => {
+        if (dirAt) {
+          const ctx = cv.getContext('2d');
+          ctx.scale(r, r);
+          const n = Math.max(1, Math.round(size / ARROW_GAP)), step = size / n;
+          for (let j = 0; j < n; j++) {
+            for (let i = 0; i < n; i++) {
+              const x = (i + 0.5) * step, y = (j + 0.5) * step, d = dirAt(x, y);
+              if (Number.isFinite(d)) drawArrow(ctx, x, y, d);
+            }
+          }
+        }
+        done(null, cv);
+      }, () => done(null, cv));
+      return cv;
+    },
+  });
+  // Egen rute over fargekartene (bildet fra modellfilene ligger i overlayPane), under markørene
+  if (!map.getPane('arrows')) map.createPane('arrows').classList.add('ar-pane');
+  return new Layer({ pane: 'arrows', className: 'ov-layer ar-layer ov-wait', zIndex: 6, keepBuffer: 2, maxZoom: FREE_ZOOM, updateWhenZooming: false });
+}
+/** Legger pilene på kartet ({ kind: 'grid' | 'tiles', key, … }), eller tar dem bort (null). Byttes i ett som lagene. */
+export async function setArrows(o) {
+  await ready;
+  const key = o ? o.key : '';
+  if (key === arrowKey) return;
+  arrowKey = key;
+  arSwap = arSwap || tileSwap();
+  const l = o ? arrowLayer(o) : null;
+  arSwap.set(l);
+  l?.getContainer()?.setAttribute('data-key', key);
 }
 
 // --- Heldekkende varselkart (GET /api/v1/fields, flisene gjennom Workeren under /api/v1/overlay/fields/) ---
