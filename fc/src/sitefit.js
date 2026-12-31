@@ -92,7 +92,7 @@ export async function pointOf(db, takeoff) {
  * Svaret for startstedet (schema/v1/sitefit.json), eller null når stedet ikke har retninger i Flyværet. Bruker samme
  * varsel som stasjonssiden (lagret en time) og rettingen for kjent feil siste år.
  */
-export async function siteFit(env, takeoff, { now = Date.now(), fetcher } = {}) {
+export async function siteFit(env, takeoff, { now = Date.now(), fetcher, offline = false } = {}) {
   if (!ID.test(String(takeoff))) throw new RangeError('ugyldig');
   const db = env.FC_DB;
   const p = await pointOf(db, takeoff);
@@ -100,14 +100,35 @@ export async function siteFit(env, takeoff, { now = Date.now(), fetcher } = {}) 
   let sectors = null;
   try { sectors = JSON.parse(p.sectors); } catch { /* ugyldig */ }
   if (!Array.isArray(sectors) || !sectors.length) return null;
-  return fitFor(env, p, { sectors, elevation_m: p.elevation_m, takeoff: String(takeoff), now, fetcher });
+  return fitFor(env, p, { sectors, elevation_m: p.elevation_m, takeoff: String(takeoff), now, fetcher, offline });
+}
+
+export const NOW_MAX = 100;
+/**
+ * «Kan det passe nå?» for mange startsteder på en gang, til filteret i lista over flysteder i Flylogg
+ * (schema/v1/sitesnow.json): bare varselet som er lagret (ahead offline, høyst seks timer gammelt), så lista aldri henter
+ * varsler eller bruker av budsjettet. now: timen som kommer (yes, maybe, no), eller dark når den ikke er en flytime
+ * (mørkt eller utenfor DAY_HOURS). state, from og to: det samme svaret som siteFit. Steder uten retninger eller uten lagret
+ * varsel er ikke med. Høyst NOW_MAX steder.
+ */
+export async function sitesNow(env, takeoffs, { now = Date.now() } = {}) {
+  const ids = [...new Set((Array.isArray(takeoffs) ? takeoffs : []).map(String))].filter((x) => ID.test(x)).slice(0, NOW_MAX);
+  const out = [];
+  for (const id of ids) {
+    let fit = null;
+    try { fit = await siteFit(env, id, { now, offline: true }); } catch { fit = null; }
+    if (!fit || !fit.issued) continue;
+    const first = fit.hours[0], soon = first && Date.parse(first.valid) - now <= 3600e3;
+    out.push({ takeoff: id, now: soon ? first.state : 'dark', state: fit.verdict.state, from: fit.verdict.from, to: fit.verdict.to, issued: fit.issued });
+  }
+  return { v: VERSION, generated: iso(now), sites: out };
 }
 
 /** Svaret med varselet og rettingen for punktet p, og retningene og høyden for stedet. */
-async function fitFor(env, p, { sectors, elevation_m, takeoff, now, fetcher, extra = {} }) {
+async function fitFor(env, p, { sectors, elevation_m, takeoff, now, fetcher, offline = false, extra = {} }) {
   const db = env.FC_DB;
   await loadModels(db, now);
-  const hours = await ahead(env, p.id, { now, ...(fetcher ? { fetcher } : {}) });
+  const hours = await ahead(env, p.id, { now, offline, ...(fetcher ? { fetcher } : {}) });
   const since = new Date(now - 365 * 864e5).toISOString().slice(0, 7);
   const { results: v } = await db.prepare(`SELECT model, lead_d, var, SUM(n) AS n, SUM(se) AS se FROM fc_verify
     WHERE point = ?1 AND month >= ?2 GROUP BY model, lead_d, var`).bind(p.id, since).all();

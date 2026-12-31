@@ -627,6 +627,14 @@ export class WxApi extends WorkerEntrypoint {
     return this.env.FC.siteFit(String(takeoff ?? ''));
   }
   /**
+   * «Kan det passe nå?» for mange startsteder i Flylogg på en gang (schema/v1/sitesnow.json), bare fra varsel som er
+   * lagret, til filteret i lista over flysteder. Bare id-ene går inn. null når varslene er av.
+   */
+  async takeoffsNow(takeoffs) {
+    if (!this.env.FC) return null;
+    return this.env.FC.sitesNow(Array.isArray(takeoffs) ? takeoffs.slice(0, 100).map(String) : []);
+  }
+  /**
    * «Kan det passe nå?» for et eget startsted i Flylogg: { lat, lon, elevation_m, sectors } (schema/v1/sitefit.json med
    * takeoff null og near_km). null når ingen punkter er nær nok eller varslene er av. Posisjonen lagres ikke.
    */
