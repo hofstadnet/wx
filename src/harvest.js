@@ -6,7 +6,7 @@
 import { FORMATS, ALL_STATIONS, formatId } from './formats/index.js';
 import { ensureSchema, OBS_FIELDS } from './schema.js';
 import { withinLimits } from './limits.js';
-import { FEED_READY, STATION_ON, paused, plan, retryAfter } from './schedule.js';
+import { FEED_READY, STATION_ON, feedPaused, paused, plan, retryAfter } from './schedule.js';
 import { flagsFor, FLAGS_SQL } from './quality.js';
 import { authHeader, authUrl, authBody, authExtraHeaders, authSpecs } from './auth.js';
 import { kvConf } from './kvconf.js';
@@ -78,9 +78,10 @@ export function errorText(result) {
   return 'feil';
 }
 
-/** Én henting uten å lagre noe, for testknappen på siden. */
+/** Én henting uten å lagre noe, for testknappen på siden. En henting som ikke er slått på (enabled), kan testes før den
+ *  godkjennes, men aldri når hentingen eller stasjonen er satt på pause. */
 export async function testFeed(env, feed, fetcher = fetch, at = now()) {
-  if (paused(feed, at)) throw new RangeError('Hentingen er på pause.');
+  if (feedPaused(feed, at)) throw new RangeError(paused(feed, at) ? 'Hentingen er på pause.' : 'Stasjonen er på pause.');
   try {
     const r = await harvestOne(env, { ...feed, etag: null, last_modified: null, last_obs: null, keep_raw: 0 }, fetcher, at, { dryRun: true });
     return { ok: r.kind !== 'error', status: r.status ?? null, error: r.kind === 'error' ? errorText(r) : null, rows: r.rows ?? 0, latest: r.latest ?? null };

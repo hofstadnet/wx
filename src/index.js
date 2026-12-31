@@ -407,12 +407,17 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && path === '/api/admin/status') return json(await status(env.WX_DB));
     if (req.method === 'POST' && path === '/api/admin/status') return json(await measure(env.WX_DB));
     if (req.method === 'GET' && path === '/api/admin/backups') return json(await listBackups(env));
-    // Gjenoppretting fra en kopi: rader som finnes, erstattes, andre blir stående (docs/drift.md)
+    // Gjenoppretting fra en kopi, til en tom database som standard. Med merge beholdes rader som finnes, og svaret skiller
+    // rader som ble satt inn, like rader og konflikter (src/backup.js, docs/drift.md)
     if (req.method === 'POST' && path === '/api/admin/restore') {
-      const { date, after } = await req.json();
+      const { date, after, merge } = await req.json();
       if (!/^\d{4}-\d\d-\d\d$/.test(String(date))) return json({ error: 'ugyldig dato' }, 400);
       if (after != null && !String(after).startsWith(`backup/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
-      return json(await restore(env, date, { after: after ?? null }));
+      try {
+        return json(await restore(env, date, { after: after ?? null, merge: merge === true }));
+      } catch (e) {
+        return json({ error: String(e?.message || e) }, 409);
+      }
     }
     if (req.method === 'PUT' && (m = path.match(/^\/api\/admin\/stations\/([^/]+)$/))) {
       await putStation(env.WX_DB, m[1], await req.json());

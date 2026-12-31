@@ -6,6 +6,7 @@ import { aheadUrl, aheadWeight, parseAhead, VARS } from './modelapi.js';
 import { loadModels, modelName } from './models.js';
 import { allModels, markBad } from './collect.js';
 import { cloudbase } from './contract.js';
+import { spend as spendQuota } from './quota.js';
 
 // Flyværet regnes fire ganger i døgnet for alle startstedene, også dem uten stasjon (beslutning 0011)
 export const AHEAD_BUDGET = 3000;
@@ -14,15 +15,7 @@ const STALE_S = 6 * 3600; // eldre enn dette vises ikke
 
 const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-async function spend(db, cost, budget, now) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'quota-ahead'").first();
-  const q = r ? JSON.parse(r.v) : null, used = q && q.day === day ? q.used : 0;
-  if (used + cost > budget) return false;
-  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('quota-ahead', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1")
-    .bind(JSON.stringify({ day, used: used + cost })).run();
-  return true;
-}
+const spend = (db, cost, budget, now) => spendQuota(db, 'quota-ahead', cost, budget, now);
 
 /** Timene framover i kontrakten (schema/v1/forecast.json), eldste først. issued er når varselet ble hentet. */
 export function toAheadHours(p, data, at) {

@@ -115,7 +115,11 @@ async function camerasOf(items) {
   return byId;
 }
 
-/** Kamerabildene stort, med tidslinje når kameraet har lagring, knapper for å bytte kamera og «Del bilde» som i Været. */
+/**
+ * Kamerabildene stort, med tidslinje når kameraet har lagring, knapper for å bytte kamera og «Del bilde» som i Været.
+ * Svarer ikke Været med opplysningene om kameraene, vises bildene uten deling og kreditering, med «Prøv igjen». Er det
+ * valgte kameraet ikke synlig lenger, står det over bildet, og det første av de andre vises.
+ */
 async function openCameras({ title, items, index = 0 }) {
   const want = (Array.isArray(items) ? items : []).filter((c) => ID.test(String(c?.id))).slice(0, 6);
   if (!want.length) return false;
@@ -125,17 +129,22 @@ async function openCameras({ title, items, index = 0 }) {
     // Kameraet fra Været, med stasjonen i navnet når bildene kommer fra flere stasjoner
     if (hit) return { ...hit.c, placeName: hit.st.placeName || hit.st.name };
     if (full) return null; // ikke synlig (lenger) for brukeren
+    // Uten svar fra Været: bare bildet, og samme kamera-id, til «Prøv igjen» henter resten
     return {
       id: c.id, name: String(c.label || c.name || 'Webkamera').slice(0, 80), mode: 'image', image: `${BASE}api/v1/cameras/${c.id}/image`,
-      ...(c.timeline ? { shots: `${BASE}api/v1/cameras/${c.id}/shots` } : {}),
+      partial: true, ...(c.timeline ? { shots: `${BASE}api/v1/cameras/${c.id}/shots` } : {}),
     };
   });
-  const pick = cams[Math.max(0, Math.min(cams.length - 1, Number(index) || 0))];
+  const at = Math.max(0, Math.min(cams.length - 1, Number(index) || 0));
+  const pick = cams[at];
   const shown = cams.filter(Boolean);
   if (!shown.length) return false;
   const places = new Set(shown.map((c) => c.placeName).filter(Boolean));
   const name = places.size === 1 ? [...places][0] : String(title || 'Webkamera').slice(0, 80);
-  openBig({ id: 'i-dag', name, placeName: name, cameras: shown }, pick || shown[0]);
+  const notice = pick ? null : 'Kameraet du valgte, er ikke tilgjengelig lenger. Viser ' + shown[0].name + '.';
+  // Prøv igjen med samme kamera valgt: plassen i lista som ble vist, tilbake til plassen i items
+  const retry = (i) => openCameras({ title, items, index: want.findIndex((c) => c.id === shown[i]?.id) });
+  openBig({ id: 'i-dag', name, placeName: name, cameras: shown, notice, retry }, pick || shown[0]);
   return true;
 }
 

@@ -85,6 +85,25 @@ test('valgt pause gjelder bare måleren, varer til fristen og sperrer også manu
   assert.equal(hits, 2);
 });
 
+test('Test sender ingen forespørsel når stasjonen er på pause, men kan teste en henting som ikke er slått på', async () => {
+  const db = await setup(false), env = { WX_DB: db }, id = 'test-1-naa';
+  let hits = 0;
+  const fetcher = async () => { hits++; return new Response(currentFile()); };
+  assert.equal((await testFeed(env, await feedForTest(db, id), fetcher, at)).ok, true, 'ny henting kan testes før den slås på');
+  assert.equal(hits, 1);
+  await db.prepare('UPDATE feeds SET enabled = 1').run();
+  for (const until of [-1, at + 3600]) {
+    await db.prepare('UPDATE stations SET pause_until = ? WHERE id = ?').bind(until, 'test-1').run();
+    await assert.rejects(testFeed(env, await feedForTest(db, id), fetcher, at), /Stasjonen er på pause/);
+    await assert.rejects(testFeed(env, await feedForTest(db, id), fetcher, at), /Stasjonen er på pause/);
+    assert.equal(await collectFeed(env, await feedForTest(db, id), { at, fetcher, manual: true }), null, 'Hent nå');
+  }
+  assert.equal(hits, 1);
+  await db.prepare('UPDATE stations SET pause_until = ? WHERE id = ?').bind(at - 1, 'test-1').run();
+  assert.equal((await testFeed(env, await feedForTest(db, id), fetcher, at)).ok, true, 'fristen er ute');
+  assert.equal(hits, 2);
+});
+
 test('gruppevalg valideres før endring og kan ikke gi en avslått kilde tilgang', async () => {
   const db = await setup(false), items = [{ kind: 'feeds', id: 'test-1-naa' }];
   for (const change of [{ seconds: null }, { seconds: 12 }, { seconds: -1, group: 'Test' }, { group: 'x'.repeat(61) },

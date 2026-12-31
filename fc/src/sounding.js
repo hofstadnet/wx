@@ -11,6 +11,7 @@
 import { soundingUrl, soundingWeight, parseSounding, thermalHours, PAST_FROM } from './thermal.js';
 import { thermalModels, defaultThermal } from './models.js';
 import { osloOf } from './outlook.js';
+import { spend as spendQuota } from './quota.js';
 
 export const FRESH_S = 3 * 3600;
 export const OUTLOOK_S = 12 * 3600;
@@ -19,15 +20,7 @@ export const CHECK_PER_RUN = 40;
 export const CHECK_DAYS = 3;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-async function spend(db, cost, budget, now) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'quota-thermal'").first();
-  const q = r ? JSON.parse(r.v) : null, used = q && q.day === day ? q.used : 0;
-  if (used + cost > budget) return false;
-  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('quota-thermal', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1")
-    .bind(JSON.stringify({ day, used: used + cost })).run();
-  return true;
-}
+const spend = (db, cost, budget, now) => spendQuota(db, 'quota-thermal', cost, budget, now);
 
 const COLS = ['top_m', 'base_m', 'ceiling_m', 'cu', 'wstar_ms', 'lapse_c_km', 'bl_m', 'wind_ms', 'dir_deg', 'cape_jkg', 'temp_c', 'dewpoint_c'];
 

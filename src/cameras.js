@@ -130,18 +130,58 @@ function meters(a, b) {
  * Siste bilde fra ett kamera, hentet gjennom Workeren. null når kameraet ikke finnes, ikke viser bilder hos oss, eller
  * brukeren ikke ser noen av stasjonene det hører til (samme svar, så det ikke røper noe). 502 når kilden ikke svarer
  * med et bilde.
+ *
+ * Kameraer med tidslinje får siste lagrede bilde når det er yngre enn én takt (høyst 5 min eller refresh_s), uten noe kall
+ * til kilden: tidslinjejobben er da den eneste som henter. Svarer ikke kilden, gis siste lagrede bilde med
+ * `X-Camera-Stale: 1`, så siden kan si at bildet er eldre. Kameraer uten hurtiglager (no_cache) hentes høyst én gang per
+ * LIVE_S for alle som ser på (live_at i databasen); de andre får 503 med Retry-After. Andre kameraer går gjennom
+ * hurtiglageret i Cloudflare, som tar trykket.
  */
+export const LIVE_S = 30;
 export async function cameraImage(env, id, { owner = false, fetcher = fetch, now = Date.now() } = {}) {
   const c = await visibleCamera(env.WX_DB, id, owner);
   if (!c || toCamera(c).mode !== 'image') return null;
   const at = Math.floor(now / 1000);
   if (paused(c, at)) return new Response(null, { status: 423, headers: { 'Cache-Control': 'no-store' } });
+  const keep = env.RAW ? archiveHours(c) : 0;
+  const step = Math.max(300, c.refresh_s || 600);
+  const stored = (from, stale) => latestShot(env.RAW, c.id, from).then((o) => o && shotResponse(o, stale));
+  if (keep) {
+    const fresh = await stored(now - step * 1000, false);
+    if (fresh) return fresh;
+  }
+  if (c.no_cache) {
+    const claim = await env.WX_DB.prepare('UPDATE cameras SET live_at = ?1 WHERE id = ?2 AND live_at <= ?1 - ?3')
+      .bind(at, c.id, LIVE_S).run();
+    if (!claim.meta?.changes) {
+      return (keep && await stored(now - keep * 3600e3, true)) ||
+        new Response(null, { status: 503, headers: { 'Retry-After': String(LIVE_S), 'Cache-Control': 'no-store' } });
+    }
+  }
   const got = await fetchImage(env, c, fetcher, at);
-  if (!got) return new Response(null, { status: 502 });
+  if (!got) return (keep && await stored(now - keep * 3600e3, true)) || new Response(null, { status: 502 });
   const out = imageHeaders(got.type, c.no_cache ? 'no-store' : 'private, max-age=60');
   // Sist endret hos kilden. Dette kan avvike fra opptakstiden.
   if (got.lm != null) out['Last-Modified'] = new Date(got.lm).toUTCString();
   return new Response(got.body, { headers: out });
+}
+
+/** Det nyeste bildet i tidslinja fra og med `from` (ms), eller null. */
+async function latestShot(bucket, id, from) {
+  let best = null;
+  for (const o of await listShots(bucket, `${SHOTS}${id}/`, { startAfter: shotKey(id, Math.max(0, Math.floor(from) - 1)) })) {
+    const at = Number(o.key.split('/')[2]);
+    if (at >= from && (!best || at > best.at)) best = { at, key: o.key };
+  }
+  if (!best) return null;
+  const o = await bucket.get(best.key);
+  return o ? { at: best.at, body: o.body, type: o.httpMetadata?.contentType || 'image/jpeg' } : null;
+}
+function shotResponse(o, stale) {
+  const out = imageHeaders(o.type, 'private, max-age=60');
+  out['Last-Modified'] = new Date(o.at).toUTCString();
+  if (stale) out['X-Camera-Stale'] = '1';
+  return new Response(o.body, { headers: out });
 }
 
 const imageHeaders = (type, cache) => ({ 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff',

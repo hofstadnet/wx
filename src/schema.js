@@ -213,6 +213,9 @@ const COLUMNS = [
   // Om bildet kan deles fra siden (kopieres, lastes ned, GIF): 1 ja, 0 nei, 2 bare VIP og høyere, NULL = ja bare for kameraer fra en
   // kameraliste (source), som har åpne vilkår. Kameraer lagt inn for hånd (en eiers kamera) deles ikke før eieren har sagt ja.
   ['cameras', 'share', 'INTEGER'],
+  // Direktevisningen: når siste henting fra kilden startet (sekunder). Kameraer uten hurtiglager (no_cache) hentes høyst
+  // én gang per LIVE_S, uansett hvor mange som ser på (src/cameras.js, cameraImage)
+  ['cameras', 'live_at', 'INTEGER NOT NULL DEFAULT 0'],
   // Om bilder av stasjonen (grafer, kart) kan deles fra siden: 0 nei, 1 ja, 2 bare VIP og høyere, NULL = ja når
   // stasjonen ikke er bare for eieren (src/viewer.js, shareOk)
   ['stations', 'share', 'INTEGER'],
