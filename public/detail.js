@@ -448,6 +448,7 @@ export function renderForecast(box, s, { fc, hours }, now = Date.now()) {
 }
 
 /** Henter varselet og timeverdiene for stasjonen (høyst hvert 10. minutt) og tegner dem. Treffsikkerheten henter selv. */
+let fcBusy = null;
 export async function loadForecast(root, s, isCurrent) {
   const box = root.querySelector('#fc-box');
   if (!box) return;
@@ -458,9 +459,14 @@ export async function loadForecast(root, s, isCurrent) {
   if (fcHave.id === s.id && now - fcHave.at < FC_TTL) { if (!box.hidden) renderForecast(box, s, fcHave); return; }
   const from = Math.floor(now / 1000) - 13 * 3600;
   try {
-    const id = encodeURIComponent(s.id);
-    const [fc, hours] = await Promise.all([get(`api/v1/stations/${id}/forecast`),
-      get(`api/v1/stations/${id}/hours?from=${from}`).catch(() => []), loadModels()]);
+    // To tegninger rett etter hverandre (lista kommer, favorittene fra Konto) deler kallet som går (fcBusy), i stedet for
+    // å hente varsel og timer to ganger: hvert kall teller mot fartsgrensen i sonen
+    if (fcBusy?.id !== s.id) {
+      const id = encodeURIComponent(s.id);
+      fcBusy = { id: s.id, p: Promise.all([get(`api/v1/stations/${id}/forecast`), get(`api/v1/stations/${id}/hours?from=${from}`).catch(() => []), loadModels()]) };
+      fcBusy.p.finally(() => { fcBusy = null; }).catch(() => {});
+    }
+    const [fc, hours] = await fcBusy.p;
     if (!isCurrent()) return;
     fcHave = { id: s.id, at: now, fc, hours };
     box.hidden = false;
@@ -473,7 +479,7 @@ export async function loadForecast(root, s, isCurrent) {
 
 // --- Startstedene ved stasjonen (GET api/v1/stations/{id}/takeoffs, fra Flylogg) ---
 
-const takeoffCache = new Map();
+const takeoffCache = new Map(), takeoffBusy = new Map();
 
 /**
  * Lenken til stedssiden i Flylogg. På den samlede siden (/vaeret/…) er Flylogg på samme adresse under /flylogg/, på
@@ -518,7 +524,13 @@ export async function loadTakeoffs(root, s, isCurrent) {
   if (takeoffCache.has(s.id)) { renderTakeoffs(nav, takeoffCache.get(s.id)); return; }
   nav.hidden = true;
   try {
-    const r = await get(`api/v1/stations/${encodeURIComponent(s.id)}/takeoffs`);
+    // Et kall som går for samme stasjon, deles (takeoffBusy), som varselet
+    if (!takeoffBusy.has(s.id)) {
+      const p = get(`api/v1/stations/${encodeURIComponent(s.id)}/takeoffs`);
+      takeoffBusy.set(s.id, p);
+      p.finally(() => takeoffBusy.delete(s.id)).catch(() => {});
+    }
+    const r = await takeoffBusy.get(s.id);
     const ok = r && r.available;
     const got = { on: ok && Array.isArray(r.takeoffs) ? r.takeoffs : [], near: ok && Array.isArray(r.nearby) ? r.nearby : [] };
     if (ok) takeoffCache.set(s.id, got);

@@ -205,6 +205,14 @@ export const test = base.extend({
         if (state.fail.includes(decodeURIComponent(m[1]))) return r.fulfill({ status: 503, json: { error: 'Utilgjengelig' } });
         return r.fulfill({ json: rows(Number(u.searchParams.get('to')) || Math.floor(Date.now() / 1000)) });
       }
+      // Mange stasjoner i ett kall (vindgrafene i lista): { id: [måling] }, uten stasjonene i state.fail
+      if (u.pathname === '/api/v1/observations') {
+        state.manyAsked = (state.manyAsked || 0) + 1;
+        const to = Number(u.searchParams.get('to')) || Math.floor(Date.now() / 1000);
+        const ids = (u.searchParams.get('ids') || '').split(',').filter(Boolean);
+        if (ids.length > 20) return r.fulfill({ status: 400, json: { error: 'For mange stasjoner' } });
+        return r.fulfill({ json: Object.fromEntries(ids.filter((id) => !state.fail.includes(id)).map((id) => [id, rows(to)])) });
+      }
       // Med state.areas (Map stasjon → område) filtreres flyværet som i Workeren (src/outlookarea.js). Uten: hele.
       if (u.pathname === '/api/v1/outlook') {
         state.outlookAsked.push(u.search);

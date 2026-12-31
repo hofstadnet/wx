@@ -122,7 +122,9 @@ async function refresh() {
 
 async function loadSparks() {
   const to = Math.floor(Date.now() / 1000), from = to - SPARK_H * 3600;
-  const base = [...favorites(), ...nearest().map((s) => s.id)];
+  // Favorittene og de nærmeste trengs bare i lista; på stasjonssiden og kartet bare målerne som deler sted (snittene).
+  // Lista henter dem når den vises (hashchange).
+  const base = route().view === 'list' ? [...favorites(), ...nearest().map((s) => s.id)] : [];
   // Målerne på samme sted trengs også, for å sammenligne snittene
   // Alle målere som deler sted med en annen, så snittene kan sammenlignes i kort, rader, tabell og kart
   const shared = new Set(stations.filter((s) => s.place && stations.some((o) => o !== s && o.place === s.place)).map((s) => s.id));
@@ -131,12 +133,16 @@ async function loadSparks() {
   const newer = (s) => { const r = spark.get(s.id); return !r || (s.latest?.time && (!r.length || Date.parse(s.latest.time) > Date.parse(r[r.length - 1].time))); };
   const want = stations.filter((s) => ids.has(s.id) && freshness(s) !== 'old' && newer(s));
   if (!want.length) return;
-  await Promise.all(want.map(async (s) => {
-    const old = spark.get(s.id);
+  // Ett kall per 20 stasjoner (GET /api/v1/observations?ids=), ikke ett per stasjon: med mange favoritter traff siden
+  // ellers fartsgrensen i sonen (20 kall per 10 s per IP) og fikk 429 på stasjonslista
+  const chunks = [];
+  for (let i = 0; i < want.length; i += 20) chunks.push(want.slice(i, i + 20));
+  await Promise.all(chunks.map(async (part) => {
+    const since = Math.min(...part.map((s) => sinceLast(spark.get(s.id), from)));
     try {
-      const got = await get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${sinceLast(old, from)}&to=${to}`);
-      spark.set(s.id, mergeRows(old, got, from));
-    } catch { /* kortet klarer seg uten graf */ }
+      const got = await get(`api/v1/observations?ids=${part.map((s) => encodeURIComponent(s.id)).join(',')}&from=${since}&to=${to}`);
+      for (const s of part) if (got[s.id]) spark.set(s.id, mergeRows(spark.get(s.id), got[s.id], from));
+    } catch { /* kortene klarer seg uten graf */ }
   }));
   if (route().view === 'list') renderOverview({ tick: true });
 }
@@ -509,7 +515,7 @@ function renderOverview({ tick = false } = {}) {
     // Med få stasjoner og ingen favoritter blir alle kort; ellers kompakte rader
     const asCards = !favs.length && !near.length && live.length <= 4;
     if (!favs.length && !here && live.length > FOLD_OVER) out.push(nearPrompt());
-    if (asCards) out.push(section(favs.length || near.length ? 'Andre stasjoner' : 'Stasjonene', cards(live.sort(byRank))));
+    if (asCards && live.length) out.push(section(favs.length || near.length ? 'Andre stasjoner' : 'Stasjonene', cards(live.sort(byRank))));
     else if (live.length) {
       // Med posisjon: etter avstand. Uten: etter område eller landsdel, startsteder og fjell først i hver
       // Uten posisjon: etter region, eller etter fylke når én region er valgt og fylkene er kjent
@@ -556,7 +562,14 @@ function renderOverview({ tick = false } = {}) {
   restoreFocus(fk);
   if (tick) window.scrollTo(0, y);
   const status = $('#status');
-  if (!stations.length) status.textContent = fetchedAt ? 'Ingen stasjoner er lagt inn ennå.' : problem ? '' : 'Henter …';
+  // Ingen stasjoner og ingen lagret liste fordi tjenesten feilet eller nettet mangler: si det der lista skulle stått,
+  // med «Prøv igjen», ikke bare i stripen øverst over en tom side
+  if (!stations.length && !fetchedAt && (problem === 'error' || problem === 'offline')) {
+    const retry = el('button', 'pill', 'Prøv igjen');
+    retry.type = 'button';
+    retry.addEventListener('click', () => refresh());
+    status.replaceChildren(el('span', null, problem === 'offline' ? 'Stasjonene kunne ikke hentes uten forbindelse. ' : 'Stasjonene kunne ikke hentes nå. '), retry);
+  } else if (!stations.length) status.textContent = fetchedAt ? 'Ingen stasjoner er lagt inn ennå.' : problem ? '' : 'Henter …';
   else if (!favs.length && !query && (here || stations.length <= FOLD_OVER)) status.textContent = 'Trykk på stjerna ved en stasjon for å få den øverst.';
   else status.textContent = '';
   $('#near').setAttribute('aria-pressed', String(!!here));
@@ -601,7 +614,16 @@ function renderDetail(id, { load = true } = {}) {
     const c = s ? countryOf(s) : null;
     crumbs.replaceChildren(home, ...[c && COUNTRIES[c], s && countyOf(s), typeof s?.municipality === 'string' ? s.municipality.trim() : null].filter(Boolean).map((t) => el('span', null, t)));
   }
-  $('.detail-card', sec).replaceChildren(s ? card(view, ctx, { big: true, link: false }) : el('p', null, stations.length ? 'Fant ikke stasjonen.' : 'Henter …'));
+  // Uten lista fordi tjenesten feilet eller nettet mangler: si det, med «Prøv igjen», ikke «Henter …» for alltid
+  const failed = !stations.length && !fetchedAt && (problem === 'error' || problem === 'offline');
+  let empty = el('p', null, stations.length ? 'Fant ikke stasjonen.' : 'Henter …');
+  if (failed) {
+    const retry = el('button', 'pill', 'Prøv igjen');
+    retry.type = 'button';
+    retry.addEventListener('click', () => refresh());
+    empty = el('p', null, problem === 'offline' ? 'Stasjonen kunne ikke hentes uten forbindelse. ' : 'Stasjonen kunne ikke hentes nå. ', retry);
+  }
+  $('.detail-card', sec).replaceChildren(s ? card(view, ctx, { big: true, link: false }) : empty);
   for (const b of sec.querySelectorAll('.ranges button')) b.setAttribute('aria-pressed', String(Number(b.dataset.h) === detailRange.hours));
   // Ukjent stasjon: grafer, tabell, varsel og startsteder fra forrige stasjon skjules (style.css #detail.missing)
   sec.classList.toggle('missing', !s);
@@ -725,12 +747,13 @@ const passesCount = () => stations.filter((s) => passes(s, filter) || favShown(s
 const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 'temp' || m === 'fc' ? m : m === 'thermal' && overlay.info?.days?.length ? 'thermal' : 'wind'; };
 
 // Kartlaget med termikk fra en ekstern kilde: dagene og timene hentes høyst hvert 10. minutt
-const overlay = { info: null, at: 0, day: 0, hour: 14 };
-async function loadOverlay() {
-  if (Date.now() - overlay.at < 10 * 60e3) return overlay.info;
+// Et kall som er i gang, deles (overlay.p): en ny tegning mens det første venter, får samme svar, ikke null.
+const overlay = { info: null, at: 0, p: null, day: 0, hour: 14 };
+function loadOverlay() {
+  if (Date.now() - overlay.at < 10 * 60e3 && overlay.p) return overlay.p;
   overlay.at = Date.now();
-  try { const i = await get('api/v1/overlay'); overlay.info = i && i.enabled ? i : null; } catch { overlay.info = null; }
-  return overlay.info;
+  overlay.p = get('api/v1/overlay').then((i) => (overlay.info = i && i.enabled ? i : null), () => (overlay.info = null));
+  return overlay.p;
 }
 // Kildene for lagene på kartet, til panelet «Kilder» (mapSrc i map.js)
 const mapSrcSet = (k, v) => { import('./map.js').then((m) => { m.mapSrc[k] = v; }).catch(() => {}); };
@@ -783,11 +806,12 @@ $('#ov-hour').addEventListener('input', (e) => {
 // Varselet på kartet (GET /api/v1/forecast-area): én modell, for stasjonene i utsnittet, dag og time valgt i panelet.
 // Hentes når kartet flyttes (høyst ett kall per utsnitt og modell hvert 10. minutt), og merkene viser varslet vind.
 const fcView = { model: null, day: null, hour: 14, data: null, key: '', at: 0, busy: null, play: null, fields: null, fieldsAt: 0, field: store.get('wx.fcField', 'vind'), arrows: store.get('wx.fcArrows', true) !== false };
-async function loadFields() {
-  if (Date.now() - fcView.fieldsAt < 10 * 60e3) return fcView.fields;
+// Som varselet: et kall som er i gang, deles (fieldsP), så en ny tegning ikke viser panelet uten kartene fra modellene
+function loadFields() {
+  if (Date.now() - fcView.fieldsAt < 10 * 60e3 && fcView.fieldsP) return fcView.fieldsP;
   fcView.fieldsAt = Date.now();
-  try { const f = await get('api/v1/fields'); fcView.fields = f && f.enabled ? f : null; } catch { fcView.fields = null; }
-  return fcView.fields;
+  fcView.fieldsP = get('api/v1/fields').then((f) => (fcView.fields = f && f.enabled ? f : null), () => (fcView.fields = null));
+  return fcView.fieldsP;
 }
 // Kartene fra modellfilene (src/gridmaps.js): rutenettet for én modell, kjøring og time, holdt i minnet. Kjøringen er
 // med i nøkkelen og adressen (?r=), så en ny kjøring aldri vises med et gammelt rutenett, heller ikke fra nettleserens
@@ -1334,6 +1358,7 @@ window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
   if (r.view === 'detail') renderDetail(r.id);
+  if (r.view === 'list') loadSparks();
   const menu = $('.menu'); if (menu) menu.open = false;
 });
 for (const b of document.querySelectorAll('#detail .ranges button')) {

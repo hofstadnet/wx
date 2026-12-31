@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { harvest } from '../../src/harvest.js';
-import { putStation, putFeed, stations, observations } from '../../src/api.js';
+import { putStation, putFeed, stations, observations, observationsMany } from '../../src/api.js';
 import { FORMATS } from '../../src/formats/index.js';
 import { OBS_FIELDS } from '../../src/schema.js';
 import { currentFile, hourFile, memoryD1 } from './helpers.mjs';
@@ -52,6 +52,23 @@ test('stasjoner og målinger fra API-et følger kontrakten', async () => {
   const obs = await observations(db, 'test-1', at - 3600, at, { owner: true });
   assert.equal(obs.length, 1);
   for (const o of obs) valid('observation', o);
+
+  // Flere stasjoner i ett kall: samme målinger, og en stasjon uten målinger får en tom liste
+  const many = await observationsMany(db, ['test-1', 'test-2', 'finnes-ikke'], at - 3600, at, { owner: true });
+  assert.deepEqual(Object.keys(many).sort(), ['test-1', 'test-2']);
+  assert.deepEqual(many['test-1'], obs);
+  assert.deepEqual(many['test-2'], []);
+  await assert.rejects(observationsMany(db, Array.from({ length: 21 }, (_, i) => `s-${i}`), at - 3600, at), RangeError);
+  await assert.rejects(observationsMany(db, ['test-1'], at - 3 * 86400, at), RangeError);
+});
+
+test('flere stasjoner i ett kall viser bare stasjonene brukeren ser', async () => {
+  const db = await memoryD1();
+  await putStation(db, 'apen-1', { name: 'Åpen', visibility: 'all' });
+  await putStation(db, 'egen-1', { name: 'Bare eieren', visibility: 'owner' });
+  const now = Math.floor(Date.now() / 1000);
+  assert.deepEqual(Object.keys(await observationsMany(db, ['apen-1', 'egen-1'], now - 3600, now, { owner: false })), ['apen-1']);
+  assert.deepEqual(Object.keys(await observationsMany(db, ['apen-1', 'egen-1'], now - 3600, now, { owner: true })).sort(), ['apen-1', 'egen-1']);
 });
 
 test('eksempelet i docs/kontrakt.md følger skjemaet', () => {

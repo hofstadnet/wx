@@ -24,7 +24,7 @@ import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot, cameraNow } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
 import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
-import { stations, observations, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
+import { stations, observations, observationsMany, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { collectFeed, harvest, testFeed } from './harvest.js';
 import { collection, updateCollection } from './collection.js';
 import { FORMATS } from './formats/index.js';
@@ -119,6 +119,14 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       return jsonTagged(req, all, scope);
     }
     let m;
+    // Målingene for flere stasjoner i ett kall (vindgrafene i lista), høyst 20 stasjoner og to døgn: { id: [måling] }
+    if (req.method === 'GET' && path === '/api/v1/observations') {
+      const p = url.searchParams;
+      const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
+      const from = clampFrom(limitsOf(user), p.has('from') ? toUnix(p.get('from')) : to - 3 * 3600, Math.floor(Date.now() / 1000));
+      const ids = String(p.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean);
+      try { return json(await observationsMany(env.WX_DB, ids, from, to, { owner: viewerOf(user) })); } catch (e) { if (e instanceof RangeError) return json({ error: e.message }, 400); throw e; }
+    }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/))) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
