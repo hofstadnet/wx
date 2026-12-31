@@ -295,6 +295,9 @@ body[data-view="map"] main { max-width: none; padding: 0; }
    markører ligger i egne lag og beholder fargene. */
 :root[data-theme="dark"] #map { background: #1E2D38; }
 :root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
+/* Flyfoto (valgfritt i «Lag og filtre») beholder fargene, bare litt dempet i mørk visning, og grått under prognosen */
+:root[data-theme="dark"] .leaflet-tile-pane > .photo-tiles { filter: brightness(.85); }
+.fc-on .leaflet-tile-pane > .photo-tiles { filter: grayscale(1) brightness(.8); }
 :root:not([data-theme="dark"]) .mc-dark { display: none; }
 body:not(:has(.fc-on)) .mc-fc { display: none; }
 .mc-btn { min-height: 20px; padding: 0 4px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
@@ -1043,9 +1046,6 @@ body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-
 .snd-tools { margin: 8px 0 0; }
 .snap-inline { margin: 8px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); }
 /* «Del bilde» ser lik ut overalt: kartet, termikksiden, Flyvær og webkameraet (samme ikon og knapp) */
-.snap-btn { display: inline-flex; align-items: center; gap: 6px; }
-.snap-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
-.snap-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
 .ol-snap-row { margin: 6px 0 0; }
 /* Del bilde fra webkameraet (public/camera.js, shareBox) */
 .cam-share { margin-top: 8px; width: 100%; }

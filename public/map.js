@@ -101,15 +101,47 @@ function tempMarker(s) {
 // Bakgrunnskartet kommer gjennom Workeren (GET /api/v1/basemap og /api/v1/basemap/<lag>/<z>/<x>/<y>.png), så siden
 // bare laster fra egen opprinnelse. Hvilke kart det er, og krediteringen, står i databasen, ikke her.
 let basemap = null;
+// Flyfotoet (valgfritt, fra API-et): et valg under Bakgrunn i «Lag og filtre», også gjennom Workeren
+// (api/v1/basemap/photo/…), så «Del bilde» kan lese flisene. Valget huskes i nettleseren. Kartet er standard.
+let photo = null;
+const BG_KEY = 'wx.bakgrunn';
+let bgKind = (() => { try { return localStorage.getItem(BG_KEY) === 'photo' ? 'photo' : 'map'; } catch { return 'map'; } })();
+let topoL = null, photoL = null;
+/** Bakgrunnen som vises: 'photo' når flyfoto er valgt og finnes, ellers 'map'. */
+export const background = () => (bgKind === 'photo' && photo ? 'photo' : 'map');
+/** Krediteringen for bakgrunnen som vises. */
+const shownLayers = () => (background() === 'photo' ? [{ credit: photo.credit, credit_url: photo.credit_url }] : (basemap || []));
 async function loadBasemap() {
   try {
     const b = await get('api/v1/basemap');
+    const p = b?.photo;
+    photo = p && typeof p === 'object' ? { credit: typeof p.credit === 'string' ? p.credit : '',
+      credit_url: typeof p.credit_url === 'string' ? p.credit_url : null, max: Number.isFinite(p.max_zoom) ? p.max_zoom : 18 } : null;
     basemap = Array.isArray(b?.layers) ? b.layers.map((x, i) => ({
       i, credit: typeof x.credit === 'string' ? x.credit : '', credit_url: typeof x.credit_url === 'string' ? x.credit_url : null,
       min: Number.isFinite(x.min_zoom) ? x.min_zoom : 0, max: Number.isFinite(x.max_zoom) ? x.max_zoom : 17,
     })) : [];
-  } catch { basemap = []; }
+  } catch { basemap = []; photo = null; }
   return basemap;
+}
+
+/** Bytter bakgrunn på kartet: kartet (topo, gjennom Workeren) eller flyfoto. Knappene og krediteringen følger med. */
+function setBackground(kind, m = map) {
+  bgKind = kind === 'photo' ? 'photo' : 'map';
+  try { localStorage.setItem(BG_KEY, bgKind); } catch { /* lagring av */ }
+  if (m && topoL) {
+    if (background() === 'photo') {
+      photoL ??= L.tileLayer('api/v1/basemap/photo/{z}/{x}/{y}.png', { maxZoom: Math.max(17, photo.max), maxNativeZoom: photo.max, className: 'photo-tiles' });
+      if (!m.hasLayer(photoL)) photoL.addTo(m).bringToBack();
+      if (m.hasLayer(topoL)) m.removeLayer(topoL);
+    } else {
+      if (!m.hasLayer(topoL)) topoL.addTo(m).bringToBack();
+      if (photoL && m.hasLayer(photoL)) m.removeLayer(photoL);
+    }
+    m.getContainer().classList.toggle('bg-photo', background() === 'photo');
+  }
+  for (const b of document.querySelectorAll('#lp-bg [data-bg]')) b.setAttribute('aria-pressed', String(b.dataset.bg === background()));
+  for (const c of document.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit());
 }
 
 // Kildene for det kartet viser akkurat nå. Lagene melder seg her (termikk, luftrom, NOTAM), og panelet «Kilder» nede til
@@ -122,7 +154,7 @@ const extLink = (text, href) => {
 };
 
 /** Innholdet i «Kilder»: én rad per lag som vises, og lenke til siden med alle kildene for målingene. */
-export function sourcesPanel(layers = basemap || [], src = mapSrc) {
+export function sourcesPanel(layers = shownLayers(), src = mapSrc) {
   const ul = el('ul', 'mc-src');
   const row = (what, ...parts) => { const li = el('li'); li.append(el('span', 'mc-what', what), ' ', ...parts.filter(Boolean)); ul.append(li); };
   const maps = layers.filter((x) => x.credit);
@@ -130,7 +162,7 @@ export function sourcesPanel(layers = basemap || [], src = mapSrc) {
     const parts = [];
     maps.forEach((x, k) => { if (k) parts.push(' · '); parts.push(credit({ credit: x.credit, credit_url: x.credit_url })); });
     // Lisensen krever at endringer nevnes: i mørk visning snus fargene på kartet (style.css, .topo-tiles)
-    row('Kart', ...parts, el('span', 'mc-dark', ' (farger snudd i mørk visning)'), el('span', 'mc-fc', ' (gråtonet mens prognosen vises)'));
+    row(background() === 'photo' ? 'Flyfoto' : 'Kart', ...parts, background() === 'photo' ? null : el('span', 'mc-dark', ' (farger snudd i mørk visning)'), el('span', 'mc-fc', ' (gråtonet mens prognosen vises)'));
   }
   if (src.overlay?.label) row('Termikk', extLink(src.overlay.label, src.overlay.href));
   if (src.fields?.label) row('Varselkart', extLink(src.fields.label, src.fields.href));
@@ -150,7 +182,7 @@ export function sourcesPanel(layers = basemap || [], src = mapSrc) {
  * Nede til høyre: navnene på bakgrunnskartet på én kort linje (lisensen krever at de synes) og lenken «Kilder», som
  * åpner resten. På smal skjerm vises bare «Kilder», og kartnavnene står øverst i panelet.
  */
-export function basemapCredit(layers = basemap || []) {
+export function basemapCredit(layers = shownLayers()) {
   const parts = layers.filter((x) => x.credit).map((x) => {
     const c = credit({ credit: x.credit, credit_url: x.credit_url });
     if (!x.credit.includes('©')) c.prepend('© ');
@@ -954,8 +986,14 @@ async function setup(container, onPick) {
   L = lf;
   {
     map = L.map(container, { zoomControl: false, attributionControl: false, worldCopyJump: true });
-    topoLayer(layers).addTo(map);
-    for (const c of document.querySelectorAll('.map-credit')) c.replaceChildren(...basemapCredit(layers));
+    topoL = topoLayer(layers).addTo(map);
+    // Bakgrunn i «Lag og filtre»: bare når flyfoto er satt opp
+    const bg = document.getElementById('lp-bg');
+    if (bg && photo) {
+      bg.hidden = false;
+      for (const b of bg.querySelectorAll('[data-bg]')) b.addEventListener('click', () => setBackground(b.dataset.bg));
+    }
+    setBackground(bgKind);
     fitBelowBanner();
     // Zoomnivået står på kartet (data-zoom) når zoomen er ferdig, så nettlesertestene kan vente på det i stedet for tid
     map.on('zoomend', () => { container.dataset.zoom = String(map.getZoom()); });
@@ -1180,11 +1218,12 @@ export async function snapshot({ scale = 1 } = {}) {
 }
 
 /** Krediteringen for det kartet viser, som tekst i bildet. Navnene kommer fra API-et (D1), aldri fra koden. */
-export function snapCredit(layers = basemap || [], src = mapSrc) {
+export function snapCredit(layers = shownLayers(), src = mapSrc) {
   const parts = [];
   const dark = document.documentElement.dataset.theme === 'dark', fc = map?.getContainer().classList.contains('fc-on');
   const maps = layers.filter((x) => x.credit).map((x) => (x.credit.includes('©') ? x.credit : `© ${x.credit}`));
-  if (maps.length) parts.push(`Kart: ${maps.join(', ')}${dark ? ' (farger snudd)' : ''}${fc ? ' (gråtonet)' : ''}`);
+  const ph = background() === 'photo';
+  if (maps.length) parts.push(`${ph ? 'Flyfoto' : 'Kart'}: ${maps.join(', ')}${dark && !ph ? ' (farger snudd)' : ''}${fc ? ' (gråtonet)' : ''}`);
   if (src.overlay?.label) parts.push(`Termikk: ${src.overlay.label}`);
   if (src.fields?.label) parts.push(`Varselkart: ${src.fields.label}`);
   if (src.airspace?.credit?.label) parts.push(`Luftrom: ${src.airspace.credit.label}${src.airspace.credit.license ? `, ${src.airspace.credit.license}` : ''}`);

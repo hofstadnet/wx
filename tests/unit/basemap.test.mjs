@@ -58,3 +58,23 @@ test('svar som ikke er bilder, sendes ikke videre', async () => {
   const r = await basemapTile(env, { layer: 0, z: 3, x: 1, y: 1 }, { fetcher: async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }) });
   assert.equal(r.status, 404);
 });
+
+test('flyfoto er valgfritt: bare krediteringen går ut, og flisene hentes uten hurtiglager', async () => {
+  const photo = { tile: 'https://foto.example.invalid/{z}/{y}/{x}', credit: 'Foto A', credit_url: 'https://foto.example.invalid/', max_zoom: 19 };
+  const env = { WX_DB: await db({ ...CONF, photo }) };
+  const i = await basemapInfo(env);
+  assert.deepEqual(i.photo, { credit: 'Foto A', credit_url: 'https://foto.example.invalid/', max_zoom: 19 });
+  assert.ok(!JSON.stringify(i).includes('{z}'), 'aldri adressene');
+  const asked = [];
+  const r = await basemapTile(env, { layer: 'photo', z: 10, x: 551, y: 279 }, { fetcher: async (u, o) => { asked.push([u, o]); return new Response(new Uint8Array([255, 216]), { headers: { 'Content-Type': 'image/jpeg' } }); } });
+  assert.equal(r.status, 200);
+  assert.equal(asked[0][0], 'https://foto.example.invalid/10/279/551');
+  assert.equal(asked[0][1].cache, 'no-store');
+  assert.equal(asked[0][1].cf, undefined, 'ikke i hurtiglageret');
+  assert.equal((await basemapTile(env, { layer: 'photo', z: 20, x: 1, y: 1 })).status, 404, 'over største zoom');
+  assert.equal((await basemapInfo({ WX_DB: await db({ ...CONF, photo: { ...photo, tile: 'http://foto.example.invalid/{z}/{y}/{x}' } }) })).photo, undefined);
+  assert.equal((await basemapInfo({ WX_DB: await db({ ...CONF, photo: { tile: 'https://foto.example.invalid/fast.jpg' } }) })).photo, undefined);
+  const none = { WX_DB: await db() };
+  assert.equal((await basemapInfo(none)).photo, undefined);
+  assert.equal((await basemapTile(none, { layer: 'photo', z: 3, x: 1, y: 1 })).status, 404);
+});

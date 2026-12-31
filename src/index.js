@@ -268,9 +268,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'GET' && path === '/api/v1/sources') return json(await publicSources(env.WX_DB));
     // Bakgrunnskartet gjennom Workeren (src/basemap.js): krediteringen og flisene, aldri adressene
     if (req.method === 'GET' && path === '/api/v1/basemap') return json(await basemapInfo(env));
-    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/basemap\/(\d)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.png$/))) {
+    if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/basemap\/(\d|photo)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.png$/))) {
       try {
-        const r = await basemapTile(env, { layer: +m[1], z: +m[2], x: +m[3], y: +m[4] });
+        const r = await basemapTile(env, { layer: m[1] === 'photo' ? 'photo' : +m[1], z: +m[2], x: +m[3], y: +m[4] });
         return r || json({ error: 'ugyldig flis' }, 400);
       } catch {
         return new Response(null, { status: 502 });
