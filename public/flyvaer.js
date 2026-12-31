@@ -282,7 +282,7 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       onPoint(pt) { picked = pt; here = null; load(); } };
     $('#ol-map-btn').addEventListener('click', async () => {
       const box = $('#ol-map-box'), open = box.hidden;
-      box.hidden = !open; $('#ol-map-help').hidden = !open;
+      box.hidden = !open; $('#ol-map-help').hidden = !open; $('#ol-snap-row').hidden = !open;
       $('#ol-map-btn').setAttribute('aria-expanded', String(open));
       if (open) await showAreaMap(box, data, picked, mapOn);
       else { $('#ol-snap').hidden = true; $('#ol-snap-btn').setAttribute('aria-expanded', 'false'); }
