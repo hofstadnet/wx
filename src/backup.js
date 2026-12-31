@@ -37,7 +37,7 @@ const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['stati
 // Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien og i gjenopprettingen, merket for
 // skjemaet, siste kjøring, pauser og testvarsel)
 // hører til databasen de ble laget i
-const SKIP = { app_kv: `k <> 'backup' AND k <> 'restore' AND k <> 'schema' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
+const SKIP = { app_kv: `k <> 'backup' AND k <> 'backup_daily' AND k <> 'restore' AND k <> 'schema' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
 export const CHUNK = 5000;
 export const KEEP_DAYS = 35;
 const PER_RUN = 10;
@@ -129,13 +129,59 @@ export async function backupJob(env, at = now()) {
   return { date: s.date, parts, done: s.done };
 }
 
+// Dagskopien: oppsettet (kildene, nøkkelnavnene, stasjonene, strømmene, områdene, kameraene og app_kv) hver natt, ved
+// siden av ukekopien, så det som legges inn for hånd, mister høyst ett døgn (målet i docs/restore-drill.md i
+// hofstadnet/operations). Samme format som ukekopien under daily/<dato>/, med størrelse og sha-256 per del i manifestet.
+// Stedene (places) er bare i ukekopien: de lastes inn fra en fil og endres ikke.
+export const DAILY = ['sources', 'auth_keys', 'stations', 'feeds', 'areas', 'cameras', 'app_kv'];
+
+/** Lager dagens kopi av oppsettet hvis den mangler, fra kl. 02 UTC (før kopien utenfor Cloudflare kl. 04:17). */
+export async function dailyJob(env, at = now()) {
+  const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
+  if (!bucket) return { skipped: 'mangler bøtte' };
+  if (new Date(at * 1000).getUTCHours() < 2) return { skipped: 'for tidlig' };
+  await ensureSchema(db);
+  const date = new Date(at * 1000).toISOString().slice(0, 10), base = `daily/${date}/`;
+  const r = await db.prepare(`SELECT v FROM app_kv WHERE k = 'backup_daily'`).first();
+  const st = r ? JSON.parse(r.v) : {};
+  if (st.date === date && st.ok) return { skipped: 'tatt i dag', date };
+  if (!(await bucket.head(base + 'manifest.json'))) {
+    const parts = [], rows = {};
+    for (const t of DAILY) {
+      const k = KEYS[t];
+      let after = null, part = 0;
+      rows[t] = 0;
+      for (;;) {
+        const cond = [after ? `(${k.join(', ')}) > (${k.map(() => '?').join(', ')})` : '', SKIP[t] || ''].filter(Boolean);
+        const { results } = await db.prepare(`SELECT * FROM ${t} ${cond.length ? `WHERE ${cond.join(' AND ')}` : ''} ORDER BY ${k.join(', ')} LIMIT ${CHUNK}`)
+          .bind(...(after || [])).all();
+        if (results.length) {
+          const body = await gzip(results.map((x) => JSON.stringify(x)).join('\n'));
+          const key = await putOnce(bucket, `${base}${t}/${String(part++).padStart(5, '0')}.ndjson.gz`, body, { httpMetadata: { contentType: 'application/gzip' } });
+          parts.push({ key, table: t, rows: results.length, bytes: body.byteLength, sha256: await sha256(body) });
+          rows[t] += results.length;
+          const last = results[results.length - 1];
+          after = k.map((c) => last[c]);
+        }
+        if (results.length < CHUNK) break;
+      }
+    }
+    await putOnce(bucket, `${base}manifest.json`, JSON.stringify({ date, at: new Date(at * 1000).toISOString(), kind: 'daily', rows, tables: DAILY, parts }));
+  }
+  // Uten låsen i bøtta for kopier (infra/) ryddes dagskopiene her; med låsen kan de ikke slettes før de er 30 dager
+  await pruneBackups(bucket, at, 'daily/');
+  await db.prepare(`INSERT INTO app_kv (k, v) VALUES ('backup_daily', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
+    .bind(JSON.stringify({ date, at, ok: true })).run();
+  return { date, done: true };
+}
+
 /** Sletter kopier eldre enn KEEP_DAYS, men aldri den nyeste ferdige. */
-export async function pruneBackups(bucket, at = now()) {
+export async function pruneBackups(bucket, at = now(), prefix = 'backup/') {
   const cut = new Date((at - KEEP_DAYS * 86400) * 1000).toISOString().slice(0, 10);
   let cursor, deleted = 0;
   do {
-    const page = await bucket.list({ prefix: 'backup/', cursor });
-    const old = page.objects.map((o) => o.key).filter((key) => key.slice(7, 17) < cut);
+    const page = await bucket.list({ prefix, cursor });
+    const old = page.objects.map((o) => o.key).filter((key) => key.slice(prefix.length, prefix.length + 10) < cut);
     if (old.length) { await bucket.delete(old); deleted += old.length; }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
@@ -164,10 +210,10 @@ const same = (a, b) => (a == null && b == null) || a === b || (typeof a === 'num
  * `restored`: true først når alle delene er lest inn, kopien er kontrollert mot manifestet og ingen rad var i konflikt
  * eller avvist. done alene betyr bare at alle delene er lest.
  */
-export async function restore(env, date, { after = null, maxParts = 8, merge = false } = {}) {
+export async function restore(env, date, { after = null, maxParts = 8, merge = false, daily = false } = {}) {
   const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
   await ensureSchema(db);
-  const man = await bucket.get(`backup/${date}/manifest.json`);
+  const man = await bucket.get(`${daily ? 'daily' : 'backup'}/${date}/manifest.json`);
   if (!man) throw new Error('fant ikke kopien');
   const manifest = JSON.parse(await man.text());
   let parts = manifest.parts;
@@ -190,7 +236,7 @@ export async function restore(env, date, { after = null, maxParts = 8, merge = f
     if (verified) for (const p of parts) if (!(await bucket.head(p.key))) throw new Error(`kopien mangler en del (${p.table})`);
     if (!merge) {
       // app_kv er ikke med: jobbene i en nylig publisert Worker kan ha skrevet der før gjenopprettingen
-      for (const t of TABLES.filter((x) => x !== 'app_kv')) {
+      for (const t of (daily ? DAILY : TABLES).filter((x) => x !== 'app_kv')) {
         const r = await db.prepare(`SELECT 1 AS x FROM ${t} LIMIT 1`).first();
         if (r) throw new Error(`databasen er ikke tom (${t}). Gjenopprett til en tom database, eller send merge: true for å beholde radene som finnes`);
       }
