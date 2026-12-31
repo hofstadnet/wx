@@ -75,3 +75,31 @@ test('flere parametere slås sammen til én måling per stasjon og time, og bare
   assert.deepEqual([o[0].temp_c, o[0].wind_ms], [11.5, 6.2]);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n, 1);
 });
+
+test('én stasjon på pause: felles henting lagrer de andre, egen kilde hentes ikke, og alt går igjen etterpå', async () => {
+  const { updateCollection, collection } = await import('../../src/collection.js');
+  const { healthJob } = await import('../../src/health.js');
+  const db = await memoryD1();
+  await putStation(db, 'ka-1', { name: 'Testtoppen', kind: 'official', source_ref: 'measurements:9001' });
+  await putStation(db, 'ka-3', { name: 'Testdalen', kind: 'official', source_ref: 'measurements:9003' });
+  await putFeed(db, 'ka-alle', { station: '*', format: 'measurements', url: 'https://kilde.example.invalid/?s=all', enabled: true }, FORMATS);
+  await putFeed(db, 'ka-3-live', { station: 'ka-3', format: 'measurements', url: 'https://kilde.example.invalid/live/?s=9003', enabled: true }, FORMATS);
+  const env = { WX_DB: db };
+  await updateCollection(db, { items: [{ kind: 'stations', id: 'ka-1' }, { kind: 'stations', id: 'ka-3' }], seconds: -1 }, at);
+  const seen = [];
+  await harvest(env, { at, fetcher: async (u) => { seen.push(new URL(u).pathname); return new Response(open); } });
+  assert.deepEqual(seen, ['/'], 'den egne kilden til stasjonen på pause hentes ikke');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM obs').first()).n, 0, 'ingenting for stasjonene på pause');
+  await db.prepare("UPDATE feeds SET fails = 3 WHERE id = 'ka-3-live'").run();
+  const health = await healthJob(db, at + 7 * 3600);
+  assert.ok(!JSON.stringify(health).includes('ka-3-live'), 'kontrollen varsler ikke om en stasjon på pause');
+  const view = await collection(db);
+  assert.equal(view.stations.find((s) => s.id === 'ka-1').pause_until, -1);
+  assert.ok(!JSON.stringify(view).includes('example.invalid'), 'ingen adresser i oversikten');
+  await assert.rejects(updateCollection(db, { items: [{ kind: 'stations', id: 'ka-1' }], group: 'X' }, at), RangeError);
+  await updateCollection(db, { items: [{ kind: 'stations', id: 'ka-1' }], seconds: 0 }, at);
+  await db.prepare('UPDATE feeds SET next_at = 0').run();
+  await harvest(env, { at: at + 60, fetcher: async () => new Response(open) });
+  assert.equal((await observations(db, 'ka-1', at - 3600, at + 60)).length, 1, 'ka-1 får målinger igjen');
+  assert.equal((await observations(db, 'ka-3', at - 3600, at + 60)).length, 0, 'ka-3 er fortsatt på pause');
+});

@@ -11,6 +11,10 @@
 
 export const MAX_ERROR_WAIT = 6 * 3600;
 export const paused = (row, at) => row.pause_until === -1 || row.pause_until > at;
+// En stasjon kan settes på pause for seg (stations.pause_until, samme verdier som på hentingen). Da hentes ikke dens egne
+// kilder, og målingene til den fra felles hentinger forkastes (mapRefs i src/harvest.js). `f` er hentingen, `at` parameteren.
+export const STATION_ON = (f = 'f', at = '?') =>
+  `NOT EXISTS (SELECT 1 FROM stations ps WHERE ps.id = ${f}.station AND ps.pause_until NOT BETWEEN 0 AND ${at})`;
 
 // Tidligste manuelle forsøk. Samme grenser i oversikten og når vi reserverer raden.
 export const FEED_READY = `MAX(f.claim_until, COALESCE(f.last_at, 0) + MAX(60, f.min_s),

@@ -6,7 +6,7 @@
 import { FORMATS, ALL_STATIONS, formatId } from './formats/index.js';
 import { ensureSchema, OBS_FIELDS } from './schema.js';
 import { withinLimits } from './limits.js';
-import { FEED_READY, paused, plan, retryAfter } from './schedule.js';
+import { FEED_READY, STATION_ON, paused, plan, retryAfter } from './schedule.js';
 import { flagsFor, FLAGS_SQL } from './quality.js';
 import { authHeader, authUrl, authBody, authExtraHeaders, authSpecs } from './auth.js';
 import { kvConf } from './kvconf.js';
@@ -30,7 +30,7 @@ export async function harvest(env, { fetcher = fetch, at = now() } = {}) {
   await ensureSchema(db);
   const { results: feeds } = await db
     .prepare(`SELECT f.*, s.tz FROM feeds f LEFT JOIN stations s ON s.id = f.station
-              WHERE f.enabled = 1 AND f.next_at <= ?1 AND f.pause_until BETWEEN 0 AND ?1 ORDER BY f.next_at LIMIT ?2`)
+              WHERE f.enabled = 1 AND f.next_at <= ?1 AND f.pause_until BETWEEN 0 AND ?1 AND ${STATION_ON('f', '?1')} ORDER BY f.next_at LIMIT ?2`)
     .bind(at, MAX_PER_RUN).all();
   const out = [];
   const started = Date.now();
@@ -48,7 +48,7 @@ export async function collectFeed(env, feed, { fetcher = fetch, at = now(), manu
   const db = env.WX_DB;
   // Begge veier må vinne samme reservasjon, også når neste planlagte tid er uendret.
   const claim = await db.prepare(`UPDATE feeds AS f SET next_at = ?1, claim_until = ?1
-    WHERE id = ?2 AND next_at = ?3 AND enabled = 1 AND pause_until BETWEEN 0 AND ?4
+    WHERE id = ?2 AND next_at = ?3 AND enabled = 1 AND pause_until BETWEEN 0 AND ?4 AND ${STATION_ON('f', '?4')}
     AND claim_until <= ?4 AND ${manual ? FEED_READY : 'next_at'} <= ?4`)
     .bind(at + CLAIM_S, feed.id, feed.next_at, at).run();
   if (!claim.meta?.changes) return null;
@@ -176,7 +176,7 @@ export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}
   if (parsed.length && !rows.length) throw new Error('ingen gyldige verdier');
   if (parsed.stations && feed.station === ALL_STATIONS && !dryRun) await registerStations(env.WX_DB, feed.format, parsed.stations, feed.source);
   if (format.multi && feed.station === ALL_STATIONS) {
-    rows = await mapRefs(env.WX_DB, feed.format, rows);
+    rows = await mapRefs(env.WX_DB, feed.format, rows, at);
     if (!dryRun) await storeStatus(env.WX_DB, feed.format, parsed, rows);
   } else if (format.multi) {
     // Egen kilde for én stasjon: bare målingene som hører til stasjonen (source_ref), så et svar med flere stasjoner
@@ -213,14 +213,15 @@ export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}
 }
 
 /** Målingene fra et svar med mange stasjoner, koblet til stasjonene som er lagt inn (source_ref). Resten forkastes. */
-export async function mapRefs(db, format, rows) {
+export async function mapRefs(db, format, rows, at = now()) {
   const refs = [...new Set(rows.map((o) => `${format}:${o.ref}`))];
   if (!refs.length) return [];
-  // Stasjoner med en egen kilde (for eksempel med nøkkel og finere oppløsning) hentes bare derfra, så de to ikke blandes
+  // Stasjoner med en egen kilde (for eksempel med nøkkel og finere oppløsning) hentes bare derfra, så de to ikke blandes.
+  // Stasjoner på pause (stations.pause_until) får ingenting, selv om resten av svaret lagres.
   const { results } = await db.prepare(
-    `SELECT s.id, s.source_ref FROM json_each(?) j CROSS JOIN stations s ON s.source_ref = j.value
-      WHERE NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1)`)
-    .bind(JSON.stringify(refs)).all();
+    `SELECT s.id, s.source_ref FROM json_each(?1) j CROSS JOIN stations s ON s.source_ref = j.value
+      WHERE s.pause_until BETWEEN 0 AND ?2 AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1)`)
+    .bind(JSON.stringify(refs), at).all();
   const id = new Map(results.map((r) => [r.source_ref, r.id]));
   return rows.filter((o) => id.has(`${format}:${o.ref}`)).map((o) => ({ ...o, station: id.get(`${format}:${o.ref}`) }));
 }
