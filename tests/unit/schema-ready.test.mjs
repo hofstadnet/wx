@@ -27,3 +27,28 @@ test('skjemasjekken: to samtidige kall ved kald start legger ikke til samme kolo
   const cols = (await db.prepare('PRAGMA table_info(stations)').all()).results.map((r) => r.name);
   assert.ok(cols.includes('visibility'));
 });
+
+// Codex F23 (31.12.2026): skjemaet kjøres bare når definisjonen er endret, så en kald start koster ett oppslag
+test('skjemasjekken: med samme merke i app_kv blir det ett oppslag, med et annet hele skjemaet', async () => {
+  const { schemaMark } = await import('../../src/schema.js');
+  const db = await memoryD1();
+  await ensureSchema(db);
+  const row = await db.prepare(`SELECT v FROM app_kv WHERE k = 'schema'`).first();
+  assert.equal(row.v, await schemaMark());
+  // Et nytt isolat (nytt objekt mot samme database) med samme merke: bare oppslaget av merket
+  const again = Object.create(db);
+  let sql = [];
+  again.prepare = (q) => { sql.push(q); return db.prepare(q); };
+  again.batch = (s) => { sql.push('batch'); return db.batch(s); };
+  await ensureSchema(again);
+  assert.deepEqual(sql, [`SELECT v FROM app_kv WHERE k = 'schema'`]);
+  // Annet merke (ny kode eller gjenopprettet database): hele skjemaet, og merket skrives på nytt
+  await db.prepare(`UPDATE app_kv SET v = 'gammel' WHERE k = 'schema'`).run();
+  const third = Object.create(db);
+  sql = [];
+  third.prepare = (q) => { sql.push(q); return db.prepare(q); };
+  third.batch = (s) => { sql.push('batch'); return db.batch(s); };
+  await ensureSchema(third);
+  assert.ok(sql.filter((q) => q === 'batch').length >= 3);
+  assert.equal((await db.prepare(`SELECT v FROM app_kv WHERE k = 'schema'`).first()).v, await schemaMark());
+});

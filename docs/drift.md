@@ -62,7 +62,7 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 
 | Valg | Tabeller | Ved gjenoppretting |
 |---|---|---|
-| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `schema`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
 | Kopieres ikke | `konto_token_calls`, `metrics_*`, `daytext_cache`, `push_subs`, `fit_notices` | Dagskvoten for tokenene, driftstallene og hurtiglageret for dagsteksten begynner på nytt. Tokenene selv ligger i Konto. Varslene i nettleseren hører til nøkkelparet i `app_kv` `notify:vapid`, som ikke er med, så siden abonnerer på nytt |
 
@@ -187,6 +187,10 @@ Samme jobb sender varsler i nettleseren til alle som har valget på og minst én
 feiler fem ganger på rad, slettes. Nøkkelparet ligger i `app_kv` `notify:vapid` og er ikke med i sikkerhetskopien;
 slettes det, lages et nytt, og enhetene abonnerer på nytt neste gang Flyvær åpnes. Sende på nytt til én person samme
 kveld: slett raden i `fit_notices`.
+
+Egne grenser for vind og kast står i valget i Konto (`fitAlert` `{ on, wind, gust }`, `limitsOf` i `src/fitalert.js`).
+Får noen ikke varsel en kveld de ventet det, se om grensene deres stopper timene: stedet må ha minst tre timer på rad
+innenfor.
 
 ## Skrevne rader
 

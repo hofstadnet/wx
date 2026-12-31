@@ -19,8 +19,12 @@ const okId = (x) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(x);
 export function clean(key, v) {
   if (key === 'favorites') return Array.isArray(v) ? [...new Set(v.filter(okId))].slice(0, MAX_FAV) : null;
   if (key === 'flyvaerArea') return v && typeof v === 'object' && !Array.isArray(v) && typeof v.kind === 'string' ? v : null;
-  // E-posten kvelden før om favorittene (src/fitalert.js): bare på eller av
-  if (key === 'fitAlert') return v && typeof v === 'object' && typeof v.on === 'boolean' ? { on: v.on } : null;
+  // Varselet kvelden før om favorittene (src/fitalert.js): på eller av, og egne grenser for vind og kast (heltall i m/s)
+  if (key === 'fitAlert') {
+    if (!v || typeof v !== 'object' || typeof v.on !== 'boolean') return null;
+    const lim = (x, lo, hi) => (Number.isInteger(x) && x >= lo && x <= hi ? x : undefined);
+    return JSON.parse(JSON.stringify({ on: v.on, wind: lim(v.wind, 2, 5), gust: lim(v.gust, 4, 9) }));
+  }
   return null;
 }
 

@@ -23,6 +23,11 @@ favorittene deres kan passe i morgen, uten at Været lagrer e-postadresser.
   (`fit_notices.pushed` er antallet). Feilet alle, prøves det igjen neste time, høyst til kl. 20.
 - Teksten sier dagen med dato («i morgen, fredag 1. januar»), regnet når service workeren henter den, så et varsel som
   vises etter midnatt, sier «i dag» og ikke «i morgen».
+- Egne grenser (31.12.2026): piloten kan sette høyeste vind (2–5 m/s) og høyeste kast (4–9 m/s) i samme valg
+  (`wx.fitAlert` `{ on, wind, gust }`). De gjør bare varselet strengere enn regelen for «Kan det passe nå?»: timene må
+  både kunne passe og ha vind (median av modellene) og kast (den høyeste) innenfor, minst tre timer på rad. Mangler
+  timene i det lagrede varselet, kan grensene ikke sjekkes, og stedet tas ikke med. Løsere grenser enn regelen godtas
+  ikke, fordi regelen er den som er prøvd mot flydagene. Gjelder både varselet og e-posten, og e-posten sier grensene.
 
 ## Konsekvenser
 - iPhone og iPad viser bare varsler når Været er lagt på Hjem-skjermen (manifest.webmanifest) og åpnet derfra. Siden

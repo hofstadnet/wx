@@ -1,4 +1,5 @@
-// Tabellene i værdatabasen (D1, binding WX_DB). Lages ved første bruk. Nye kolonner legges til med addColumn.
+// Tabellene i værdatabasen (D1, binding WX_DB). Lages ved første bruk etter at definisjonen er endret (merket «schema» i
+// app_kv, ensureSchema). Nye kolonner legges til med addColumn.
 //
 // - stations: stasjonene, med posisjon, høyde og tidssone. Navn og kreditering vises på siden.
 // - stations.visibility: owner (bare eieren), vip (VIP og Admin i Konto) eller all (alle med tilgang). Håndheves i
@@ -245,17 +246,38 @@ const DROPPED = [`DROP INDEX IF EXISTS obs_time`, `DROP TABLE IF EXISTS api_toke
 // To kall samtidig ved kald start sjekker derfor hver for seg; alt er idempotent (IF NOT EXISTS, addColumn).
 const done = new WeakSet();
 
+// Skjemaet er en snau håndfull kall per tabell (PRAGMA, ALTER, indekser, opprydding), og kjøres derfor bare når
+// definisjonen over er endret siden sist: merket i app_kv «schema» er en sjekksum av TABLES, COLUMNS, INDEXES og
+// DROPPED, så ingen versjon må oppdateres for hånd (som i Flylogg). Ellers koster en kald start ett oppslag. En tom
+// eller gjenopprettet database uten merket, eller med et annet, får hele skjemaet. Alt er idempotent, så to versjoner
+// som publiseres samtidig, bare kjører det én gang til.
+let mark = null;
+export async function schemaMark() {
+  if (!mark) {
+    const text = [...TABLES, ...COLUMNS.map((c) => c.join(' ')), ...INDEXES, ...DROPPED].join('\n');
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+    mark = [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return mark;
+}
+
 export async function ensureSchema(db) {
   if (done.has(db)) return;
-  await db.batch(TABLES.map((s) => db.prepare(s)));
-  // Én PRAGMA per tabell, ikke per kolonne
-  const have = new Map();
-  for (const [table, col, def] of COLUMNS) {
-    if (!have.has(table)) have.set(table, new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name)));
-    if (!have.get(table).has(col)) { await addColumn(db, table, col, def); have.get(table).add(col); }
+  const want = await schemaMark();
+  const have = await db.prepare(`SELECT v FROM app_kv WHERE k = 'schema'`).first()
+    .catch((e) => { if (/no such table/i.test(String(e?.message))) return null; throw e; });
+  if (have?.v !== want) {
+    await db.batch(TABLES.map((s) => db.prepare(s)));
+    // Én PRAGMA per tabell, ikke per kolonne
+    const cols = new Map();
+    for (const [table, col, def] of COLUMNS) {
+      if (!cols.has(table)) cols.set(table, new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name)));
+      if (!cols.get(table).has(col)) { await addColumn(db, table, col, def); cols.get(table).add(col); }
+    }
+    await db.batch(INDEXES.map((s) => db.prepare(s)));
+    await db.batch(DROPPED.map((s) => db.prepare(s)));
+    await db.prepare(`INSERT INTO app_kv (k, v) VALUES ('schema', ?1) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).bind(want).run();
   }
-  await db.batch(INDEXES.map((s) => db.prepare(s)));
-  await db.batch(DROPPED.map((s) => db.prepare(s)));
   done.add(db);
 }
 
