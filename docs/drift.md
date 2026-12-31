@@ -20,7 +20,8 @@ historikken hentes ikke bakover. Bryteren på kortet endrer ikke stasjoner som e
 Hentinger som ikke er slått på i oppsettet (`feeds.enabled`, lov fra eieren av kilden), vises uten bryter og slås på
 under **Oppsett**.
 
-Pausen blokkerer også manuelle måletester, etterfylling og direkte bildevisning fra kilden.
+Pausen blokkerer også manuelle måletester (**Test** under Kilder, både når hentingen og når stasjonen er på pause),
+etterfylling og direkte bildevisning fra kilden. En henting som ikke er slått på i oppsettet, kan testes før den slås på.
 Forespørsler som er sendt kan fullføres. Lagrede bilder følger vanlig sletting. Separate katalogoppdateringer fortsetter.
 
 Ved bildefeil øker ventetiden for nye forsøk. Visning og arkivering deler ventetiden.
