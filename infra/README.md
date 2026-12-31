@@ -34,26 +34,24 @@ gh auth login
 pwsh -File scripts/setup.ps1
 ```
 
-### Tokenene som kode (`tokens.json`)
+### Tokenene som kode
 
-Tokenene Actions bruker, står i [tokens.json](tokens.json): navn, rettigheter, levetid og hvilke hemmeligheter de
-legges i. `setup.ps1` lager dem med Cloudflare-API-et og legger verdiene rett i miljøene. Ingen ser dem, og ingen
-limer dem inn. Det kjøres lokalt av eieren, ikke i Actions, fordi det trenger et token som kan lage tokens, og uten
-OpenTofu, fordi programkontrollen i Windows stopper programtilleggene ([beslutning 0003](../docs/decisions/0003-tokens-som-kode.md)).
-
-Det eneste du lager for hånd, er oppstartstokenet `wx-bootstrap` (Manage Account → Account API Tokens → Create Token →
-Custom token, utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagres ikke, og kan slettes
-etterpå.
+Tokenene Actions bruker, står bare i tokens.json i [hofstadnet/token-rotator](https://github.com/hofstadnet/token-rotator/blob/main/tokens.json): navn, rettigheter, levetid og hvilke hemmeligheter de legges i. Det er
+den eneste lista. Fornyeren lager og fornyer dem og legger verdiene rett i miljøene, så ingen ser dem eller limer dem
+inn. Mangler et token, lager fornyeren det neste natt. Skal det lages med en gang (første oppsett, eller når fornyeren
+står), kjøres `scripts/tokens.mjs` der med et oppstartstoken (*Account API Tokens: Edit* og *Zone: Read*, utløp 1
+dag), se `docs/drift.md` i token-rotator. `setup.ps1` her lager ingen tokens
+([beslutning 0003](../docs/decisions/0003-tokens-som-kode.md)).
 
 | Token | Rettigheter | Hemmelighet | Miljø |
 |---|---|---|---|
 | `wx-tofu-read` | Access: Apps and Policies, D1, Workers R2 Storage (Read) | `CLOUDFLARE_API_TOKEN_READ` | tofu-plan, production |
-| `wx-tofu` | Det samme med Write | `CLOUDFLARE_API_TOKEN` | cloudflare |
+| `wx-tofu` | Access: Apps and Policies Write, D1 Read, Workers R2 Storage Write | `CLOUDFLARE_API_TOKEN` | cloudflare |
 | `wx-tofu-state-read` | Workers R2 Storage Bucket Item Read, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | tofu-plan |
 | `wx-tofu-state` | Workers R2 Storage Bucket Item Write, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `wx-deploy` | Individual Workers Editor bare for Workerne `wx` og `wx-fc` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
-Tokenene fornyes av fornyeren (hofstadnet/token-rotator), og rettighetene står i `tokens.json` der. `wx-tofu` har
+`wx-tofu` har
 bare D1 Read: en ny database lages fra PC-en. Publiseringen oppdaterer ikke adressen (custom domain), som er satt opp
 fra før. Ny eller endret adresse: `npx wrangler deploy` fra PC-en med et token som har Workers Scripts Write for kontoen
 og Workers Routes Write for sonen, og som slettes etterpå.

@@ -22,3 +22,11 @@ trengs, gjøres maskinelt og ligger som kode.
 - Ingen verdier limes inn eller vises, og rettighetene er like hver gang.
 - Uten state ser ikke skriptet om rettighetene i Cloudflare er endret for hånd. `-Replace` setter dem tilbake.
 - Eieren må kjøre skriptet før tokenene går ut.
+
+## Endret 31.12.2026
+Lista og byggingen er flyttet til fornyeren (hofstadnet/token-rotator). `infra/tokens.json` og tokendelen av
+`setup.ps1` er tatt bort, fordi de hadde andre og bredere rettigheter (Workers Scripts Write, D1 Write) enn lista
+fornyeren bruker, så et nytt oppsett kunne gjøre om innsnevringen. Nå er `tokens.json` i token-rotator eneste liste:
+fornyeren lager og fornyer tokenene, og `scripts/tokens.mjs` der lager dem for hånd fra samme liste med de samme
+sjekkene. Punkt 1, 2 og 5 over gjelder ikke lenger. Punkt 3 gjelder fortsatt: tokenet som lager tokens, ligger ikke i
+GitHub.
