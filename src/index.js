@@ -159,11 +159,18 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (m[1] === 'stations' && !(await stationVisible(env.WX_DB, id, viewer))) return json({ error: 'Ikke funnet' }, 404);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
+        const VERIFY_ROUNDS = 3;
+        // Alle stasjonene i svaret sjekkes, også når id-en er en stasjon (basis «station») og i hver nye runde: da
+        // kan nye stasjoner i nærheten komme med. Står det fortsatt en skjult igjen etter MAX_ROUNDS, gis ikke svaret.
         let r = await env.FC.siteVerify(id, { lead, season });
-        if (r && r.basis !== 'station') {
+        const skip = [];
+        for (let round = 0; r; round++) {
           const hidden = [];
-          for (const s of r.stations) if (!(await stationVisible(env.WX_DB, s.id, viewer))) hidden.push(s.id);
-          if (hidden.length) r = await env.FC.siteVerify(id, { lead, season, skip: hidden });
+          for (const s of r.stations || []) if (!(await stationVisible(env.WX_DB, s.id, viewer))) hidden.push(s.id);
+          if (!hidden.length) break;
+          if (r.basis === 'station' || round >= VERIFY_ROUNDS) { r = null; break; }
+          skip.push(...hidden);
+          r = await env.FC.siteVerify(id, { lead, season, skip });
         }
         return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
       } catch (e) {

@@ -118,6 +118,7 @@ test('stiene i wx: stasjon og startsted, ugyldige valg, og stasjoner som er skju
   const db = await memoryD1();
   await putStation(db, 'apen-1', { name: 'Åpendalen', kind: 'official', lat: 60, lon: 10 });
   await putStation(db, 'skjult-1', { name: 'Skjult', kind: 'private', lat: 60.01, lon: 10, visibility: 'owner' });
+  await putStation(db, 'skjult-2', { name: 'Skjult 2', kind: 'private', lat: 60.02, lon: 10, visibility: 'vip' });
   const asked = [];
   const env = {
     WX_DB: db, OWNER_EMAIL: 'eier@example.invalid', DEV_USER: 'pilot@example.invalid',
@@ -125,8 +126,11 @@ test('stiene i wx: stasjon og startsted, ugyldige valg, og stasjoner som er skju
     FC: { siteVerify: async (id, o) => {
       asked.push([id, o]);
       if (id === 'ukjent') return null;
-      const all = [{ id: 'apen-1' }, { id: 'skjult-1' }].filter((s) => !(o.skip || []).includes(s.id));
-      return { id, basis: id === 'apen-1' ? 'station' : 'near', stations: all, models: [] };
+      if (id === 'apen-1' || id === 'skjult-1') return { id, basis: 'station', stations: [{ id }], models: [] };
+      // «runde»: neste stasjon i nærheten er også skjult, så svaret må sjekkes på nytt. «alltid»: aldri uten skjulte
+      const near = id === 'runde' ? ['apen-1', 'skjult-1', 'skjult-2'] : id === 'alltid' ? Array.from({ length: 12 }, (_, i) => `skjult-${i + 1}`) : ['apen-1', 'skjult-1'];
+      const all = near.filter((x) => !(o.skip || []).includes(x)).slice(0, 2).map((x) => ({ id: x }));
+      return { id, basis: 'near', stations: all, models: [] };
     } },
   };
   const get = (p) => worker.fetch(new Request(`http://localhost${p}`), env);
@@ -140,4 +144,10 @@ test('stiene i wx: stasjon og startsted, ugyldige valg, og stasjoner som er skju
   const r = await (await get('/api/v1/takeoffs/start-b/verify')).json();
   assert.deepEqual(r.stations.map((s) => s.id), ['apen-1']);
   assert.deepEqual(asked.at(-1), ['start-b', { lead: 1, season: 'summer', skip: ['skjult-1'] }]);
+  // Stasjons-id under /takeoffs/ sjekkes også, og nye stasjoner i neste runde sjekkes på nytt
+  assert.equal((await get('/api/v1/takeoffs/skjult-1/verify')).status, 404, 'skjult stasjon via startstedsstien');
+  const r2 = await (await get('/api/v1/takeoffs/runde/verify')).json();
+  assert.deepEqual(r2.stations.map((s) => s.id), ['apen-1']);
+  assert.deepEqual(asked.at(-1), ['runde', { lead: 1, season: 'summer', skip: ['skjult-1', 'skjult-2'] }]);
+  assert.equal((await get('/api/v1/takeoffs/alltid/verify')).status, 404, 'gir seg etter noen runder');
 });
