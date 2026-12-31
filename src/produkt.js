@@ -277,7 +277,7 @@ export function favImages(mine) {
       if (out.length >= 3) return out;
       if (c.mode !== 'image' || c.near_m != null || typeof c.image !== 'string' || !/^\/api\/v1\/cameras\/[a-z0-9-]+\/image$/.test(c.image) || seen.has(c.id)) continue;
       seen.add(c.id);
-      out.push({ id: c.id, src: c.image.slice(1), label: String(c.name || 'Webkamera').slice(0, 80), href: href(s.id), ...(c.shots ? { timeline: true } : {}) });
+      out.push({ id: c.id, src: c.image.slice(1), label: String(c.name || 'Webkamera').slice(0, 80), href: href(s.id), station: s.id, ...(c.shots ? { timeline: true } : {}) });
     }
   }
   return out;

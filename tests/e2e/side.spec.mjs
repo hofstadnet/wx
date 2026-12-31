@@ -1855,6 +1855,23 @@ test('webkamera: bildet kan kopieres, lastes ned og bli GIF av perioden, bare de
   expect(gifFrames(gb)).toBeGreaterThan(1);
 });
 
+test('webkamera oppå I dag: samme vindu som i Været, med kreditering, kilde og «Del bilde» der kameraet kan deles', async ({ page, api }) => {
+  await page.goto('/#/liste');
+  // Skallet på den samlede siden laster overlay.js fra delen og sender bare id-ene fra kortet
+  const ok = await page.evaluate(async () => (await import('/overlay.js')).open({ kind: 'images', title: 'Webkamera', index: 0,
+    items: [{ id: 'kam-a', label: 'Kamera', station: 'testfjell', timeline: true }, { id: 'kam-b', label: 'Kamera', station: 'testfjell' }] }));
+  expect(ok).toBe(true);
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('.cam-name')).toHaveText('Mot vest');
+  await expect(dlg.locator('.cam-note')).toContainText('Foto: Testkameraeieren');
+  await expect(dlg.locator('.cam-share-btn')).toHaveText('Del bilde');
+  await expect(dlg.locator('.cam-tl-when')).toHaveText('Nå');
+  // Mot øst har ikke share i API-et: ingen deling, som i Været
+  await dlg.locator('.cam-switch-btn', { hasText: 'øst' }).click();
+  await expect(dlg.locator('.cam-share-btn')).toHaveCount(0);
+  await expect(dlg.locator('.cam-note')).toContainText('Foto: Testkameraeieren');
+});
+
 test('del bilde: grafene på stasjonssiden kan kopieres og lastes ned, ikke for private stasjoner', async ({ page, context, api }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/#/stasjon/testfjell');
