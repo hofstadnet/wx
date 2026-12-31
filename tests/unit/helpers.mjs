@@ -28,10 +28,12 @@ export async function memoryD1() {
     run: async () => { const r = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
     all: async () => ({ results: db.prepare(sql).all(...args).map((r) => ({ ...r })) }),
     first: async () => { const r = db.prepare(sql).get(...args); return r ? { ...r } : null; },
-    _exec: () => db.prepare(sql).run(...args),
+    _exec: () => (/^\s*select/i.test(sql)
+      ? { success: true, results: db.prepare(sql).all(...args).map((r) => ({ ...r })) }
+      : { success: true, meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
   });
   return {
     prepare: (sql) => stmt(sql),
-    batch: async (stmts) => { for (const s of stmts) s._exec(); return []; },
+    batch: async (stmts) => stmts.map((s) => s._exec()),
   };
 }

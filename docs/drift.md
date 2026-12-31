@@ -54,9 +54,9 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 
 | Valg | Tabeller | Ved gjenoppretting |
 |---|---|---|
-| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
-| Kopieres ikke | `konto_token_calls`, `metrics_*` | Dagskvoten for tokenene og driftstallene begynner på nytt. Tokenene selv ligger i Konto |
+| Kopieres ikke | `konto_token_calls`, `metrics_*`, `daytext_cache`, `push_subs`, `fit_notices` | Dagskvoten for tokenene, driftstallene og hurtiglageret for dagsteksten begynner på nytt. Tokenene selv ligger i Konto. Varslene i nettleseren hører til nøkkelparet i `app_kv` `notify:vapid`, som ikke er med, så siden abonnerer på nytt |
 
 Kopien har ingen hemmeligheter. `auth_keys` har bare navnet på hver hemmelighet og verten den sendes til, så nøklene til
 kildene legges inn i Workeren på nytt (`wrangler secret put` med navnene fra `auth_keys`). Varselmodulen `wx-fc` har
@@ -77,13 +77,29 @@ Gjenoppretting, som eier, innlogget på værsiden:
      if (!next.done && next.after === r.after) { console.error('ingen fremdrift', r.after); break; }
      console.log(next.rows);
      r = next;
-     if (r.done) { console.log('ferdig', r.verified ? 'og kontrollert mot manifestet' : '(eldre kopi uten kontroll)'); break; }
+     if (r.done) { console.log(r.restored ? 'gjenopprettet' : 'lest inn, men IKKE gjenopprettet', r.total, r.conflict_examples); break; }
    }
    ```
    Hver del kontrolleres mot manifestet (sha-256 og antall rader) før den leses inn, og første kall kontrollerer at alle
    delene finnes. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
-   Rader som finnes, beholdes. Gjør det derfor mot en tom database, eller etter at Time Travel har satt databasen
-   tilbake til før feilen, så de nyeste dataene ikke blandes med eldre.
+
+   Standard er en tom database: har en av tabellene i kopien (utenom `app_kv`) data fra før, stopper første kall. Skal
+   kopien leses inn i en database med data, for eksempel etter at Time Travel har satt den tilbake til før feilen, send
+   `merge: true` i hvert kall. Da beholdes rader som finnes, og hver rad som ikke ble satt inn, sammenlignes med raden i
+   databasen.
+
+   Svaret har tallene for kallet per tabell og summen for hele gjenopprettingen i `total`:
+
+   | Felt | Betyr |
+   |---|---|
+   | `read` (`rows` per kall) | Rader lest fra kopien |
+   | `inserted` | Satt inn |
+   | `identical` | Fantes fra før med samme innhold |
+   | `conflicts` | Fantes fra før med annet innhold. Raden i databasen er beholdt. Opptil 20 nøkler står i `conflict_examples` |
+   | `rejected` | Ikke satt inn, og finnes ikke (avvist av databasen) |
+
+   `done` betyr bare at alle delene er lest. `restored` er `true` først når alt er lest, kopien er kontrollert mot
+   manifestet og ingen rad var i konflikt eller avvist.
 3. Er databasen ødelagt eller slettet: lag en tom database med `infra/` (apply), publiser Workeren, og gjør steg 2.
    Tabellene lages av seg selv. Legg så inn hemmelighetene for kildene (navnene står i `auth_keys`), og sjekk at en
    stasjon får nye målinger, at krediteringen vises og at kartet og kameraene er der.

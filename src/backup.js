@@ -9,7 +9,8 @@
 // Manifestet lister hver del (fil, tabell, antall rader og sha-256 av filen), og restore() kontrollerer delene mot
 // det før noe leses inn. Mangler en del eller er den endret, stopper gjenopprettingen med en feil.
 //
-// restore() leser en ferdig kopi tilbake til en tom database (tester og gjenoppretting).
+// restore() leser en ferdig kopi tilbake til en tom database (tester og gjenoppretting), og skiller rader som ble satt inn
+// fra rader som fantes fra før, like eller i konflikt.
 
 import { ensureSchema } from './schema.js';
 
@@ -33,9 +34,10 @@ export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
 const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
   backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'], places: ['id'], vision_obs: ['camera', 'at'], vision_usage: ['month'], daytext_usage: ['month'] };
-// Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien, siste kjøring, pauser og testvarsel)
+// Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien og i gjenopprettingen, siste kjøring,
+// pauser og testvarsel)
 // hører til databasen de ble laget i
-const SKIP = { app_kv: `k <> 'backup' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
+const SKIP = { app_kv: `k <> 'backup' AND k <> 'restore' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
 export const CHUNK = 5000;
 export const KEEP_DAYS = 35;
 const PER_RUN = 10;
@@ -140,16 +142,29 @@ export async function pruneBackups(bucket, at = now()) {
   return deleted;
 }
 
+/** Teller for én gjenoppretting, per tabell: lest, satt inn, like rader som fantes, konflikter og avviste. */
+const COUNTS = ['read', 'inserted', 'identical', 'conflicts', 'rejected'];
+const same = (a, b) => (a == null && b == null) || a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9);
+
 /**
  * Leser kopien fra datoen tilbake til databasen, i biter: høyst maxParts filer per kall. Gi `after` fra forrige svar
- * for å fortsette. Rader som finnes, beholdes (INSERT OR IGNORE), så nyere data i en database i drift aldri skrives
- * over. Gir { rows, after, done, verified }, der rows er antall rader lest per tabell i dette kallet.
+ * for å fortsette.
+ *
+ * Standard er en tom database: har en av tabellene i kopien (utenom app_kv) data fra før, stopper første kall med en feil. Med
+ * `merge: true` leses kopien inn i en database som har data (etter Time Travel). Rader som finnes, beholdes da
+ * (INSERT OR IGNORE), så nyere data aldri skrives over, og hver rad som ikke ble satt inn, sammenlignes med raden som
+ * finnes: like (identical), forskjellige (conflicts) eller avvist av databasen uten at raden finnes (rejected).
  *
  * Hver del kontrolleres mot manifestet (finnes, samme sha-256 og samme antall rader) før den leses inn, og i første
- * kall kontrolleres at alle delene finnes. Ellers stopper den med en feil. done er true først når alle delene i
- * manifestet er lest inn. Eldre kopier uten liste over delene gir verified: false.
+ * kall kontrolleres at alle delene finnes. Ellers stopper den med en feil. Eldre kopier uten liste over delene gir
+ * verified: false.
+ *
+ * Svaret har tallene for dette kallet per tabell (rows = lest, inserted, identical, conflicts, rejected), summen for hele
+ * gjenopprettingen så langt (total, lagret i app_kv 'restore'), opptil 20 eksempler på nøkler med konflikt, og
+ * `restored`: true først når alle delene er lest inn, kopien er kontrollert mot manifestet og ingen rad var i konflikt
+ * eller avvist. done alene betyr bare at alle delene er lest.
  */
-export async function restore(env, date, { after = null, maxParts = 8 } = {}) {
+export async function restore(env, date, { after = null, maxParts = 8, merge = false } = {}) {
   const db = env.WX_DB, bucket = env.BACKUP || env.RAW;
   await ensureSchema(db);
   const man = await bucket.get(`backup/${date}/manifest.json`);
@@ -170,13 +185,27 @@ export async function restore(env, date, { after = null, maxParts = 8 } = {}) {
     }
     parts.sort((a, b) => (a.key < b.key ? -1 : 1));
   }
-  if (verified && after == null) {
-    for (const p of parts) if (!(await bucket.head(p.key))) throw new Error(`kopien mangler en del (${p.table})`);
+  let state;
+  if (after == null) {
+    if (verified) for (const p of parts) if (!(await bucket.head(p.key))) throw new Error(`kopien mangler en del (${p.table})`);
+    if (!merge) {
+      // app_kv er ikke med: jobbene i en nylig publisert Worker kan ha skrevet der før gjenopprettingen
+      for (const t of TABLES.filter((x) => x !== 'app_kv')) {
+        const r = await db.prepare(`SELECT 1 AS x FROM ${t} LIMIT 1`).first();
+        if (r) throw new Error(`databasen er ikke tom (${t}). Gjenopprett til en tom database, eller send merge: true for å beholde radene som finnes`);
+      }
+    }
+    state = { date, merge: !!merge, total: Object.fromEntries(COUNTS.map((c) => [c, 0])), examples: [] };
+  } else {
+    const r = await db.prepare(`SELECT v FROM app_kv WHERE k = 'restore'`).first();
+    state = r ? JSON.parse(r.v) : null;
+    if (!state || state.date !== date) throw new Error('ukjent fremdrift');
   }
   const start = after == null ? 0 : parts.findIndex((p) => p.key === after) + 1;
   if (after != null && start === 0) throw new Error('ukjent fremdrift');
   const todo = parts.slice(start, start + maxParts);
-  const rows = {};
+  const count = Object.fromEntries(COUNTS.map((c) => [c, {}]));
+  const add = (c, t, n) => { if (n) { count[c][t] = (count[c][t] || 0) + n; state.total[c] += n; } };
   for (const p of todo) {
     if (!TABLES.includes(p.table)) throw new Error('ukjent tabell i kopien');
     const obj = await bucket.get(p.key);
@@ -185,15 +214,39 @@ export async function restore(env, date, { after = null, maxParts = 8 } = {}) {
     if (verified && (await sha256(buf)) !== p.sha256) throw new Error(`en del av kopien er endret (${p.table})`);
     const list = (await gunzip(buf)).split('\n').filter(Boolean).map((l) => JSON.parse(l));
     if (verified && list.length !== p.rows) throw new Error(`feil antall rader i en del (${p.table})`);
+    const key = KEYS[p.table];
+    const colsOf = (r) => Object.keys(r).filter((c) => /^[a-z_0-9]+$/.test(c));
     const st = list.map((r) => {
-      const cols = Object.keys(r).filter((c) => /^[a-z_0-9]+$/.test(c));
+      const cols = colsOf(r);
       return db.prepare(`INSERT OR IGNORE INTO ${p.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((c) => r[c]));
     });
-    for (let i = 0; i < st.length; i += 50) await db.batch(st.slice(i, i + 50));
-    rows[p.table] = (rows[p.table] || 0) + list.length;
+    const missed = [];
+    for (let i = 0; i < st.length; i += 50) {
+      const res = await db.batch(st.slice(i, i + 50));
+      res.forEach((x, j) => { if (!(x?.meta?.changes > 0)) missed.push(list[i + j]); });
+    }
+    add('read', p.table, list.length);
+    add('inserted', p.table, list.length - missed.length);
+    // Radene som ikke ble satt inn: finnes de med samme innhold, med annet innhold, eller ikke i det hele tatt?
+    for (let i = 0; i < missed.length; i += 50) {
+      const chunk = missed.slice(i, i + 50);
+      const found = await db.batch(chunk.map((r) => db.prepare(`SELECT * FROM ${p.table} WHERE ${key.map((c) => `${c} = ?`).join(' AND ')}`)
+        .bind(...key.map((c) => r[c] ?? null))));
+      chunk.forEach((r, j) => {
+        const cur = found[j]?.results?.[0];
+        if (!cur) { add('rejected', p.table, 1); return; }
+        if (colsOf(r).every((c) => same(r[c], cur[c]))) { add('identical', p.table, 1); return; }
+        add('conflicts', p.table, 1);
+        if (state.examples.length < 20) state.examples.push({ table: p.table, key: key.map((c) => r[c]) });
+      });
+    }
   }
   const last = todo.length ? todo[todo.length - 1].key : after;
-  return { rows, after: last, done: start + todo.length >= parts.length, verified };
+  const done = start + todo.length >= parts.length;
+  await db.prepare(`INSERT INTO app_kv (k, v) VALUES ('restore', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).bind(JSON.stringify(state)).run();
+  const restored = done && verified && state.total.conflicts === 0 && state.total.rejected === 0;
+  return { rows: count.read, inserted: count.inserted, identical: count.identical, conflicts: count.conflicts, rejected: count.rejected,
+    total: state.total, conflict_examples: state.examples, merge: state.merge, after: last, done, verified, restored };
 }
 
 /** De ferdige kopiene, nyeste først: [{ date, rows }]. */

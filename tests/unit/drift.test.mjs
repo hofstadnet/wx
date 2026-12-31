@@ -89,10 +89,27 @@ test('sikkerhetskopien lages i biter over flere kjøringer og kan leses tilbake'
   } while (!step.done && n < 50);
   assert.ok(n > 1, 'gjenopprettingen går i flere kall');
   assert.equal(out.obs, CHUNK * 2 + 7);
-  // Rader som finnes, skrives ikke over av eldre data fra kopien
+  assert.equal(step.restored, true, 'tom database, alt satt inn');
+  assert.equal(step.total.inserted, step.total.read);
+  assert.equal(step.total.conflicts, 0);
+  // En database med data fra før avvises uten merge, så en fullført innlesing ikke ser ut som en riktig gjenoppretting
+  await assert.rejects(restore({ WX_DB: db2, RAW: env.RAW }, r.date, { maxParts: 100 }), /ikke tom \(stations\)/);
+  // Med merge: rader som finnes, skrives ikke over av eldre data fra kopien, og konflikten står i svaret
   await db2.prepare(`UPDATE stations SET name = 'Nyere navn' WHERE id = 'st-1'`).run();
-  await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { maxParts: 100 });
+  const merged = await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { maxParts: 100, merge: true });
   assert.equal((await db2.prepare(`SELECT name FROM stations WHERE id = 'st-1'`).first()).name, 'Nyere navn');
+  assert.equal(merged.done, true);
+  assert.equal(merged.restored, false, 'ferdig lest, men ikke gjenopprettet');
+  assert.equal(merged.conflicts.stations, 1);
+  assert.deepEqual(merged.conflict_examples, [{ table: 'stations', key: ['st-1'] }]);
+  assert.equal(merged.total.inserted, 0);
+  assert.equal(merged.total.identical, merged.total.read - 1, 'resten finnes med samme innhold');
+  // Summen følger med over flere kall
+  let m = { after: null };
+  do { m = await restore({ WX_DB: db2, RAW: env.RAW }, r.date, { after: m.after, maxParts: 2, merge: true }); } while (!m.done);
+  assert.equal(m.total.conflicts, 1);
+  assert.equal(m.total.read, step.total.read);
+  await assert.rejects(restore({ WX_DB: db2, RAW: env.RAW }, '2020-01-01', { after: m.after }), /fant ikke/);
   assert.deepEqual((await stations(db2, { owner: true })).map((s) => [s.id, s.sectors]), [['st-1', [{ from: 200, to: 280, quality: 'good' }]]]);
   for (const t of ['obs', 'obs_hour', 'feeds']) {
     const a = (await db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n, b = (await db2.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
@@ -295,6 +312,22 @@ test('hver tabell i skjemaet har et valg for gjenoppretting', async () => {
   const missing = results.map((r) => r.name).filter((t) => !PLAN[t]);
   assert.deepEqual(missing, [], 'ny tabell: velg copy, rebuild eller discard i PLAN i src/backup.js');
   for (const v of Object.values(PLAN)) assert.ok(['copy', 'rebuild', 'discard'].includes(v));
+});
+
+test('tabellen i docs/drift.md har de samme valgene som PLAN', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const md = await readFile(new URL('../../docs/drift.md', import.meta.url), 'utf8');
+  const row = (label) => {
+    const line = md.split('\n').find((l) => l.startsWith(`| ${label} |`));
+    assert.ok(line, `raden «${label}» i docs/drift.md`);
+    return line.split('|')[2];
+  };
+  const doc = { copy: row('Kopieres'), rebuild: row('Lages på nytt'), discard: row('Kopieres ikke') };
+  for (const [t, v] of Object.entries(PLAN)) {
+    const pat = t.startsWith('metrics_') ? '`metrics_*`' : `\`${t}\``;
+    assert.ok(doc[v].includes(pat), `${t} (${v}) mangler i tabellen i docs/drift.md`);
+    for (const [w, cell] of Object.entries(doc)) if (w !== v) assert.ok(!cell.includes(`\`${t}\``), `${t} står under feil valg i docs/drift.md`);
+  }
 });
 
 test('fra en tom database gir kopien en tjeneste med kilder, kreditering, kart og kameraer', async () => {
