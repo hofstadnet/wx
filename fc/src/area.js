@@ -7,6 +7,7 @@ import { VARS, AHEAD_DAYS } from './modelapi.js';
 import { loadModels, modelApi, modelApiId, thermalModels, defaultThermal } from './models.js';
 import { cloudbase } from './contract.js';
 import { AHEAD_BUDGET } from './ahead.js';
+import { spend as spendQuota } from './quota.js';
 
 export const FRESH_S = 3 * 3600;
 export const MAX_POINTS = 60;
@@ -16,15 +17,7 @@ const cache = new Map(); // `${api}|${id}` → { at, d }
 export const resetAreaCache = () => cache.clear();
 const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-async function spend(db, cost, budget, now) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  const r = await db.prepare("SELECT v FROM fc_kv WHERE k = 'quota-ahead'").first();
-  const q = r ? JSON.parse(r.v) : null, used = q && q.day === day ? q.used : 0;
-  if (used + cost > budget) return false;
-  await db.prepare("INSERT INTO fc_kv (k, v) VALUES ('quota-ahead', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1")
-    .bind(JSON.stringify({ day, used: used + cost })).run();
-  return true;
-}
+const spend = (db, cost, budget, now) => spendQuota(db, 'quota-ahead', cost, budget, now);
 
 /** Utsnittet [vest, sør, øst, nord] i grader, eller null når det er ugyldig eller for stort. */
 export function parseBbox(s) {

@@ -127,6 +127,9 @@ Kontrollen skriver, så den kjøres bare med POST på `/api/admin/health`. Var m
   (vanlig for veistasjoner), hentes perioden på nytt med verdier hvert tiende minutt, 20 dager per kall, og timeverdien er
   målingen ved hel time (`backfill.res`). Perioder med høyere `backfill.prio` hentes først. Den settes rett i databasen
   når en analyse trenger noen stasjoner og år tidlig.
+- Dagskvotene i varselmodulen (`fc_kv` `quota-ahead` for varselet framover og kartet, `quota-thermal` for termikken)
+  reserveres i én SQL-setning i `fc/src/quota.js`: forbruket leses, sjekkes mot grensen og økes samtidig, så kall som
+  kommer samtidig, ikke kan gå over grensen. Alle fire stedene som bruker kvotene, går gjennom den.
 
 ## Varsel på e-post
 
