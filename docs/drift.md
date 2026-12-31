@@ -10,9 +10,12 @@ Gå til **Konto → Admin → Stasjoner og kilder** som eier. Øverst under **He
    kilder som henter mange stasjoner i felles hentinger.
 3. **Hver for seg** viser stasjonene, kameraene og de felles hentingene med egen bryter. Kort for egne stasjoner og lokale
    leverandører (`sources.local`) er åpne fra start. Et sted med flere stasjoner eller kameraer (samme `place`) får én
-   bryter for alt på stedet.
-4. Med søket i kortet og **Slå av alle viste** eller **Slå på alle viste** endres alle treffene på én gang. Søket øverst
-   leter i alle kortene.
+   bryter for alt på stedet i kortet, også det som søket eller **Vis flere** skjuler (antallet skjulte står ved stedet).
+4. **Slå av alle treff** og **Slå på alle treff** gjelder alle treff på søket i kortet (alt i kortet uten søk): stasjoner,
+   kameraer og felles hentinger, også de som ikke er vist ennå. Antallet står ved knappene. Søket øverst leter i alle
+   kortene.
+5. Før en endring av flere ting samtidig viser bekreftelsen hva som endres, for eksempel «Sett 2 stasjoner, 1 kamera og
+   3 hentinger på pause i 6 timer?», og hvor mange som alt var av eller på og ikke endres.
 
 En stasjon som er slått av (`stations.pause_until`), får ingen nye målinger: egne kilder hentes ikke, og målingene til den
 i felles hentinger forkastes, mens de andre stasjonene i samme svar lagres som før. Kontrollen varsler ikke om den, og
