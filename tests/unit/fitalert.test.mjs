@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import './models-fixture.mjs';
 import assert from 'node:assert/strict';
-import { ownerMailJob as fitAlertJob, fitAlertJob as wholeJob, pushJob, latestNotice, noticeOf, windowsOf, mailOf, plainName, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
+import { ownerMailJob as fitAlertJob, fitAlertJob as wholeJob, pushJob, latestNotice, noticeOf, windowsOf, mailOf, plainName, limitsOf, withinLimits, limitsText, sitesFor, oslo, nextDate, favoritesOf, compass, KV } from '../../src/fitalert.js';
 import { cleanEndpoint, saveSub, deleteSub, pushTo, vapidKeys, vapidAuth, MAX_SUBS } from '../../src/webpush.js';
 import { favoritesFit } from '../../fc/src/favfit.js';
 import { ensureSchema as fcSchema } from '../../fc/src/schema.js';
@@ -285,4 +285,46 @@ test('hele jobben: e-posten og varslene hver for seg, en feil i den ene stopper 
   assert.equal(r.push.sent, 1);
   assert.deepEqual(noticeOf([]).title, 'Flyvær');
   assert.match(noticeOf(Array.from({ length: 6 }, (_, i) => ({ name: `S${i}`, windows: [] }))).body, /og 2 til/);
+});
+
+// Egne grenser for vind og kast
+const long = (name, takeoff) => ({ takeoff, name,
+  hours: [3, 4, 5, 3, 3, 3].map((w, i) => hour(`2026-12-30T${String(10 + i).padStart(2, '0')}:00:00Z`, w, w + 2, 230)),
+  windows: [{ from: '2026-12-30T09:00:00Z', to: '2026-12-30T15:00:00Z', state: 'yes' }] });
+
+test('grensene: bare heltall innenfor det som er strengere enn regelen', () => {
+  assert.equal(limitsOf({ fitAlert: { v: { on: true } } }), null);
+  assert.deepEqual(limitsOf({ fitAlert: { v: { on: true, wind: 4 } } }), { wind: 4, gust: null });
+  assert.deepEqual(limitsOf({ fitAlert: { v: { on: true, wind: 4.5, gust: 7 } } }), { wind: null, gust: 7 });
+  assert.equal(limitsOf({ fitAlert: { v: { on: true, wind: 9, gust: 20 } } }), null, 'løsere enn regelen ignoreres');
+  assert.equal(limitsText({ wind: 4, gust: 7 }), 'vind høyst 4 m/s og kast høyst 7 m/s');
+  assert.deepEqual(clean('fitAlert', { on: true, wind: 4, gust: 99, x: 1 }), { on: true, wind: 4 });
+  assert.deepEqual(clean('fitAlert', { on: false, wind: '4' }), { on: false });
+});
+
+test('grensene: tidsrommet kuttes til timene innenfor, minst tre på rad, ellers ikke noe sted', () => {
+  const s = long('Heia', 'heia');
+  assert.equal(withinLimits(s, null), s);
+  // Vind 3, 4, 5, 3, 3, 3: med høyst 4 m/s faller kl. 12 ut, og bare de tre siste timene står igjen
+  assert.deepEqual(withinLimits(s, { wind: 4, gust: null }).windows, [{ from: '2026-12-30T12:00:00Z', to: '2026-12-30T15:00:00Z', state: 'yes' }]);
+  assert.equal(withinLimits(s, { wind: 2, gust: null }), null, 'ingen timer innenfor');
+  assert.equal(withinLimits(site('Heia', 'heia'), { wind: null, gust: 7 }), null, 'bare to timer på rad');
+  assert.equal(withinLimits({ ...s, hours: [] }, { wind: 5, gust: null }), null, 'uten timer kan grensene ikke sjekkes');
+  const out = sitesFor([s, site('Annen', 'annen')], { wind: 4, gust: 6 });
+  assert.deepEqual(out.map((x) => [x.name, x.windows[0].gust_ms]), [['Heia', 5]]);
+});
+
+test('grensene: e-posten tar bare med stedene innenfor og sier grensene, varselet i nettleseren likeså', async () => {
+  const prefs = { favorites: { v: ['a', 'b'] }, fitAlert: { v: { on: true, wind: 4 } } };
+  let e = await env({ prefs, fit: { checked: 2, missing: 0, sites: [long('Heia', 'heia'), site('Annen', 'annen')] } });
+  assert.deepEqual(await fitAlertJob(e, { now: NOW }), { sent: 1, places: 1, checked: 2, missing: 0 });
+  assert.match(e.sent[0].text, /Bare timene med vind høyst 4 m\/s/);
+  assert.ok(!e.sent[0].text.includes('Annen'));
+  e = await env({ prefs: { ...prefs, fitAlert: { v: { on: true, wind: 2 } } } });
+  assert.deepEqual(await fitAlertJob(e, { now: NOW }), { sent: 0, places: 0, checked: 2, missing: 0 }, 'ingenting innenfor gir ingen e-post');
+  const p = await pushEnv({ people: [{ id: 'p1', prefs: { favorites: { v: ['a'] }, fitAlert: { v: { on: true, gust: 5 } } } }], fit: { checked: 1, missing: 0, sites: [site('Heia', 'heia')] } });
+  await saveSub(p.WX_DB, 'p1', EP(1));
+  const r = await pushJob(p, { now: NOW, fetcher: p.fetcher });
+  assert.equal(r.sent, 0, 'kastene er over grensen');
+  assert.equal(p.pushed.length, 0);
 });

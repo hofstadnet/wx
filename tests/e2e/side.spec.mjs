@@ -304,6 +304,13 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   await expect.poll(() => api.state.pushSent.find((x) => x.method === 'PUT')?.endpoint, { timeout: 10e3 }).toBe('https://fcm.googleapis.com/fcm/send/oppdiktet');
   await expect(page.locator('#ol-alert-note')).toContainText('Denne enheten får varsel');
   await expect(page.locator('#ol-alert-note')).not.toContainText('e-post');
+  // Egne grenser: strengere enn regelen, og de går til Konto sammen med valget
+  await expect(page.locator('#ol-alert-limits')).toBeVisible();
+  await expect(page.locator('#ol-alert-wind')).toHaveValue('');
+  await page.locator('#ol-alert-gust').selectOption('7');
+  await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: true, gust: 7 });
+  await page.locator('#ol-alert-gust').selectOption('');
+  await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: true });
   // Av igjen: valget i Konto og abonnementet på enheten fjernes
   await box.uncheck();
   await expect.poll(() => api.state.prefsPut.filter((x) => x.key === 'fitAlert').at(-1)?.v).toEqual({ on: false });

@@ -161,6 +161,10 @@ feiler fem ganger på rad, slettes. Nøkkelparet ligger i `app_kv` `notify:vapid
 slettes det, lages et nytt, og enhetene abonnerer på nytt neste gang Flyvær åpnes. Sende på nytt til én person samme
 kveld: slett raden i `fit_notices`.
 
+Egne grenser for vind og kast står i valget i Konto (`fitAlert` `{ on, wind, gust }`, `limitsOf` i `src/fitalert.js`).
+Får noen ikke varsel en kveld de ventet det, se om grensene deres stopper timene: stedet må ha minst tre timer på rad
+innenfor.
+
 ## Skrevne rader
 
 Skrevne rader i D1 koster når de går over det som er med i planen, og indekser teller med. For å holde den faste driften
