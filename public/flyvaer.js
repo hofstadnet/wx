@@ -8,6 +8,7 @@ import { startSync, prefChanged } from './sync.js';
 import { showAreaMap, updateAreaMap, shareAreaMap } from './flyvaer-map.js';
 import { setupAlert, alertChanged } from './push.js';
 import { setCanLearn } from './learn.js';
+import { accuracySection } from './accuracy.js';
 
 const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
@@ -86,8 +87,22 @@ export function siteRow(site, day) {
     ...thermalLine(site, day),
     el('p', 'ol-facts', facts.join(' · ')),
     el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med lys vurdert${day.twilight ? ' (med skumring)' : ''}${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`),
-    ...takeoffLine(site));
+    ...takeoffLine(site), accuracyFold(site));
   return li;
+}
+
+/** «Hvor godt modellene har truffet her», lukket til den åpnes (public/accuracy.js). Startsted uten stasjon: fra Flylogg-id-en. */
+export function accuracyUrl(site) {
+  return site.kind === 'takeoff' && site.takeoff?.id
+    ? `api/v1/takeoffs/${encodeURIComponent(site.takeoff.id)}/verify`
+    : `api/v1/stations/${encodeURIComponent(site.station)}/verify-site`;
+}
+function accuracyFold(site) {
+  const d = el('details', 'ol-acc', null, el('summary', null, 'Hvor godt modellene har truffet her'));
+  d.addEventListener('toggle', () => {
+    if (d.open && !d.querySelector('.acc')) d.append(accuracySection(accuracyUrl(site), { heading: null }));
+  });
+  return d;
 }
 
 /** «fra A, B og C via <kreditering>», fra modellene i API-et. */

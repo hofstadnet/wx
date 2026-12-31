@@ -170,8 +170,19 @@ test('varselet: modellene stiplet oppå målt vind, og ingen varsel fra en annen
   await expect(box.locator('polyline.fc-1')).toHaveCount(1);
   await expect(box.locator('.fc-credit a')).toHaveText('Kilde A');
   await expect(box.locator('.fc-blend')).toContainText('vår egen modell');
-  await expect(box.locator('.fc-verify tbody tr')).toHaveCount(2);
-  await expect(box.locator('.fc-verify tbody tr').first()).toContainText('Modell B');
+  // Treffsikkerheten: best markert, for få timer grått, retning i grader, og valgene henter på nytt
+  const acc = box.locator('.acc');
+  await expect(acc.locator('.acc-verdict')).toHaveText('Best her: Modell B.');
+  await expect(acc.locator('tbody tr')).toHaveCount(3);
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('Modell B');
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('22°');
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('340');
+  await expect(acc.locator('tbody tr.acc-few')).toContainText('Modell C');
+  await acc.getByRole('button', { name: 'Hele året' }).click();
+  await expect(acc.locator('tbody tr.acc-best')).toContainText('1,8 m/s');
+  await acc.getByRole('button', { name: 'Samme dag' }).click();
+  await expect.poll(() => api.state.accAsked.at(-1)).toBe('/api/v1/stations/testfjell/verify-site?lead=0&season=all');
+  await expect(acc.getByRole('button', { name: 'Samme dag' })).toHaveAttribute('aria-pressed', 'true');
   await expect(box).toContainText('Modell, ikke måling');
   await page.evaluate(() => { location.hash = '#/stasjon/feilstasjon'; });
   await expect(box).toBeHidden();
@@ -277,6 +288,18 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
   await expect(rows.first()).toContainText('Feilfjellet');
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
+});
+
+test('flyværet: hvor godt modellene har truffet, hentet først når det åpnes', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  const rows = page.locator('#ol-list .ol-row');
+  await expect(rows).toHaveCount(3);
+  expect(api.state.accAsked).toEqual([]);
+  const fold = rows.first().locator('.ol-acc');
+  await fold.locator('summary').click();
+  await expect(fold.locator('.acc-verdict')).toHaveText('Best her: Modell B.');
+  await expect(fold.locator('tbody tr')).toHaveCount(3);
+  expect(api.state.accAsked).toEqual(['/api/v1/stations/testfjell/verify-site?lead=1&season=summer']);
 });
 
 test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og valget går til Konto', async ({ page, api }) => {
