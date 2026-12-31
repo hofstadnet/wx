@@ -2179,3 +2179,17 @@ test('tidsrommet på stasjonssiden står i adressen og huskes etter ny lasting, 
   await page.locator('#detail .ranges [data-h="24"]').click();
   await expect(page).toHaveURL(/#\/stasjon\/testfjell$/);
 });
+
+// Feil som et nytt forsøk kan rette, har «Prøv igjen» på alle sidene i Været, som stasjonslista og I dag
+test('Flyvær som ikke kan hentes, sier det med «Prøv igjen», og knappen henter på nytt', async ({ page, api }) => {
+  void api;
+  let fail = true;
+  await page.route('**/api/v1/outlook*', (r) => (fail ? r.fulfill({ status: 500, json: { error: 'nede' } }) : r.fallback()));
+  await page.goto('/flyvaer.html');
+  const status = page.locator('#ol-status');
+  await expect(status).toContainText('Flyværet kunne ikke hentes nå.');
+  fail = false;
+  await status.getByRole('button', { name: 'Prøv igjen' }).click();
+  await expect(status).not.toContainText('kunne ikke hentes');
+  await expect(page.locator('#ol-list > *').first()).toBeVisible();
+});
