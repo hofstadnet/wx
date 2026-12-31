@@ -5,10 +5,14 @@
 // - Varselet er det samme som på stasjonssiden (src/ahead.js), lagret en time per sted.
 // - Bare timer med dagslys ved stedet (hele timen mellom soloppgang og solnedgang), innenfor
 //   DAY_HOURS norsk tid, og ikke timer som har vært. score er null når ingen timer er igjen.
-// - En time er innenfor grensene når retningen er i en sektor (gul sektor teller halvt, også i svak vind), vinden er
+// - En time er innenfor grensene når retningen er i en sektor (gul sektor teller halvt), vinden er
 //   høyst WIND_MAX m/s, kastene høyst GUST_MAX og høyst GUST_SPREAD over vinden, det ikke regner, og skybasen er minst
 //   BASE_MARGIN m over stedet. Kast over GUST_MAX og høyst GUST_HARD teller halvt, som gul sektor. Mangler vind, retning,
 //   kast, nedbør eller skybase, er timen ukjent og teller som utenfor.
+// - Svak vind (høyst LIGHT_MS m/s) fra utenfor sektorene teller halvt, som gul sektor, og aldri helt: timen kan da
+//   bli «kan være vanskelig», aldri «kan passe». Prøvd mot turene sommeren 2024–2026 (beslutning 0024): retningen var
+//   grunnen på nesten 9 av 10 fløyne dager regelen sa nei til, de fleste med svak vind, og målt vind i timene som kan
+//   passe, ble ikke høyere.
 // - GUST_SPREAD er 6, ikke 3 (beslutning 0020): i varslene for dager det ble fløyet, lå kastene i snitt 4–6 m/s over
 //   vinden, like mye som andre dager. 6 holder de fleste dagene med målt sterk vind ute uten å stoppe flydagene.
 // - Rettingen for kjent feil gjør bare varselet strengere: har modellen varslet for lite vind eller kast ved stedet
@@ -21,7 +25,7 @@ import { sounding, OUTLOOK_S } from './sounding.js';
 import { thermalDay } from './thermal.js';
 import { modelName as contractName, defaultThermal, loadModels } from './models.js';
 
-export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200 };
+export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200, LIGHT_MS: 3 };
 export const DAY_HOURS = [10, 18]; // norsk tid, begge med
 /** Om timen som slutter ved t (ms, valid i varselet), er en av timene som vurderes: slutter mellom DAY_HOURS norsk tid. */
 export const inDayHours = (t) => { const h = osloOf(t).hour; return h >= DAY_HOURS[0] && h <= DAY_HOURS[1]; };
@@ -81,7 +85,7 @@ export function daylit(t, sun) {
 
 /**
  * Én time: { ok (0–1), why, soft } der why er det som stopper og soft det som gjør timen halv (kast mellom GUST_MAX og
- * GUST_HARD). Manglende felt gir «unknown» og ok 0.
+ * GUST_HARD, eller svak vind fra utenfor sektorene). Manglende felt gir «unknown» og ok 0.
  */
 export function hourFit(h, { sectors, elevation }) {
   const why = [], soft = [];
@@ -92,7 +96,9 @@ export function hourFit(h, { sectors, elevation }) {
   if (h.precip_mm != null && h.precip_mm >= LIMITS.RAIN_MM) why.push('rain');
   if (h.cloudbase_m != null && Number.isFinite(elevation) && h.cloudbase_m < elevation + LIMITS.BASE_MARGIN) why.push('base');
   if (!Number.isFinite(elevation) && !why.includes('base')) why.push('unknown');
-  const fit = h.dir_deg == null ? 0 : sectorFit(h.dir_deg, sectors);
+  let fit = h.dir_deg == null ? 0 : sectorFit(h.dir_deg, sectors);
+  // Svak vind fra feil kant: halvt, med retningen som grunn (beslutning 0024)
+  if (h.dir_deg != null && !fit && Number.isFinite(h.wind_ms) && h.wind_ms <= LIMITS.LIGHT_MS) { fit = 0.5; soft.push('dir'); }
   if (h.dir_deg != null && !fit) why.push('dir');
   if (miss && !why.includes('unknown')) why.push('unknown');
   return { ok: why.length ? 0 : soft.length ? Math.min(fit, 0.5) : fit, why, soft };

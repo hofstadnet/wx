@@ -40,10 +40,18 @@ test('timene er bare dagslys mellom 10 og 18 norsk tid de neste to døgnene, og 
 });
 
 test('vind utenfor retningene: passer trolig ikke, med grunnen', () => {
-  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90 }), {}, NOW));
+  // 4 m/s: over grensen for svak vind fra feil kant (LIMITS.LIGHT_MS)
+  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90, wind: 4 }), {}, NOW));
   assert.equal(v.state, 'no');
   assert.equal(v.reason, 'dir');
   assert.deepEqual(v.windows, []);
+});
+
+test('svak vind fra feil kant: «kan være vanskelig» med retningen som grunn, aldri «kan passe» (beslutning 0024)', () => {
+  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90, wind: 1.5, gust: 3 }), {}, NOW));
+  assert.equal(v.state, 'maybe');
+  assert.equal(v.reason, 'dir');
+  assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90, wind: 3.5, gust: 5 }), {}, NOW)).state, 'no');
 });
 
 test('gul sektor eller kast mellom 8 og 10 gir «kan være vanskelig», over 10 stopper', () => {
@@ -65,7 +73,7 @@ test('modellene uenige: halvparten gir «kan være vanskelig»', () => {
 
 test('to timer som passer er for lite til «kan passe»', () => {
   const ok = (h) => (h === 11 || h === 12 ? 240 : 90); // 13 og 14 norsk tid
-  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: ok }), {}, NOW));
+  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: ok, wind: 4 }), {}, NOW));
   assert.equal(v.state, 'maybe');
   assert.equal(v.windows[0].from, '2026-07-01T10:00:00Z');
   assert.equal(v.windows[0].to, '2026-07-01T12:00:00Z');
@@ -138,7 +146,7 @@ test('fitAt: et eget startsted får varselet fra nærmeste punkt og retningene f
   await db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, kind, active, done_to, back_to, added_at)
     VALUES ('st-naer', 61.02, 10, 300, 'station', 1, '2026-07-01', '2026-07-01', 0)`).run();
   const time = [], w = [], g = [], d = [], t = [], td = [], c = [], p = [];
-  for (let i = -24; i < 72; i++) { time.push(new Date(now + i * 3600e3).toISOString().slice(0, 16)); w.push(3); g.push(6); d.push(40); t.push(14); td.push(5); c.push(20); p.push(0); }
+  for (let i = -24; i < 72; i++) { time.push(new Date(now + i * 3600e3).toISOString().slice(0, 16)); w.push(4); g.push(6); d.push(40); t.push(14); td.push(5); c.push(20); p.push(0); }
   await db.prepare('INSERT INTO fc_ahead (point, at, data) VALUES (?1, ?2, ?3)').bind('st-naer', Math.floor(now / 1000) - 60,
     JSON.stringify({ time, models: { modell_a: { w, g, d, t, td, c, p } } })).run();
   const env = { FC_DB: db }, fetcher = async () => { throw new Error('skal ikke hentes'); };
