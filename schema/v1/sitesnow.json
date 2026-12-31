@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:sitesnow",
+  "title": "Kan det passe nå? for mange startsteder",
+  "description": "RPC sitesNow(takeoffs) / takeoffsNow(takeoffs): per startsted timen som kommer (now) og det samlede svaret som i sitefit (state, from, to), bare fra varsel som er lagret (høyst seks timer gammelt). now er dark når timen som kommer ikke er en flytime (mørkt eller utenfor day_hours). Steder uten retninger eller uten lagret varsel er ikke med. Et grunnlag for egen vurdering, aldri et klarsignal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "generated", "sites"],
+  "$defs": {
+    "state": { "enum": ["yes", "maybe", "no"] },
+    "time": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  },
+  "properties": {
+    "v": { "const": 1 },
+    "generated": { "$ref": "#/$defs/time" },
+    "sites": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["takeoff", "now", "state", "from", "to", "issued"],
+        "properties": {
+          "takeoff": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+          "now": { "enum": ["yes", "maybe", "no", "dark"] },
+          "state": { "$ref": "#/$defs/state" },
+          "from": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+          "to": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+          "issued": { "$ref": "#/$defs/time" }
+        }
+      }
+    }
+  }
+}

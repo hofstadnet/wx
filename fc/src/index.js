@@ -16,7 +16,7 @@ import { toHours, toVerify, modelName } from './contract.js';
 import { loadModels, modelApiId, thermalModels, defaultThermal, publicModels } from './models.js';
 import { ahead } from './ahead.js';
 import { buildOutlook, readOutlook, REFRESH_S, LIMITS } from './outlook.js';
-import { siteFit, fitAt } from './sitefit.js';
+import { siteFit, fitAt, sitesNow } from './sitefit.js';
 import { logFit, checkFit, importFitDays, fitTrack } from './fitlog.js';
 import { favoritesFit } from './favfit.js';
 import { sounding, checkThermal, thermalVerify, thermalRows } from './sounding.js';
@@ -147,6 +147,15 @@ export class FcApi extends WorkerEntrypoint {
     // Hvor godt svaret har truffet for alle stedene til nå (src/fitlog.js); feiler det, vises svaret uten
     try { fit.track = await fitTrack(this.env.FC_DB); } catch { /* uten */ }
     return fit;
+  }
+
+  /**
+   * «Kan det passe nå?» for mange startsteder i Flylogg på en gang (schema/v1/sitesnow.json), bare fra lagret varsel:
+   * timen som kommer og det samlede svaret per sted, til filteret i lista over flysteder. Høyst 100 steder.
+   */
+  async sitesNow(takeoffs) {
+    await ready(this.env.FC_DB);
+    return sitesNow(this.env, takeoffs);
   }
 
   /**

@@ -40,7 +40,7 @@ export function toAheadHours(p, data, at) {
 }
 
 /** Varselet for stasjonen, fra lageret eller hentet på nytt. [] når stasjonen ikke er et sted her (privat eller ukjent). */
-export async function ahead(env, station, { now = Date.now(), fetcher = fetch } = {}) {
+export async function ahead(env, station, { now = Date.now(), fetcher = fetch, offline = false } = {}) {
   const db = env.FC_DB;
   const p = await db.prepare('SELECT id, lat, lon, elevation_m FROM fc_points WHERE id = ? AND active = 1').bind(station).first();
   if (!p) return [];
@@ -51,6 +51,8 @@ export async function ahead(env, station, { now = Date.now(), fetcher = fetch } 
   const models = await allModels(env);
   const url = aheadUrl(p, models);
   const stale = () => (row && t - row.at < STALE_S ? toAheadHours(p, JSON.parse(row.data), row.at) : []);
+  // offline: bare det som er lagret (høyst STALE_S gammelt), uten henting og uten å bruke av budsjettet (sitesNow)
+  if (offline) return stale();
   if (!url || !models.length) return stale();
   if (!(await spend(db, aheadWeight(models), Number(env.FC_AHEAD_BUDGET) || AHEAD_BUDGET, now))) return stale();
   try {

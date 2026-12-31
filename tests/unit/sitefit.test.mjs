@@ -144,3 +144,29 @@ test('fitAt: et eget startsted får varselet fra nærmeste punkt og retningene f
   assert.equal(cleanSectors([{ from: 0, to: 400 }]), null);
   assert.deepEqual(cleanSectors([{ from: 10.4, to: 50, quality: 'x' }]), [{ from: 10, to: 50, quality: 'good' }]);
 });
+
+test('sitesNow: mange steder fra lagret varsel, uten henting, og timen som kommer', async () => {
+  const { sitesNow } = await import('../../fc/src/sitefit.js');
+  const nowSchema = ajv.compile(JSON.parse(readFileSync(new URL('../../schema/v1/sitesnow.json', import.meta.url))));
+  const db = await memoryD1(); await ensureSchema(db);
+  const now = Date.UTC(2026, 6, 1, 8);
+  for (const id of ['provestart', 'utenvarsel']) {
+    await db.prepare(`INSERT INTO fc_points (id, lat, lon, elevation_m, kind, active, done_to, back_to, added_at, site, sectors, takeoff, takeoff_name)
+      VALUES (?1, 61, 10, 500, 'takeoff', 1, '2026-07-01', '2026-07-01', 0, 'takeoff', ?2, ?3, 'Prøvestart')`).bind('to-' + id, JSON.stringify(SITE.sectors), id).run();
+  }
+  const time = [], w = [], g = [], d = [], t = [], td = [], c = [], p = [];
+  for (let i = -24; i < 72; i++) { time.push(new Date(now + i * 3600e3).toISOString().slice(0, 16)); w.push(3); g.push(6); d.push(230); t.push(14); td.push(5); c.push(20); p.push(0); }
+  // Lagret for tre timer siden: eldre enn en time, men brukes uten å hente på nytt
+  await db.prepare('INSERT INTO fc_ahead (point, at, data) VALUES (?1, ?2, ?3)').bind('to-provestart', Math.floor(now / 1000) - 3 * 3600,
+    JSON.stringify({ time, models: { modell_a: { w, g, d, t, td, c, p } } })).run();
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('skal ikke hentes'); };
+  try {
+    const r = await sitesNow({ FC_DB: db }, ['provestart', 'utenvarsel', 'ukjent', '../x'], { now });
+    assert.ok(nowSchema(r), JSON.stringify(nowSchema.errors));
+    assert.deepEqual(r.sites.map((x) => [x.takeoff, x.now, x.state]), [['provestart', 'yes', 'yes']]);
+    // Om natta er timen som kommer ikke en flytime
+    const night = await sitesNow({ FC_DB: db }, ['provestart'], { now: Date.UTC(2026, 6, 1, 0) });
+    assert.equal(night.sites[0]?.now, 'dark');
+  } finally { globalThis.fetch = orig; }
+});
