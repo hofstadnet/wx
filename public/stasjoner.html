@@ -31,53 +31,30 @@
     <p id="denied" class="quiet" hidden>Bare eieren kan styre stasjoner og kilder.</p>
     <section id="admin" hidden>
       <div id="collection">
-        <h2>Styr henting</h2>
-        <p>Gå til <a href="#station-heading">Stasjoner</a> eller <a href="#feed-heading">Kilder</a></p>
-        <p class="quiet">Velg én eller flere hentinger. En pause stopper nye forespørsler og beholder vanlig lagringstid for historikken.</p>
-        <fieldset id="fetch-controls" disabled>
-          <legend>Filtrer og velg hentinger</legend>
-          <div class="fetch-grid">
-            <label>Type<select id="fetch-kind"><option value="">Alle typer</option><option value="feeds">Værstasjoner</option><option value="cameras">Webkameraer</option></select></label>
-            <label>Leverandør<select id="fetch-provider"></select></label>
-            <label>Sted<select id="fetch-place"></select></label>
-            <label>Kategori<select id="fetch-group"></select></label>
-            <label>Status<select id="fetch-state"><option value="">Alle statuser</option><option value="on">På</option><option value="paused">På pause</option><option value="off">Av</option></select></label>
-            <label>Søk etter navn, måler eller ID<input id="fetch-search" type="search" autocomplete="off"></label>
+        <div class="col-head">
+          <div>
+            <h2>Henting</h2>
+            <p class="quiet">Slå av og på det vi henter, samlet per leverandør eller hver for seg. Det som alt er lagret, blir liggende med vanlig lagringstid.</p>
+            <p id="fetch-summary" class="col-sum" aria-live="polite"></p>
           </div>
-          <div class="fetch-row">
-            <label><input type="checkbox" id="fetch-all"> Velg alle treff</label>
-            <span id="fetch-count" aria-live="polite"></span>
-            <button type="button" id="fetch-clear">Nullstill</button>
-          </div>
-          <div class="fetch-row">
-            <button type="button" id="fetch-now" disabled aria-describedby="fetch-hint">Hent nå</button>
-            <span id="fetch-hint" class="quiet"></span>
-          </div>
-          <div class="fetch-row">
-            <select id="fetch-time" aria-label="Pauselengde">
-              <option value="-1">Til jeg starter igjen</option>
+          <button type="button" id="fetch-refresh">Oppdater</button>
+        </div>
+        <div class="col-tools">
+          <label class="col-find">Søk<input id="fetch-search" type="search" autocomplete="off" placeholder="Stasjon, kamera eller ID"></label>
+          <label>Når du slår av
+            <select id="fetch-time">
+              <option value="-1">Til jeg slår på igjen</option>
               <option value="3600">1 time</option><option value="21600">6 timer</option>
               <option value="86400">24 timer</option><option value="259200">3 døgn</option><option value="604800">7 døgn</option>
             </select>
-            <button type="button" id="fetch-pause">Sett på pause</button>
-            <button type="button" id="fetch-resume">Gjenoppta</button>
-          </div>
-          <details>
-            <summary>Endre kategori for valgte</summary>
-            <div class="fetch-row">
-              <label>Kategori<input id="fetch-label" maxlength="60" list="fetch-categories" autocomplete="off"></label>
-              <datalist id="fetch-categories"></datalist>
-              <button type="button" id="fetch-save">Lagre kategori</button>
-              <button type="button" id="fetch-remove">Fjern kategori</button>
-            </div>
-          </details>
-          <p id="fetch-msg" role="status">Henter oversikt …</p>
-          <img id="fetch-preview" alt="" hidden>
-          <div id="fetch-results"></div>
-          <button type="button" id="fetch-more" hidden>Vis flere</button>
-        </fieldset>
-        <button type="button" id="fetch-refresh">Oppdater oversikt</button>
+          </label>
+        </div>
+        <p id="fetch-msg" role="status">Henter oversikt …</p>
+        <img id="fetch-preview" alt="" hidden>
+        <div id="fetch-groups" class="src-grid"></div>
       </div>
+      <details class="setup">
+        <summary>Oppsett: stasjoner, kilder og skjema</summary>
       <h2 id="station-heading">Stasjoner</h2>
       <table id="station-list">
         <thead><tr><th>Stasjon</th><th>Område</th><th>Synlig for</th><th>Siste måling</th><th></th></tr></thead>
@@ -139,6 +116,7 @@
         <label><input name="enabled" type="checkbox"> Hent (bare med lov fra eieren av kilden)</label>
         <button>Lagre kilde</button>
       </form>
+      </details>
       <p id="admin-status" class="quiet" role="status"></p>
     </section>
   </main>

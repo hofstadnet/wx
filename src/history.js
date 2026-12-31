@@ -11,6 +11,7 @@
 // for alltid, aggregert med de samme reglene som kildene selv bruker for timeverdier.
 
 import { ensureSchema } from './schema.js';
+import { STATION_ON } from './schedule.js';
 import { authHeader, authUrl, authSpecs } from './auth.js';
 import { parseMeasurements } from './formats/measurements.js';
 import { parseElements } from './formats/elements.js';
@@ -278,7 +279,7 @@ export async function queueArchiveBackfill(db, auth, at = now()) {
   const { results } = await db.prepare(
     // Fra kildene (få rader), ikke fra alle stasjonene
     `SELECT DISTINCT s.id FROM feeds f JOIN stations s ON s.id = f.station
-      WHERE f.enabled = 1 AND f.auth = ? AND f.pause_until BETWEEN 0 AND ? AND s.source_ref >= 'measurements:' AND s.source_ref < 'measurements;'
+      WHERE f.enabled = 1 AND f.auth = ?1 AND f.pause_until BETWEEN 0 AND ?2 AND s.pause_until BETWEEN 0 AND ?2 AND s.source_ref >= 'measurements:' AND s.source_ref < 'measurements;'
         AND NOT EXISTS (SELECT 1 FROM backfill b WHERE b.station = s.id)`).bind(auth, at).all();
   const st = [];
   for (const { id } of results) {
@@ -316,7 +317,7 @@ export async function archiveBackfillJob(env, { fetcher = fetch, at = now() } = 
   await queueArchiveBackfill(db, cfg.auth, at);
   const b = await db.prepare(
     `SELECT b.station, b.start, b.stop, b.next, s.source_ref
-       FROM (SELECT DISTINCT station FROM feeds WHERE enabled = 1 AND auth = ? AND pause_until BETWEEN 0 AND ?) f
+       FROM (SELECT DISTINCT station FROM feeds f WHERE enabled = 1 AND auth = ?1 AND pause_until BETWEEN 0 AND ?2 AND ${STATION_ON('f', '?2')}) f
        JOIN stations s ON s.id = f.station
        JOIN backfill b ON b.station = s.id
       WHERE b.done = 0 AND b.tries < 5 AND s.source_ref >= 'measurements:' AND s.source_ref < 'measurements;'
@@ -376,10 +377,10 @@ export async function backfillJob(env, { fetcher = fetch, at = now() } = {}) {
   await queueBackfill(db, at);
   const { results: todo } = await db.prepare(
     `SELECT b.station, b.start, b.stop, b.next, b.tries, b.res, s.source_ref FROM backfill b JOIN stations s ON s.id = b.station
-      WHERE b.done = 0 AND b.tries < 5 AND s.source_ref >= 'elements:' AND s.source_ref < 'elements;'
-        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station IN ('*', s.id) AND f.enabled = 1 AND f.format = 'elements' AND f.pause_until BETWEEN 0 AND ?)
-        AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1 AND f.format = 'elements' AND f.pause_until NOT BETWEEN 0 AND ?)
-      ORDER BY b.prio DESC, b.start DESC, b.tries, b.station LIMIT ?`).bind(at, at, CALLS).all();
+      WHERE b.done = 0 AND b.tries < 5 AND s.source_ref >= 'elements:' AND s.source_ref < 'elements;' AND s.pause_until BETWEEN 0 AND ?1
+        AND EXISTS (SELECT 1 FROM feeds f WHERE f.station IN ('*', s.id) AND f.enabled = 1 AND f.format = 'elements' AND f.pause_until BETWEEN 0 AND ?1)
+        AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.station = s.id AND f.enabled = 1 AND f.format = 'elements' AND f.pause_until NOT BETWEEN 0 AND ?1)
+      ORDER BY b.prio DESC, b.start DESC, b.tries, b.station LIMIT ?2`).bind(at, CALLS).all();
   let calls = 0, hours = 0, errors = 0;
   for (const b of todo) {
     const from = b.next || b.start;
