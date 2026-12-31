@@ -58,6 +58,11 @@ Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato
 lagt til sist i listen tas med i kopien som pågår, uten at den startes på nytt. Kopiene er låst i 30 dager og slettes av R2 etter 36.
 For de siste 30 dagene kan Time Travel i D1 også brukes.
 
+Oppsettet (`sources`, `auth_keys`, `stations`, `feeds`, `areas`, `cameras` og `app_kv` uten tilstanden til jobbene) tas
+i tillegg hver natt fra kl. 02 UTC av `dailyJob`, under `daily/<dato>/` i samme bøtte og i samme format, med størrelse
+og sha-256 for hver del i manifestet. Det som legges inn for hånd, mister da høyst ett døgn, også når ukekopien er
+gammel. Dagskopiene er låst i 30 dager og slettes etter 35. Les en dagskopi tilbake med `daily: true` i kallene under.
+
 Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny tabell som ikke har et valg:
 
 | Valg | Tabeller | Ved gjenoppretting |

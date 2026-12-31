@@ -14,7 +14,7 @@ så Workeren ser de samme adressene som før. For at siden skal virke begge sted
   på en samlet side.
 - **Lagring i nettleseren:** alle nøkler begynner med `wx.`, så de ikke kolliderer med de andre sidene. Det som er
   lagret på wx.hofstad.net, følger ikke med til en annen adresse. Unntaket er favorittene (`wx.favorites`) og området
-  i Flyvær (`wx.flyvaerArea`), som følger personen gjennom Konto (`public/sync.js`, `api/konto/prefs`).
+  i Flyvær (`wx.flyvaerArea`), som følger personen gjennom Konto (`public/sync.js`, `api/konto/prefs`). Det som er om personen, står i `hn.lokalt.vaeret`, så den felles utloggingen sletter det.
 - **Videresendinger fra filene:** Cloudflare sender `flyvaer.html` videre til `/flyvaer` med en adresse fra roten. Det
   kan ikke siden styre, så den samlede siden legger stien foran slike `Location` når den sender svaret tilbake.
 - **Innlogging på den samlede siden:** app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en

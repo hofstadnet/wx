@@ -86,6 +86,12 @@ resource "cloudflare_r2_bucket_lock" "backup" {
       prefix    = "backup/"
       condition = { type = "Age", max_age_seconds = 30 * 86400 }
     },
+    {
+      id        = "daily-30-dager"
+      enabled   = true
+      prefix    = "daily/"
+      condition = { type = "Age", max_age_seconds = 30 * 86400 }
+    },
   ]
 }
 
@@ -103,6 +109,12 @@ resource "cloudflare_r2_bucket_lifecycle" "backup" {
       id                        = "backup-36-dager"
       enabled                   = true
       conditions                = { prefix = "backup/" }
+      delete_objects_transition = { condition = { type = "Age", max_age = 36 * 86400 } }
+    },
+    {
+      id                        = "daily-36-dager"
+      enabled                   = true
+      conditions                = { prefix = "daily/" }
       delete_objects_transition = { condition = { type = "Age", max_age = 36 * 86400 } }
     },
   ]

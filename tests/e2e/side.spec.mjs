@@ -488,6 +488,23 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
 });
 
+test('varselkartet: dagene heter etter datoen, så «I morgen» aldri står to ganger når dagens timer er over', async ({ page, api }) => {
+  void api;
+  // Første dag med timer (kl. 06–21 norsk tid) i det oppdiktede varselet, og klokka i siden sent kvelden før
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const loc = (ms) => { const q = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((y) => [y.type, y.value])); return { day: `${q.year}-${q.month}-${q.day}`, hour: +q.hour }; };
+  let ms = Math.floor(Date.now() / 3600e3) * 3600e3;
+  while (loc(ms).hour < 6 || loc(ms).hour > 21) ms += 3600e3;
+  await page.clock.setFixedTime(new Date(Date.parse(`${loc(ms).day}T12:00:00Z`) - 864e5 + 8.5 * 3600e3));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await expect(page.locator('#fc-days button').first()).toHaveText('I morgen');
+  const labels = await page.locator('#fc-days button').allTextContents();
+  expect(labels.filter((x) => x === 'I morgen')).toHaveLength(1);
+  expect(labels).not.toContain('I dag');
+});
+
 test('varselkartet: vindpiler fra samme kart og time, kan slås av, og et forsinket svar setter aldri kartet tilbake til en annen time', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -832,6 +849,27 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   expect(outside).toEqual([]);
 });
 
+// Prodklar-testen 31.12. (W-01): uten lagret liste og med feil fra tjenesten sto bare stripen øverst og en tom overskrift
+test('stasjonslista feiler uten lagret liste: beskjed med «Prøv igjen» der lista skulle stått, og ingen tom overskrift', async ({ page, api }) => {
+  api.set({ stationsFail: true });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Stasjonene kunne ikke hentes nå.');
+  await expect(page.locator('#groups h2')).toHaveCount(0);
+  api.set({ stationsFail: false });
+  await page.locator('#status').getByRole('button', { name: 'Prøv igjen' }).click();
+  await expect(page.locator('[data-id="testfjell"]').first()).toBeVisible();
+  await expect(page.locator('#status button')).toHaveCount(0);
+});
+
+test('stasjonssiden rett fra en lenke når lista feiler: beskjed med «Prøv igjen», ikke «Henter …» for alltid', async ({ page, api }) => {
+  api.set({ stationsFail: true });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail .detail-card')).toContainText('Stasjonen kunne ikke hentes nå.');
+  api.set({ stationsFail: false });
+  await page.locator('#detail .detail-card').getByRole('button', { name: 'Prøv igjen' }).click();
+  await expect(page.locator('#charts .chart-box').first()).toBeVisible();
+});
+
 test('uten svar fra kildene vises stasjonene likevel, som «annen»', async ({ page, api }) => {
   api.set({ sources: [] });
   await page.goto('/');
@@ -1156,20 +1194,29 @@ test('luftrommet fornyes når kartet står i ro, også etter at det større omr�
   await zoomToAirspace(page, { clock: true });
   await airspaceWideDone(page, api, { clock: true });
   await expect(page.locator('path.as-zone').first()).toBeAttached();
+  // Klokka flyttes i små steg (5 s) til notatet viser det som ventes, med litt ekte tid mellom stegene så svaret
+  // rekker fram: et stort hopp mens et kall går, utløser tidsavbruddet i get() (12 s) og ser ut som en feil hos tjenesten
+  const note = page.locator('#as-note');
+  const until = async (ok, max) => {
+    for (let t = 0; t < max && !(await ok()); t += 5e3) {
+      await page.clock.runFor(5e3);
+      await page.waitForTimeout(150);
+    }
+  };
   const n = api.state.airspaceAsked.length;
   await page.clock.runFor(8 * 60e3);
   expect(api.state.airspaceAsked.length).toBe(n);
-  await page.clock.runFor(3 * 60e3);
-  await expect.poll(() => api.state.airspaceAsked.length).toBeGreaterThan(n);
-  await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
+  await until(async () => api.state.airspaceAsked.length > n && /Oppdatert kl\./.test(await note.textContent()), 3 * 60e3);
+  expect(api.state.airspaceAsked.length).toBeGreaterThan(n);
+  await expect(note).toContainText('Oppdatert kl.');
   // Feiler tjenesten helt, står det som er tegnet, med tidspunktet, og det prøves igjen
   api.set({ airspaceDown: true });
-  await page.clock.runFor(11 * 60e3);
-  await expect(page.locator('#as-note')).toContainText('Kunne ikke oppdatere nå');
+  await until(async () => /Kunne ikke oppdatere nå/.test(await note.textContent()), 11 * 60e3);
+  await expect(note).toContainText('Kunne ikke oppdatere nå');
   await expect(page.locator('path.as-zone').first()).toBeAttached();
   api.set({ airspaceDown: false });
-  await page.clock.runFor(2 * 60e3);
-  await expect(page.locator('#as-note')).not.toContainText('Kunne ikke oppdatere');
+  await until(async () => !/Kunne ikke oppdatere/.test(await note.textContent()), 2 * 60e3);
+  await expect(note).not.toContainText('Kunne ikke oppdatere');
   await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
 });
 
@@ -1465,12 +1512,14 @@ test('webkamera: uten egne kameraer bare lenken til kamerakartet, og ingenting n
   await expect(page.locator('.cam-only-near')).toHaveCount(0);
 });
 
-test('Flylogg svarer ikke: siden sier at tilgangen ikke kan sjekkes, ikke at brukeren mangler tilgang', async ({ page, api }) => {
-  const down = { status: 503, json: { error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' } };
+test('Konto svarer ikke: siden sier at innloggingen ikke kan sjekkes, med «Prøv igjen», ikke at brukeren mangler tilgang', async ({ page, api }) => {
+  const down = { status: 503, json: { error: 'Får ikke sjekket innloggingen akkurat nå. Prøv igjen om litt', code: 'access_unavailable' } };
   await page.route('**/api/me', (r) => r.fulfill(down));
   await page.route('**/api/v1/stations*', (r) => r.fulfill(down));
   await page.goto('/');
-  await expect(page.locator('body')).toContainText('Kan ikke sjekke tilgangen akkurat nå');
+  await expect(page.locator('body')).toContainText('Får ikke sjekket innloggingen akkurat nå');
+  // Samme tekst og «Prøv igjen» som på I dag og i Konto (docs/like-funksjoner.md i account)
+  await expect(page.locator('#offline').getByRole('button', { name: 'Prøv igjen' })).toBeVisible();
   await expect(page.locator('#login-denied')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('hn_ingen_tilgang'))).toBeNull();
 });
@@ -2114,4 +2163,19 @@ test('lenkene til Kunnskap vises bare for dem som har tilgang dit', async ({ pag
   await expect(link).toHaveAttribute('href', '../kunnskap/#/leksjon/varsel');
   await page.goto('/termikk.html');
   await expect(page.getByRole('link', { name: 'Lær å lese soundingen' })).toHaveAttribute('href', '../kunnskap/#/leksjon/sounding');
+});
+
+// Like valg virker likt på alle sidene (docs/like-funksjoner.md i account): tidsrommet står i adressen, som perioden i
+// Flylogg og Status, og brødsmulene står over kortet som på stedssiden i Flylogg.
+test('tidsrommet på stasjonssiden står i adressen og huskes etter ny lasting, med brødsmuler over kortet', async ({ page, api }) => {
+  void api;
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail-crumbs a')).toHaveText('Stasjoner');
+  await expect(page.locator('#detail .ranges [data-h="24"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#detail .ranges [data-h="72"]').click();
+  await expect(page).toHaveURL(/#\/stasjon\/testfjell\?t=72$/);
+  await page.reload();
+  await expect(page.locator('#detail .ranges [data-h="72"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#detail .ranges [data-h="24"]').click();
+  await expect(page).toHaveURL(/#\/stasjon\/testfjell$/);
 });

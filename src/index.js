@@ -24,7 +24,7 @@ import { publicSources } from './sources.js';
 import { cameraImage, cameraMap, cameraJob, cameraArchiveJob, cameraShots, cameraShot, cameraNow } from './cameras.js';
 import { visionJob, visionTrial, visionResults, usage as visionUsage } from './vision.js';
 import { daytextJob, daytextTrial, usage as daytextUsage, daytextConf, areaFacts, areaLabel, daytextFor } from './daytext.js';
-import { stations, observations, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
+import { stations, observations, observationsMany, hours, stationsNear, stationVisible, stationShareable, putStation, putFeed, feeds, feedForTest, setFeedEnabled, deleteFeed, deleteStation, authKeyNames } from './api.js';
 import { collectFeed, harvest, testFeed } from './harvest.js';
 import { collection, updateCollection } from './collection.js';
 import { FORMATS } from './formats/index.js';
@@ -43,10 +43,11 @@ import { errorCode, errorKind, errorAt } from './errors.js';
 import { StationCache } from './stationcache.js';
 import { notifyJob } from './notify.js';
 import { fitAlertJob, latestNotice } from './fitalert.js';
+import { alertsFor } from './varsler.js';
 import { vapidKeys, saveSub, deleteSub } from './webpush.js';
 import { exportFor } from './eksport.js';
 import { lapseNear, toSeconds } from './lapse.js';
-import { backupJob, restore, listBackups } from './backup.js';
+import { backupJob, dailyJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, whenFree, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
@@ -89,7 +90,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Konto svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
   if (user.unavailable) {
     console.log(JSON.stringify({ job: 'access', error: 'access_unavailable' }));
-    return json({ error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' }, 503);
+    return json({ error: 'Får ikke sjekket innloggingen akkurat nå. Prøv igjen om litt', code: 'access_unavailable' }, 503);
   }
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req, env)) return json({ error: 'Ingen tilgang' }, 403);
@@ -118,6 +119,14 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       return jsonTagged(req, all, scope);
     }
     let m;
+    // Målingene for flere stasjoner i ett kall (vindgrafene i lista), høyst 20 stasjoner og to døgn: { id: [måling] }
+    if (req.method === 'GET' && path === '/api/v1/observations') {
+      const p = url.searchParams;
+      const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
+      const from = clampFrom(limitsOf(user), p.has('from') ? toUnix(p.get('from')) : to - 3 * 3600, Math.floor(Date.now() / 1000));
+      const ids = String(p.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean);
+      try { return json(await observationsMany(env.WX_DB, ids, from, to, { owner: viewerOf(user) })); } catch (e) { if (e instanceof RangeError) return json({ error: e.message }, 400); throw e; }
+    }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/stations\/([^/]+)\/observations$/))) {
       const p = url.searchParams;
       const to = p.has('to') ? toUnix(p.get('to')) : Math.floor(Date.now() / 1000);
@@ -158,11 +167,18 @@ async function handleApi(req, env, trace = traceFrom(null)) {
       if (m[1] === 'stations' && !(await stationVisible(env.WX_DB, id, viewer))) return json({ error: 'Ikke funnet' }, 404);
       if (!env.FC) return json({ error: 'Varslene er ikke slått på' }, 503);
       try {
+        const VERIFY_ROUNDS = 3;
+        // Alle stasjonene i svaret sjekkes, også når id-en er en stasjon (basis «station») og i hver nye runde: da
+        // kan nye stasjoner i nærheten komme med. Står det fortsatt en skjult igjen etter MAX_ROUNDS, gis ikke svaret.
         let r = await env.FC.siteVerify(id, { lead, season });
-        if (r && r.basis !== 'station') {
+        const skip = [];
+        for (let round = 0; r; round++) {
           const hidden = [];
-          for (const s of r.stations) if (!(await stationVisible(env.WX_DB, s.id, viewer))) hidden.push(s.id);
-          if (hidden.length) r = await env.FC.siteVerify(id, { lead, season, skip: hidden });
+          for (const s of r.stations || []) if (!(await stationVisible(env.WX_DB, s.id, viewer))) hidden.push(s.id);
+          if (!hidden.length) break;
+          if (r.basis === 'station' || round >= VERIFY_ROUNDS) { r = null; break; }
+          skip.push(...hidden);
+          r = await env.FC.siteVerify(id, { lead, season, skip });
         }
         return r ? json(r) : json({ error: 'Ikke funnet' }, 404);
       } catch (e) {
@@ -412,11 +428,12 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Gjenoppretting fra en kopi, til en tom database som standard. Med merge beholdes rader som finnes, og svaret skiller
     // rader som ble satt inn, like rader og konflikter (src/backup.js, docs/drift.md)
     if (req.method === 'POST' && path === '/api/admin/restore') {
-      const { date, after, merge } = await req.json();
+      const { date, after, merge, daily } = await req.json();
       if (!/^\d{4}-\d\d-\d\d$/.test(String(date))) return json({ error: 'ugyldig dato' }, 400);
-      if (after != null && !String(after).startsWith(`backup/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
+      // daily: dagskopien av oppsettet (daily/<dato>/) i stedet for ukekopien
+      if (after != null && !String(after).startsWith(`${daily === true ? 'daily' : 'backup'}/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
       try {
-        return json(await restore(env, date, { after: after ?? null, merge: merge === true }));
+        return json(await restore(env, date, { after: after ?? null, merge: merge === true, daily: daily === true }));
       } catch (e) {
         return json({ error: String(e?.message || e) }, 409);
       }
@@ -496,9 +513,16 @@ const produktJson = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 async function produkt(path, url, user, env, req) {
   const part = path.slice('/api/produkt/v1/'.length);
-  if (!['meny', 'kort', 'sok', 'eksport'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
-  if (user?.unavailable) return json({ error: 'Kan ikke sjekke tilgangen akkurat nå', code: 'access_unavailable' }, 503);
+  if (!['meny', 'kort', 'sok', 'eksport', 'varsler'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
+  if (user?.unavailable) return json({ error: 'Får ikke sjekket innloggingen akkurat nå. Prøv igjen om litt', code: 'access_unavailable' }, 503);
   if (part === 'meny') return produktJson(menu(user));
+  // Varsler i Konto (src/varsler.js): det som er aktuelt nå og antall enheter, bare for den innloggede
+  if (part === 'varsler') {
+    if (!user) return json({ error: 'Logg inn' }, 401);
+    const person = await personOf(env, user);
+    if (!person) return json({ error: 'Kan ikke sjekke kontoen akkurat nå, prøv igjen om litt' }, 503);
+    return produktJson(await alertsFor(env.WX_DB, person));
+  }
   // «Last ned alt ditt»: varslene i nettleseren (src/eksport.js). Uten innlogging eller Konto-id: ingen filer
   if (part === 'eksport') {
     if (!user) return json({ error: 'Logg inn' }, 401);
@@ -607,6 +631,8 @@ export default {
     }));
     // Hvert femte minutt: en hel kopi av Været tar da omtrent et døgn
     if (min % 5 === 3) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
+    // Dagskopien av oppsettet: forsøk hver time fra kl. 02 UTC til den er tatt (src/backup.js)
+    if (min === 23) ctx.waitUntil(runJob(env, 'backup_daily', () => dailyJob(env)));
     // Høyden for nye stasjoner uten høyde (veistasjoner), én gang i timen
     if (min === 17) ctx.waitUntil(runJob(env, 'elevation', () => elevationJob(env)));
     // Stedsnivåene (land, fylke, kommune) for stasjoner som ikke er slått opp, hvert tiende minutt
