@@ -138,8 +138,18 @@ export function createSync({ storage = globalThis.localStorage, fetcher = (...a)
 
 let shared = null;
 /** Én synkronisering per side. Hentes ved start, når nettet er tilbake og når siden vises igjen. */
+// Det som er om personen i nettleseren, meldt til den felles utloggingen (shell/v1/local.js i hofstadnet/account):
+// «Logg ut» på app.hofstad.net og i Konto sletter det før Access logger ut, så neste person på en delt PC ikke ser
+// favorittene, valgene eller den siste lista. Tema, visning og filtre er ikke om personen og blir stående.
+export const LOCAL_REGISTRY = 'hn.lokalt.vaeret';
+export const PERSONAL = [...Object.values(KEYS), META, 'wx.stations'];
+export function registerLocal(storage = globalThis.localStorage) {
+  try { storage.setItem(LOCAL_REGISTRY, JSON.stringify({ ls: PERSONAL, caches: [], idb: [] })); } catch { /* lagring av */ }
+}
+
 export function startSync(onChange) {
   if (shared || typeof window === 'undefined') return shared;
+  registerLocal();
   shared = createSync({ onChange });
   shared.pull({ force: true });
   window.addEventListener('online', () => shared.pull({ force: true }));
