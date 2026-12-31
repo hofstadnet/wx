@@ -2141,3 +2141,18 @@ test('lenkene til Kunnskap vises bare for dem som har tilgang dit', async ({ pag
   await page.goto('/termikk.html');
   await expect(page.getByRole('link', { name: 'Lær å lese soundingen' })).toHaveAttribute('href', '../kunnskap/#/leksjon/sounding');
 });
+
+// Like valg virker likt på alle sidene (docs/like-funksjoner.md i account): tidsrommet står i adressen, som perioden i
+// Flylogg og Status, og brødsmulene står over kortet som på stedssiden i Flylogg.
+test('tidsrommet på stasjonssiden står i adressen og huskes etter ny lasting, med brødsmuler over kortet', async ({ page, api }) => {
+  void api;
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail-crumbs a')).toHaveText('Stasjoner');
+  await expect(page.locator('#detail .ranges [data-h="24"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#detail .ranges [data-h="72"]').click();
+  await expect(page).toHaveURL(/#\/stasjon\/testfjell\?t=72$/);
+  await page.reload();
+  await expect(page.locator('#detail .ranges [data-h="72"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#detail .ranges [data-h="24"]').click();
+  await expect(page).toHaveURL(/#\/stasjon\/testfjell$/);
+});

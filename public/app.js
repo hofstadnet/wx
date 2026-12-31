@@ -59,6 +59,7 @@ let me = null; // svaret fra /api/me
 let triedAt = 0; // siste forsøk, også de som feilet, så tidsuret ikke prøver hvert tiende sekund uten dekning
 const spark = new Map(); // stasjon -> målinger siste SPARK_H timer
 let detailRange = { hours: 24 };
+const RANGE_HOURS = [3, 12, 24, 72, 168];
 let here = null; // posisjonen, bare i minnet og bare etter ja fra brukeren
 let query = '';
 
@@ -587,11 +588,19 @@ function askPosition(auto = false) {
 // --- Stasjonssiden ---
 
 function renderDetail(id, { load = true } = {}) {
+  { const h = route().hours ?? 24; if (detailRange.from == null && detailRange.hours !== h) detailRange = { hours: h }; }
   // Adressen kan ha id eller ID-en som vises (display_id)
   const s = stations.find((x) => x.id === id) || stations.find((x) => shownId(x) === id);
   // På stasjonssiden står de andre målerne på samme sted under tallene, med lenke til sine egne grafer
   const view = withMates(s);
   const sec = $('#detail');
+  // Brødsmulene: Stasjoner › land › fylke › kommune, det som er kjent
+  const crumbs = $('#detail-crumbs');
+  if (crumbs) {
+    const home = el('a', null, 'Stasjoner'); home.href = '#/';
+    const c = s ? countryOf(s) : null;
+    crumbs.replaceChildren(home, ...[c && COUNTRIES[c], s && countyOf(s), typeof s?.municipality === 'string' ? s.municipality.trim() : null].filter(Boolean).map((t) => el('span', null, t)));
+  }
   $('.detail-card', sec).replaceChildren(s ? card(view, ctx, { big: true, link: false }) : el('p', null, stations.length ? 'Fant ikke stasjonen.' : 'Henter …'));
   for (const b of sec.querySelectorAll('.ranges button')) b.setAttribute('aria-pressed', String(Number(b.dataset.h) === detailRange.hours));
   // Ukjent stasjon: grafer, tabell, varsel og startsteder fra forrige stasjon skjules (style.css #detail.missing)
@@ -1281,7 +1290,12 @@ for (const a of document.querySelectorAll('.nav a[data-view="list"], .nav a[data
 function route() {
   const h = location.hash;
   let m;
-  if ((m = h.match(/^#\/stasjon\/([^/]+)$/))) return { view: 'detail', id: decodeURIComponent(m[1]) };
+  // Tidsrommet står i adressen (#/stasjon/<id>?t=72), som periodene i Flylogg og Status, så det er det samme etter ny
+  // lasting og i en lenke. 24 t er standard og står ikke i adressen.
+  if ((m = h.match(/^#\/stasjon\/([^/?]+)(?:\?(.*))?$/))) {
+    const t = Number(new URLSearchParams(m[2] || '').get('t'));
+    return { view: 'detail', id: decodeURIComponent(m[1]), hours: RANGE_HOURS.includes(t) ? t : 24 };
+  }
   if (h === '#/kart') return { view: 'map' };
   if (h === '#/om') return { view: 'about' };
   if (h === '#/kilder') return { view: 'sources' };
@@ -1323,7 +1337,13 @@ window.addEventListener('hashchange', () => {
   const menu = $('.menu'); if (menu) menu.open = false;
 });
 for (const b of document.querySelectorAll('#detail .ranges button')) {
-  b.addEventListener('click', () => { detailRange = { hours: Number(b.dataset.h) }; const r = route(); if (r.id) renderDetail(r.id); });
+  b.addEventListener('click', () => {
+    const hours = Number(b.dataset.h), r = route();
+    detailRange = { hours };
+    if (!r.id) return;
+    history.replaceState(history.state, '', `#/stasjon/${encodeURIComponent(r.id)}${hours === 24 ? '' : '?t=' + hours}`);
+    renderDetail(r.id);
+  });
 }
 $('#custom-range').addEventListener('submit', (e) => {
   e.preventDefault();
