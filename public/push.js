@@ -116,8 +116,15 @@ async function turnOn() {
   await show();
 }
 
-/** Kalles når valget kan ha endret seg på en annen enhet (sync.js). */
-export function alertChanged() { if (me) show(); }
+/**
+ * Kalles når valget kan ha endret seg på en annen enhet eller i Konto › Innstillinger › Varsler (sync.js). Er det slått
+ * av der, sier denne enheten opp abonnementet, som når det slås av her.
+ */
+export async function alertChanged() {
+  if (!me) return;
+  await show();
+  if (!readOn()) await unsubscribe();
+}
 
 /** onMe får svaret fra api/me, så siden slipper å hente det to ganger. */
 export function setupAlert({ onMe = () => {} } = {}) {
@@ -136,7 +143,9 @@ export function setupAlert({ onMe = () => {} } = {}) {
       $(`#ol-alert-${k}`)?.addEventListener('change', (e) => write({ [k]: e.target.value ? Number(e.target.value) : undefined }));
     }
     const sub = await show();
-    // Abonnementet sendes på nytt ved hvert besøk, så det står riktig også etter en ny nøkkel eller en ny adresse
+    // Abonnementet sendes på nytt ved hvert besøk, så det står riktig også etter en ny nøkkel eller en ny adresse.
+    // Slått av et annet sted: enheten sier opp abonnementet.
     if (sub && readOn()) subscribe().catch(() => {});
+    else if (!readOn()) unsubscribe().catch(() => {});
   }).catch(() => {});
 }
