@@ -488,6 +488,23 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
 });
 
+test('varselkartet: dagene heter etter datoen, så «I morgen» aldri står to ganger når dagens timer er over', async ({ page, api }) => {
+  void api;
+  // Første dag med timer (kl. 06–21 norsk tid) i det oppdiktede varselet, og klokka i siden sent kvelden før
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const loc = (ms) => { const q = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((y) => [y.type, y.value])); return { day: `${q.year}-${q.month}-${q.day}`, hour: +q.hour }; };
+  let ms = Math.floor(Date.now() / 3600e3) * 3600e3;
+  while (loc(ms).hour < 6 || loc(ms).hour > 21) ms += 3600e3;
+  await page.clock.setFixedTime(new Date(Date.parse(`${loc(ms).day}T12:00:00Z`) - 864e5 + 8.5 * 3600e3));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await expect(page.locator('#fc-days button').first()).toHaveText('I morgen');
+  const labels = await page.locator('#fc-days button').allTextContents();
+  expect(labels.filter((x) => x === 'I morgen')).toHaveLength(1);
+  expect(labels).not.toContain('I dag');
+});
+
 test('varselkartet: vindpiler fra samme kart og time, kan slås av, og et forsinket svar setter aldri kartet tilbake til en annen time', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
