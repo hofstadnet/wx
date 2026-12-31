@@ -212,7 +212,9 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     }
     // Varselkartene fra modellfilene (src/gridmaps.js): ett rutenett per modell og time, under /api/v1/overlay/ som flisene
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/grid\/([a-z0-9-]{1,30})\/(\d{4}-\d{2}-\d{2}T\d{2}:00:00Z)\.bin$/))) {
-      return (await gridStep(env, m[1], m[2], { until: forecastUntil(limitsOf(user)) })) || json({ error: 'Ikke funnet' }, 404);
+      // r: kjøringen siden har i lista. Er den byttet, svarer vi 404, så siden henter lista på nytt i stedet for å vise
+      // timen fra en annen kjøring under den gamle adressen (som nettleseren holder i en time)
+      return (await gridStep(env, m[1], m[2], { until: forecastUntil(limitsOf(user)), run: url.searchParams.get('r') })) || json({ error: 'Ikke funnet' }, 404);
     }
     if (req.method === 'GET' && (m = path.match(/^\/api\/v1\/overlay\/fields\/([a-z0-9-]{1,20})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/))) {
       try {

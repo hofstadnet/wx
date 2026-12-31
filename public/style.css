@@ -812,6 +812,7 @@ body.split #map { height: 100%; }
 .ov-legend { display: flex; gap: 2px; margin-top: 2px; }
 .ov-lg { flex: 1; display: grid; gap: 2px; min-width: 0; font-size: 10px; color: var(--soft); text-align: center; white-space: nowrap; }
 .ov-lg i { display: block; height: 6px; background: var(--c); }
+.ov-lg.ov-lg-arrow { flex: none; align-self: end; padding-left: 6px; color: var(--text); }
 .ov-lg:first-child i { border-radius: 3px 0 0 3px; }
 .ov-lg:last-child i { border-radius: 0 3px 3px 0; }
 .ov-credit { margin: 0; font-size: 11px; color: var(--soft); }
@@ -980,6 +981,10 @@ body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) 
 @media (min-width: 861px) { body.hn-has-side > .app-foot { max-width: 1180px; } }
 :root:not([data-theme="dark"]) .fc-on .grid-layer { mix-blend-mode: multiply; }
 .leaflet-image-layer.grid-layer { image-rendering: auto; }
+/* Vindpilene (setArrows i map.js): over fargekartene, under markørene, i full styrke */
+.leaflet-pane.ar-pane { z-index: 450; pointer-events: none; }
+.fc-on .ov-layer.ar-layer, :root[data-theme="dark"] .fc-on .ov-layer.ar-layer, :root:not([data-theme="dark"]) .fc-on .ov-layer.ar-layer { mix-blend-mode: normal; filter: none; }
+.fc-on .ar-layer .leaflet-tile-container { opacity: 1; }
 #fc-map-note:empty { display: none; }
 
 /* Startstedene ved stasjonen, øverst på stasjonssiden, med lenke til stedssiden i Flylogg */

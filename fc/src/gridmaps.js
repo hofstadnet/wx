@@ -24,6 +24,9 @@ export const FIELDS = [
   { id: 'temp', offset: -50, scale: 0.5 },
   { id: 'sky', offset: 0, scale: 0.5 },
   { id: 'nedbor', offset: 0, scale: 0.05 },
+  // Hvor vinden kommer fra (0–358°, 2° per trinn), fra samme komponenter og time som vindstyrken. Sist, så filer
+  // laget før feltet kom, leses som før (siden finner feltene etter id i manifestet).
+  { id: 'retning', offset: 0, scale: 2 },
 ];
 const PREFIX = 'grid/';
 const MAX_STEPS = 3; // per modell og kjøring av jobben
@@ -126,7 +129,12 @@ export function pack(values) {
 export function compute(src, msgs, step, prev) {
   const F = src.fields, got = {}, get = (f) => { const m = f && pick(msgs, f); return m ? conv(crop(m), f) : null; };
   const u = get(F.u), v = get(F.v);
-  if (u && v) got.vind = u.map((x, i) => Math.hypot(x, v[i]));
+  if (u && v) {
+    got.vind = u.map((x, i) => Math.hypot(x, v[i]));
+    // Retningen vinden kommer fra (meteorologisk), som 0–360. Uten vind er retningen udefinert og mangler (255).
+    // Rutenettet er lengde/bredde, så komponentene følger øst og nord.
+    got.retning = u.map((x, i) => (Math.hypot(x, v[i]) < 0.2 ? NaN : ((Math.atan2(-x, -v[i]) * 180) / Math.PI + 360) % 360));
+  }
   // Kast er maks siden forrige steg og mangler ved start (bare nuller)
   if (F.gust) { const g = get(F.gust); got.kast = g && g.some((x) => x > 0) ? g : null; }
   if (F.temp) got.temp = get(F.temp);
@@ -151,7 +159,7 @@ export function manifest(src, run, steps) {
   return {
     id: src.id, label: src.label, credit: src.credit || src.label, credit_url: https(src.credit_url) ? src.credit_url : null,
     run: `${run}:00:00Z`, grid: { n: BOX.n, w: BOX.w, d: BOX.d, ni: NI, nj: NJ }, fields: FIELDS,
-    have: Object.keys({ ...(src.fields.u && src.fields.v ? { vind: 1 } : {}), ...(src.fields.gust ? { kast: 1 } : {}), ...(src.fields.temp ? { temp: 1 } : {}),
+    have: Object.keys({ ...(src.fields.u && src.fields.v ? { vind: 1, retning: 1 } : {}), ...(src.fields.gust ? { kast: 1 } : {}), ...(src.fields.temp ? { temp: 1 } : {}),
       ...(src.fields.cloud ? { sky: 1 } : {}), ...(src.fields.precip ? { nedbor: 1 } : {}) }),
     steps: steps.map((s) => ({ step: s, valid: new Date(Date.parse(`${run}:00:00Z`) + s * 3600e3).toISOString().replace('.000Z', 'Z') })),
   };
