@@ -117,3 +117,20 @@ a.cam-row:hover { background: var(--surface-3); }
 .cam-tl-chips { display: flex; gap: 6px; }
 .cam-tl-chip { padding: 4px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .cam-tl-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #0b1a10); }
+
+/* «Del bilde» og panelet under det store bildet. Står her (ikke bare i style.css), så knappene ser like ut også i
+   vinduet oppå «I dag» på den samlede siden, der style.css ikke lastes. Samme utseende som knappene i Været. */
+.snap-btn { display: inline-flex; align-items: center; gap: 6px; }
+.snap-btn svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.snap-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); border-color: transparent; }
+.cam-dialog .chip-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--rule);
+  border-radius: 999px; background: var(--surface-2, var(--surface)); color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; }
+.cam-dialog .chip-btn:hover { background: var(--surface-3); color: var(--ink); }
+.cam-dialog .chip-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.cam-dialog .snap-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
+.cam-dialog .snap-inline { margin: 8px 0 0; padding: 10px 12px; background: var(--surface-2, var(--surface)); border: 1px solid var(--rule); border-radius: 12px; }
+.cam-dialog .snap-status { margin: 0 0 8px; min-height: 1.4em; font-size: 14px; color: var(--ink); }
+.cam-dialog .snap-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.cam-dialog .snap-acts .snap-alt { border-style: dashed; }
+.cam-dialog .cam-share-panel .quiet { margin: 0; font-size: 13px; color: var(--soft); }

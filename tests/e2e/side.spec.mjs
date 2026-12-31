@@ -114,6 +114,35 @@ test('utlogget: forsiden vises og ingen lagrede målinger blir liggende', async 
   expect(await page.evaluate(() => localStorage.getItem('wx.stations'))).toBe('null');
 });
 
+test('bakgrunnen velges i «Lag og filtre»: Kart eller Flyfoto, som i Flylogg, og valget huskes', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await page.locator('#lp-btn').click();
+  const bg = page.locator('#lp-bg');
+  await expect(bg).toBeVisible();
+  await expect(bg.locator('[data-bg="map"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.map-credit')).toContainText('Testkart');
+  await bg.locator('[data-bg="photo"]').click();
+  await expect(bg.locator('[data-bg="photo"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#map .photo-tiles img').first()).toHaveAttribute('src', /api\/v1\/basemap\/photo\/\d+\/\d+\/\d+\.png$/);
+  await expect(page.locator('#map .topo-tiles')).toHaveCount(0);
+  await expect(page.locator('.map-credit')).toContainText('Testfoto');
+  await expect(page.locator('.map-credit')).not.toContainText('Testkart');
+  await page.reload();
+  await expect(page.locator('#map .photo-tiles')).toHaveCount(1);
+  await page.locator('#lp-btn').click();
+  await page.locator('#lp-bg [data-bg="map"]').click();
+  await expect(page.locator('#map .topo-tiles')).toHaveCount(1);
+  await expect(page.locator('#map .photo-tiles')).toHaveCount(0);
+});
+
+test('uten flyfoto i oppsettet vises ikke valget av bakgrunn', async ({ page, api }) => {
+  await page.route('**/api/v1/basemap', (r) => r.fulfill({ json: { layers: [{ credit: 'Testkart', credit_url: null, min_zoom: 0, max_zoom: 17 }] } }));
+  await page.goto('/#/kart');
+  await page.locator('#lp-btn').click();
+  await expect(page.locator('#lp-country')).toBeVisible();
+  await expect(page.locator('#lp-bg')).toBeHidden();
+});
+
 test('kildene og landet kan velges på kartet, og valget gjelder også lista', async ({ page, api }) => {
   await page.goto('/#/kart');
   await page.locator('#lp-btn').click();

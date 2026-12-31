@@ -36,7 +36,7 @@ export const SOURCES = [
 export const BASEMAP = { layers: [
   { credit: 'Testkart', credit_url: 'https://kart.example.invalid/', min_zoom: 0, max_zoom: 17 },
   { credit: 'Reservekart', credit_url: null, min_zoom: 0, max_zoom: 17 },
-] };
+], photo: { credit: 'Testfoto', credit_url: 'https://foto.example.invalid/', max_zoom: 19 } };
 /** Oppdiktede kamerabilder (tegnet, ingen ekte steder). */
 const CAM = { 'kam-a': readFileSync(new URL('./kamera-a.jpg', import.meta.url)), 'kam-b': readFileSync(new URL('./kamera-b.jpg', import.meta.url)) };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
