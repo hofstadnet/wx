@@ -716,12 +716,13 @@ const passesCount = () => stations.filter((s) => passes(s, filter) || favShown(s
 const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 'temp' || m === 'fc' ? m : m === 'thermal' && overlay.info?.days?.length ? 'thermal' : 'wind'; };
 
 // Kartlaget med termikk fra en ekstern kilde: dagene og timene hentes høyst hvert 10. minutt
-const overlay = { info: null, at: 0, day: 0, hour: 14 };
-async function loadOverlay() {
-  if (Date.now() - overlay.at < 10 * 60e3) return overlay.info;
+// Et kall som er i gang, deles (overlay.p): et nytt kall til renderMap mens det første venter, får samme svar, ikke null.
+const overlay = { info: null, at: 0, p: null, day: 0, hour: 14 };
+function loadOverlay() {
+  if (Date.now() - overlay.at < 10 * 60e3 && overlay.p) return overlay.p;
   overlay.at = Date.now();
-  try { const i = await get('api/v1/overlay'); overlay.info = i && i.enabled ? i : null; } catch { overlay.info = null; }
-  return overlay.info;
+  overlay.p = get('api/v1/overlay').then((i) => (overlay.info = i && i.enabled ? i : null), () => (overlay.info = null));
+  return overlay.p;
 }
 // Kildene for lagene på kartet, til panelet «Kilder» (mapSrc i map.js)
 const mapSrcSet = (k, v) => { import('./map.js').then((m) => { m.mapSrc[k] = v; }).catch(() => {}); };
@@ -773,12 +774,14 @@ $('#ov-hour').addEventListener('input', (e) => {
 });
 // Varselet på kartet (GET /api/v1/forecast-area): én modell, for stasjonene i utsnittet, dag og time valgt i panelet.
 // Hentes når kartet flyttes (høyst ett kall per utsnitt og modell hvert 10. minutt), og merkene viser varslet vind.
-const fcView = { model: null, day: null, hour: 14, data: null, key: '', at: 0, busy: null, play: null, fields: null, fieldsAt: 0, field: store.get('wx.fcField', 'vind'), arrows: store.get('wx.fcArrows', true) !== false };
-async function loadFields() {
-  if (Date.now() - fcView.fieldsAt < 10 * 60e3) return fcView.fields;
+// Kall som er i gang, deles (busy, fieldsP): kommer et nytt kall til renderMap før svaret, venter det på samme svar i
+// stedet for å tegne panelet uten varsel (da sto det bare modellene fra kartet, og merkene manglet til neste tegning).
+const fcView = { model: null, day: null, hour: 14, data: null, key: '', at: 0, busy: null, play: null, fields: null, fieldsAt: 0, fieldsP: null, field: store.get('wx.fcField', 'vind'), arrows: store.get('wx.fcArrows', true) !== false };
+function loadFields() {
+  if (Date.now() - fcView.fieldsAt < 10 * 60e3 && fcView.fieldsP) return fcView.fieldsP;
   fcView.fieldsAt = Date.now();
-  try { const f = await get('api/v1/fields'); fcView.fields = f && f.enabled ? f : null; } catch { fcView.fields = null; }
-  return fcView.fields;
+  fcView.fieldsP = get('api/v1/fields').then((f) => (fcView.fields = f && f.enabled ? f : null), () => (fcView.fields = null));
+  return fcView.fieldsP;
 }
 // Kartene fra modellfilene (src/gridmaps.js): rutenettet for én modell, kjøring og time, holdt i minnet. Kjøringen er
 // med i nøkkelen og adressen (?r=), så en ny kjøring aldri vises med et gammelt rutenett, heller ikke fra nettleserens
@@ -902,17 +905,23 @@ async function loadFc() {
   const b = mapBbox();
   if (!b) return null;
   const key = `${b.join(',')}|${fcView.model || ''}`;
-  if (key === fcView.key && Date.now() - fcView.at < 10 * 60e3) return fcView.data;
+  if (key === fcView.key && Date.now() - fcView.at < 10 * 60e3) return fcView.busy || fcView.data;
   fcView.key = key; fcView.at = Date.now();
   const q = new URLSearchParams({ bbox: b.join(',') });
   if (fcView.model) q.set('model', fcView.model);
-  // Et svar for et utsnitt eller en modell som er byttet mens kallet gikk, brukes ikke
-  let d = null, err = null;
-  try { d = await get(`api/v1/forecast-area?${q}`); } catch (e) { err = e; }
-  if (fcView.key !== key) return fcView.data;
-  fcView.data = d;
-  $('#fc-note').textContent = !err ? '' : err instanceof HttpError && err.status === 400 ? 'Zoom inn for å se varselet.' : 'Varselet kunne ikke hentes nå.';
-  return fcView.data;
+  const p = (async () => {
+    // Et svar for et utsnitt eller en modell som er byttet mens kallet gikk, brukes ikke
+    let d = null, err = null;
+    try { d = await get(`api/v1/forecast-area?${q}`); } catch (e) { err = e; }
+    if (fcView.key !== key) return fcView.data;
+    fcView.data = d;
+    // Et kall som feilet, prøves igjen ved neste tegning (oppdateringen hvert minutt), ikke først om 10 minutter
+    if (err) fcView.at = 0;
+    $('#fc-note').textContent = !err ? '' : err instanceof HttpError && err.status === 400 ? 'Zoom inn for å se varselet.' : 'Varselet kunne ikke hentes nå.';
+    return fcView.data;
+  })();
+  fcView.busy = p;
+  try { return await p; } finally { if (fcView.busy === p) fcView.busy = null; }
 }
 /** Panelet for varselet, og stasjonene med varslet vind for timen som «siste måling» (for merkene). */
 function renderFcBar(list) {

@@ -1139,15 +1139,22 @@ test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunn
   await expect(page.locator('path.as-zone')).toHaveCount(5);
 });
 
+// Klokka i små steg: én lang runFor kan løpe forbi tidsgrensen for et kall (AbortSignal.timeout i lib.js) før
+// svaret er lest, og da ser det ut som tjenesten feilet. Mellom stegene får nettleseren lese svarene.
+async function stepClock(page, ms) {
+  for (let t = 0; t < ms; t += 5e3) await page.clock.runFor(Math.min(5e3, ms - t));
+}
+
 // Codex-vurderingen 30.12. (F02): lyktes utsnittet og feilet det større området i bakgrunnen, ble kartet stående med det
 // første svaret så lenge det sto i ro. Nå hentes det på nytt etter 10 minutter, og feiler det, vises det forrige med
 // tidspunktet det ble hentet.
 test('luftrommet fornyes når kartet står i ro, også etter at det større området feilet', async ({ page, api }) => {
   await page.clock.install({ time: Date.UTC(2026, 6, 15, 10, 0) });
-  // Bare kallet for det større området feiler: det dekker kallet før
+  // Bare kallet for det større området feiler, målt mot det første utsnittet og ikke mot kallet før: siden kan spørre om utsnittet og det større området i
+  // vilkårlig rekkefølge når oppdateringen hvert minutt og fornyelsen treffer samtidig
   const wider = (asked) => {
-    const a = asked.slice(-2).map((k) => k.split(',').map(Number));
-    return a.length === 2 && a[1][0] < a[0][0] && a[1][2] > a[0][2];
+    const [a, b] = [asked[0], asked.at(-1)].map((k) => k.split(',').map(Number));
+    return b[0] < a[0] && b[2] > a[2];
   };
   api.set({ airspaceDown: wider });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));
@@ -1157,18 +1164,18 @@ test('luftrommet fornyes når kartet står i ro, også etter at det større omr�
   await airspaceWideDone(page, api, { clock: true });
   await expect(page.locator('path.as-zone').first()).toBeAttached();
   const n = api.state.airspaceAsked.length;
-  await page.clock.runFor(8 * 60e3);
+  await stepClock(page, 8 * 60e3);
   expect(api.state.airspaceAsked.length).toBe(n);
-  await page.clock.runFor(3 * 60e3);
+  await stepClock(page, 3 * 60e3);
   await expect.poll(() => api.state.airspaceAsked.length).toBeGreaterThan(n);
   await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
   // Feiler tjenesten helt, står det som er tegnet, med tidspunktet, og det prøves igjen
   api.set({ airspaceDown: true });
-  await page.clock.runFor(11 * 60e3);
+  await stepClock(page, 11 * 60e3);
   await expect(page.locator('#as-note')).toContainText('Kunne ikke oppdatere nå');
   await expect(page.locator('path.as-zone').first()).toBeAttached();
   api.set({ airspaceDown: false });
-  await page.clock.runFor(2 * 60e3);
+  await stepClock(page, 2 * 60e3);
   await expect(page.locator('#as-note')).not.toContainText('Kunne ikke oppdatere');
   await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
 });

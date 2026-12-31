@@ -82,26 +82,26 @@ test('samlet bryter, sted, én stasjon og alle treff sender bare det som endres'
   await b.getByRole('switch', { name: 'Hent alt fra Kilde B' }).click();
   await expect(b.locator('.hl-pill')).toHaveText('Av');
   await expect(b).toHaveClass(/is-off/);
-  expect(writes.at(-1)).toEqual({ seconds: -1, items: ['c:vei-1', 'f:kb-1', 'f:kb-2'] });
+  await expect.poll(() => writes.at(-1)).toEqual({ seconds: -1, items: ['c:vei-1', 'f:kb-1', 'f:kb-2'] });
 
   const own = card(page, 'Egne stasjoner og kameraer');
   await page.locator('#fetch-time').selectOption('86400');
   await own.getByRole('switch', { name: 'Hent alt på Testmasten' }).click();
-  expect(writes.at(-1)).toEqual({ seconds: 86400, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
+  await expect.poll(() => writes.at(-1)).toEqual({ seconds: 86400, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
   await expect(own.getByRole('switch', { name: 'Hent Testmasten (Måler A)' })).not.toBeChecked();
   await own.getByRole('switch', { name: 'Hent bilder fra Testmasten mot sør' }).click();
-  expect(writes.at(-1)).toEqual({ seconds: 0, items: ['c:kam-2'] });
+  await expect.poll(() => writes.at(-1)).toEqual({ seconds: 0, items: ['c:kam-2'] });
 
   const a = card(page, 'Kilde A');
   await a.getByRole('searchbox', { name: 'Søk i Kilde A' }).fill('Testtopp 1');
   await expect(a.locator('.src-body > .it-wrap')).toHaveCount(10);
   await expect(a.locator('.src-bulk .quiet')).toHaveText('Treff: 10 stasjoner');
   await a.getByRole('button', { name: 'Slå av alle treff' }).click();
-  expect(writes.at(-1).items).toHaveLength(10);
+  await expect.poll(() => writes.at(-1).items).toHaveLength(10);
   await expect(a.locator('.src-note')).toHaveText('10 stasjoner er slått av hver for seg.');
   await expect(a.getByRole('switch', { name: 'Hent alt fra Kilde A' })).toBeChecked();
   await a.getByRole('switch', { name: 'Hent Testtopp 10' }).click();
-  expect(writes.at(-1)).toEqual({ seconds: 0, items: ['s:ka-10'] });
+  await expect.poll(() => writes.at(-1)).toEqual({ seconds: 0, items: ['s:ka-10'] });
 });
 
 test('søket øverst viser bare kortene med treff, og Hent nå gjelder én henting med ventetid', async ({ page, api }) => {
@@ -137,7 +137,7 @@ test('stedet gjelder alt på stedet også når søket skjuler noe, og bekreftels
   await expect(own.locator('.hl-place-head .quiet')).toHaveText('2 stasjoner og 2 kameraer (3 skjult av søket)');
   await page.locator('#fetch-time').selectOption('21600');
   await own.getByRole('switch', { name: 'Hent alt på Testmasten' }).click();
-  expect(writes.at(-1)).toEqual({ seconds: 21600, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
+  await expect.poll(() => writes.at(-1)).toEqual({ seconds: 21600, items: ['c:kam-1', 'c:kam-2', 's:mast-1', 's:mast-2'] });
   expect(asked.at(-1)).toContain('Sett 2 stasjoner og 2 kameraer på pause i 6 timer?');
   // Alle treff tar med de felles hentingene som står i kortet
   await page.locator('#fetch-search').fill('');
@@ -145,7 +145,7 @@ test('stedet gjelder alt på stedet også når søket skjuler noe, og bekreftels
   await b.locator('summary').click();
   await expect(b.locator('.src-bulk .quiet')).toHaveText('Alle: 12 stasjoner, 1 kamera og 2 hentinger');
   await b.getByRole('button', { name: 'Slå av alle treff' }).click();
-  expect(writes.at(-1).items).toHaveLength(15);
+  await expect.poll(() => writes.at(-1).items).toHaveLength(15);
   expect(asked.at(-1)).toContain('Sett 12 stasjoner, 1 kamera og 2 hentinger på pause');
   expect(asked.at(-1)).toContain('2 felles hentinger gjelder mange stasjoner.');
 });

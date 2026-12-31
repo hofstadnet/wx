@@ -479,10 +479,11 @@ export async function setGrid(o) {
   const key = o ? o.key : '';
   if (key === gridKey) return;
   gridKey = key;
+  // gridLayer er bildet som står på kartet til det nye er lastet. Det nulles ikke mens det nye hentes: ble kartet byttet
+  // igjen før svaret kom (ny time, så Temperatur), ble det gamle bildet ellers liggende igjen for godt.
   const old = gridLayer;
-  gridLayer = null;
-  const drop = () => { if (old && map.hasLayer(old)) map.removeLayer(old); };
-  if (!o) { drop(); gridUrl = null; gridBusy = false; fcState('grid', null); return; }
+  const drop = () => { if (old && old !== gridLayer && map.hasLayer(old)) map.removeLayer(old); };
+  if (!o) { gridLayer = null; drop(); gridUrl = null; gridBusy = false; fcState('grid', null); return; }
   fcState('grid', 12);
   gridBusy = true;
   let img = null;
