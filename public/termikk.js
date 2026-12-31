@@ -4,7 +4,7 @@
 // Adressen: /termikk.html#<stasjon>, valgfritt ?modell=<id>&dato=2025-06-01, eller et fritt punkt med
 // /termikk.html?lat=68.80&lon=16.40 (GET /api/v1/sounding, rundet til ca. 5 km, bare de neste døgnene).
 
-import { $, el, get, num, svgEl, HttpError, loginNote } from './lib.js';
+import { $, el, get, num, svgEl, HttpError, loginNote, retryNote } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { setCanLearn } from './learn.js';
@@ -378,7 +378,8 @@ function render() {
   if (!dayHours.includes(state.hour)) state.hour = pickHour(hours, state.day);
   const h = state.hour;
   if (!h) {
-    $('#snd-status').textContent = d.fresh === false ? 'Varselet kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen timer å vise for denne stasjonen.';
+    if (d.fresh === false) retryNote($('#snd-status'), 'Varselet kunne ikke hentes nå.', load);
+    else $('#snd-status').textContent = 'Ingen timer å vise for denne stasjonen.';
     $('#snd-chart').replaceChildren(); $('#snd-day').replaceChildren(); $('#snd-sum').textContent = '';
     return;
   }
@@ -493,9 +494,8 @@ async function loadPoint() {
     render();
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) { loginNote($('#snd-status'), 'termikken'); return; }
-    $('#snd-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
-      : e instanceof HttpError && e.status === 404 ? 'Punktet er utenfor området vi regner termikk for (Norden).'
-        : e instanceof HttpError ? 'Termikken kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404)) { $('#snd-status').textContent = e.status === 403 ? e.message : 'Punktet er utenfor området vi regner termikk for (Norden).'; return; }
+    retryNote($('#snd-status'), e instanceof HttpError ? 'Termikken kunne ikke hentes nå.' : 'Ingen forbindelse.', loadPoint);
   }
 }
 
@@ -516,9 +516,8 @@ async function load() {
     render();
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) { loginNote($('#snd-status'), 'termikken'); return; }
-    $('#snd-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
-      : e instanceof HttpError && e.status === 404 ? 'Fant ikke stasjonen, eller den har ikke varsel (private stasjoner har det ikke).'
-        : e instanceof HttpError ? 'Termikken kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404)) { $('#snd-status').textContent = e.status === 403 ? e.message : 'Fant ikke stasjonen, eller den har ikke varsel (private stasjoner har det ikke).'; return; }
+    retryNote($('#snd-status'), e instanceof HttpError ? 'Termikken kunne ikke hentes nå.' : 'Ingen forbindelse.', load);
   }
 }
 

@@ -2,7 +2,7 @@
 // Viser bare det API-et gir, og sier alltid hvor ofte dager med så høye poeng ble gode, og at en dag ingen fløy er
 // ukjent. På flyværsiden viser den bare lenken hit når eieren er logget inn.
 
-import { $, el, get, num, HttpError, takeoffHref, loginNote } from './lib.js';
+import { $, el, get, num, HttpError, takeoffHref, loginNote, retryNote } from './lib.js';
 
 const dayName = (date, today) => {
   if (date === today) return 'I dag';
@@ -75,9 +75,8 @@ async function load() {
     render(await get('api/v1/klaff'));
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) { loginNote($('#kl-status'), 'siden'); return; }
-    $('#kl-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
-      : e instanceof HttpError && e.status === 404 ? 'Siden er bare for eieren.'
-        : e instanceof HttpError ? 'Kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404)) { $('#kl-status').textContent = e.status === 403 ? e.message : 'Siden er bare for eieren.'; return; }
+    retryNote($('#kl-status'), e instanceof HttpError ? 'Dagene kunne ikke hentes nå.' : 'Ingen forbindelse.', load);
   }
 }
 

@@ -1,7 +1,7 @@
 // Flyværet de neste dagene per startsted (GET /api/v1/outlook, regnet ut i varselmodulen, fc/src/outlook.js).
 // Viser bare det API-et gir. Grunnlag for egen vurdering, ikke et klarsignal.
 
-import { $, el, get, num, HttpError, loginNote, takeoffHref } from './lib.js';
+import { $, el, get, num, HttpError, loginNote, retryNote, takeoffHref } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
@@ -273,8 +273,8 @@ async function load() {
     render();
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) { loginNote($('#ol-status'), 'flyværet'); return; }
-    $('#ol-status').textContent = e instanceof HttpError && e.status === 403 ? e.message
-      : e instanceof HttpError ? 'Flyværet kunne ikke hentes nå. Prøv igjen litt senere.' : 'Ingen forbindelse.';
+    if (e instanceof HttpError && e.status === 403) { $('#ol-status').textContent = e.message; return; }
+    retryNote($('#ol-status'), e instanceof HttpError ? 'Flyværet kunne ikke hentes nå.' : 'Ingen forbindelse.', load);
   }
 }
 

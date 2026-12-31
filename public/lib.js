@@ -27,6 +27,17 @@ export function loginNote(box, what) {
   box.replaceChildren(`Logg inn for å se ${what}. `, a);
 }
 
+/** Feil som et nytt forsøk kan rette: teksten og knappen «Prøv igjen», som på stasjonslista, stasjonssiden og I dag
+ *  (docs/like-funksjoner.md i account). retry kalles ved trykk. */
+export function retryNote(box, text, retry) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'link-btn';
+  b.textContent = 'Prøv igjen';
+  b.addEventListener('click', () => { box.textContent = 'Henter …'; retry(); });
+  box.replaceChildren(`${text} `, b);
+}
+
 /** Viser i stedet for siden at den bare brukes på Værets egen adresse. true når siden står under en sti. */
 export function ownSiteOnly(box, page, what) {
   if (!underPath() || !box) return false;
