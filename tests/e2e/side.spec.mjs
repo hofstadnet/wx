@@ -1935,6 +1935,31 @@ test('webkamera oppå I dag: samme vindu som i Været, med kreditering, kilde og
   await expect(dlg.locator('.cam-note')).toContainText('Foto: Testkameraeieren');
 });
 
+test('webkamera oppå I dag uten svar fra Været: bildet vises uten deling, med «Prøv igjen», og et kamera som er borte, sies fra om', async ({ page, api }) => {
+  await page.goto('/#/liste');
+  let down = true;
+  await page.route('**/api/v1/stations?ids=*', (route) => (down ? route.fulfill({ status: 503, json: { error: 'nede' } }) : route.fallback()));
+  const open = (items, index = 0) => page.evaluate(async ([items, index]) => (await import('/overlay.js')).open({ kind: 'images', title: 'Webkamera', index, items }), [items, index]);
+  const items = [{ id: 'kam-a', label: 'Kamera', station: 'testfjell', timeline: true }, { id: 'kam-b', label: 'Kamera', station: 'testfjell' }];
+  expect(await open(items, 1)).toBe(true);
+  const dlg = page.locator('dialog.cam-dialog');
+  await expect(dlg.locator('.cam-share-btn')).toHaveCount(0);
+  await expect(dlg.locator('.cam-foot')).toContainText('Deling og kreditering er ikke tilgjengelig akkurat nå.');
+  await expect(dlg.locator('.cam-switch-btn[aria-pressed="true"]')).toHaveCount(1);
+  down = false;
+  await dlg.getByRole('button', { name: 'Prøv igjen' }).click();
+  // Samme kamera (det andre i lista) med alt fra Været
+  await expect(page.locator('dialog.cam-dialog .cam-name')).toHaveText('Mot øst');
+  await expect(page.locator('dialog.cam-dialog .cam-foot')).toContainText('Foto: Testkameraeieren');
+  await expect(page.locator('dialog.cam-dialog .cam-foot')).not.toContainText('ikke tilgjengelig');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.cam-dialog')).toHaveCount(0);
+  // Det valgte kameraet finnes ikke (lenger): det står over bildet, og et annet vises
+  expect(await open([{ id: 'kam-borte', label: 'Kamera', station: 'testfjell' }, items[0]], 0)).toBe(true);
+  await expect(page.locator('dialog.cam-dialog > .cam-note')).toHaveText('Kameraet du valgte, er ikke tilgjengelig lenger. Viser Mot vest.');
+  await expect(page.locator('dialog.cam-dialog .cam-name')).toHaveText('Mot vest');
+});
+
 test('del bilde: grafene på stasjonssiden kan kopieres og lastes ned, ikke for private stasjoner', async ({ page, context, api }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/#/stasjon/testfjell');

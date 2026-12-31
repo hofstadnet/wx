@@ -127,7 +127,8 @@ function creditLine(cams) {
 }
 
 /** Bildet stort i et ark (fra et trykk på bildet). Lukkes med krysset, Escape eller trykk utenfor. Har stedet flere
- * kameraer med bilde, byttes de med knappene over bildet, og tidspunktet i tidslinja beholdes. */
+ * kameraer med bilde, byttes de med knappene over bildet, og tidspunktet i tidslinja beholdes. s.notice vises over
+ * bildet, og s.retry(index) åpner på nytt når et kamera mangler opplysningene fra Været (cam.partial). */
 export function openBig(s, c) {
   const dlg = el('dialog', 'cam-dialog');
   const close = el('button', 'cam-close', '×');
@@ -146,7 +147,15 @@ export function openBig(s, c) {
     stop = cam.shots ? timeline(cam, fig, when, list, { at }) : null;
     const src = cam.page_url ? el('a', 'cam-near', null, el('span', null, 'Kilden'), el('span', 'cam-ext', '↗')) : null;
     if (src) { src.href = cam.page_url; src.rel = 'noopener noreferrer'; src.target = '_blank'; }
-    foot.replaceChildren(...[creditLine([cam]), src, cam.share ? shareBox(s, cam, fig, () => stop) : null].filter(Boolean));
+    // Uten opplysningene fra Været (s.retry) vet vi ikke om bildet kan deles eller hvem som skal krediteres
+    const later = cam.partial && s.retry ? el('p', 'cam-note quiet', null, 'Deling og kreditering er ikke tilgjengelig akkurat nå. ') : null;
+    if (later) {
+      const b = el('button', 'cam-retry', 'Prøv igjen');
+      b.type = 'button';
+      b.addEventListener('click', () => { const i = (s.cameras || []).indexOf(cam); dlg.close(); s.retry(i); });
+      later.append(b);
+    }
+    foot.replaceChildren(...[creditLine([cam]), src, cam.share ? shareBox(s, cam, fig, () => stop) : null, later].filter(Boolean));
   };
   let sw = null;
   if (cams.length > 1) {
@@ -169,7 +178,7 @@ export function openBig(s, c) {
   }
   render(c);
   dlg.append(el('div', 'cam-head', null, el('h2', null, null, camIcon(), el('span', null, s.placeName || s.name)), close),
-    ...(sw ? [sw] : []), list, foot);
+    ...(s.notice ? [el('p', 'cam-note pad', s.notice)] : []), ...(sw ? [sw] : []), list, foot);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { stop?.(); dlg.remove(); });
   document.body.append(dlg);
