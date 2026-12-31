@@ -28,3 +28,4 @@ Valg som binder tjenesten for lengre tid. Ett notat per valg, nummerert. Ta numm
 | [0021](0021-epost-kvelden-for.md) | E-post kvelden før når en favoritt kan passe, bare til eieren |
 | [0022](0022-varsler-i-nettleseren.md) | Varsler i nettleseren kvelden før, uten innhold i selve varselet |
 | [0023](0023-styrt-henting.md) | Pause og kategori per henting, med felles ventetid for visning og arkivering av bilder |
+| [0024](0024-svak-vind-fra-feil-kant.md) | Svak vind fra en annen kant enn startretningene teller halvt, prøvd time for time mot turene |

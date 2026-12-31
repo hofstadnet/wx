@@ -331,11 +331,18 @@ test('sektor og time', () => {
   assert.equal(osloOf(Date.UTC(2026, 0, 1, 9)).hour, 10);
 });
 
-test('svak vind utenfor sektoren teller alltid mot', () => {
+// Beslutning 0024: svak vind fra feil kant var grunnen på de fleste fløyne dagene regelen sa nei til
+test('svak vind utenfor sektoren teller halvt, aldri helt, og sterkere vind fra feil kant stopper', () => {
   const p = { sectors: [{ from: 200, to: 280, quality: 'good' }], elevation: 500 };
-  const f = hourFit({ wind_ms: 0.5, gust_ms: 1, dir_deg: 100, precip_mm: 0, cloudbase_m: 1500 }, p);
-  assert.equal(f.ok, 0);
-  assert.deepEqual(f.why, ['dir']);
+  const h = (w) => hourFit({ wind_ms: w, gust_ms: w + 1, dir_deg: 100, precip_mm: 0, cloudbase_m: 1500 }, p);
+  assert.equal(LIMITS.LIGHT_MS, 2);
+  assert.deepEqual(h(0.5), { ok: 0.5, why: [], soft: ['dir'] });
+  assert.deepEqual(h(2), { ok: 0.5, why: [], soft: ['dir'] }, '2 m/s er med');
+  assert.deepEqual([h(2.1).ok, h(2.1).why], [0, ['dir']], 'over 2 m/s stopper som før');
+  // Andre grenser gjelder fortsatt: svak vind fra feil kant med regn stopper
+  assert.equal(hourFit({ wind_ms: 1, gust_ms: 2, dir_deg: 100, precip_mm: 1, cloudbase_m: 1500 }, p).ok, 0);
+  // Innenfor sektoren er svak vind som før
+  assert.equal(hourFit({ wind_ms: 1, gust_ms: 2, dir_deg: 240, precip_mm: 0, cloudbase_m: 1500 }, p).ok, 1);
 });
 
 test('manglende kast, nedbør, skybase eller retning gir ukjent, aldri innenfor grensene', () => {

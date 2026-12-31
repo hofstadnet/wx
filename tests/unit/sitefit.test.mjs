@@ -46,6 +46,13 @@ test('vind utenfor retningene: passer trolig ikke, med grunnen', () => {
   assert.deepEqual(v.windows, []);
 });
 
+test('svak vind fra feil kant: «kan være vanskelig» med retningen som grunn, aldri «kan passe» (beslutning 0024)', () => {
+  const v = verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90, wind: 1.5, gust: 3 }), {}, NOW));
+  assert.equal(v.state, 'maybe');
+  assert.equal(v.reason, 'dir');
+  assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 90, wind: 2.5, gust: 4 }), {}, NOW)).state, 'no');
+});
+
 test('gul sektor eller kast mellom 8 og 10 gir «kan være vanskelig», over 10 stopper', () => {
   assert.equal(verdictOf(fitHours(SITE, hoursOf(NOW, { dir: 300 }), {}, NOW)).state, 'maybe');
   const g = verdictOf(fitHours(SITE, hoursOf(NOW, { gust: 9 }), {}, NOW));
