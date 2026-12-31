@@ -47,7 +47,7 @@ import { alertsFor } from './varsler.js';
 import { vapidKeys, saveSub, deleteSub } from './webpush.js';
 import { exportFor } from './eksport.js';
 import { lapseNear, toSeconds } from './lapse.js';
-import { backupJob, restore, listBackups } from './backup.js';
+import { backupJob, dailyJob, restore, listBackups } from './backup.js';
 import { record, recordHarvest, saveJob, cleanError, sampleFreshness, measure, measureDue, whenFree, health, status, sendStatus, areaOf } from './status.js';
 import { menu, cards, search, favList } from './produkt.js';
 import { takeoffsFor } from './takeoffs.js';
@@ -420,11 +420,12 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Gjenoppretting fra en kopi, til en tom database som standard. Med merge beholdes rader som finnes, og svaret skiller
     // rader som ble satt inn, like rader og konflikter (src/backup.js, docs/drift.md)
     if (req.method === 'POST' && path === '/api/admin/restore') {
-      const { date, after, merge } = await req.json();
+      const { date, after, merge, daily } = await req.json();
       if (!/^\d{4}-\d\d-\d\d$/.test(String(date))) return json({ error: 'ugyldig dato' }, 400);
-      if (after != null && !String(after).startsWith(`backup/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
+      // daily: dagskopien av oppsettet (daily/<dato>/) i stedet for ukekopien
+      if (after != null && !String(after).startsWith(`${daily === true ? 'daily' : 'backup'}/${date}/`)) return json({ error: 'ugyldig fortsettelse' }, 400);
       try {
-        return json(await restore(env, date, { after: after ?? null, merge: merge === true }));
+        return json(await restore(env, date, { after: after ?? null, merge: merge === true, daily: daily === true }));
       } catch (e) {
         return json({ error: String(e?.message || e) }, 409);
       }
@@ -622,6 +623,8 @@ export default {
     }));
     // Hvert femte minutt: en hel kopi av Været tar da omtrent et døgn
     if (min % 5 === 3) ctx.waitUntil(runJob(env, 'backup', () => backupJob(env)));
+    // Dagskopien av oppsettet: forsøk hver time fra kl. 02 UTC til den er tatt (src/backup.js)
+    if (min === 23) ctx.waitUntil(runJob(env, 'backup_daily', () => dailyJob(env)));
     // Høyden for nye stasjoner uten høyde (veistasjoner), én gang i timen
     if (min === 17) ctx.waitUntil(runJob(env, 'elevation', () => elevationJob(env)));
     // Stedsnivåene (land, fylke, kommune) for stasjoner som ikke er slått opp, hvert tiende minutt

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { healthJob, ALERTS } from '../../src/health.js';
-import { backupJob, restore, pruneBackups, listBackups, CHUNK, PLAN } from '../../src/backup.js';
+import { backupJob, dailyJob, restore, pruneBackups, listBackups, CHUNK, PLAN, DAILY } from '../../src/backup.js';
 import { ensureSchema } from '../../src/schema.js';
 import { putStation, putFeed, stations } from '../../src/api.js';
 import { storeObs } from '../../src/harvest.js';
@@ -403,4 +403,36 @@ test('målingen venter og prøver igjen når databasen er opptatt, og gir opp p�
   let m = 0;
   await assert.rejects(whenFree(async () => { m++; throw new Error('overloaded'); }, { tries: 3, wait: async () => {} }), /overloaded/);
   assert.equal(m, 3);
+});
+
+test('dagskopien av oppsettet: hver natt fra kl. 02 UTC, med sjekksum per del, og kan leses inn i en tom database', async () => {
+  const db = await memoryD1();
+  const env = { WX_DB: db, BACKUP: memoryR2() };
+  await putStation(db, 'st-1', { name: 'Testfjellet', kind: 'official', sectors: '200-280' });
+  await putFeed(db, 'f-1', { station: 'st-1', format: 'fields-now', url: 'https://example.invalid/a', enabled: true }, FORMATS);
+  await db.prepare(`INSERT INTO app_kv (k, v) VALUES ('map', '{"x":1}'), ('job:harvest', '{}')`).run();
+  await storeObs(db, 'st-1', series(at - 3600, 5, 600, () => ({ wind_ms: 3 })));
+  const night = Date.UTC(2026, 6, 16, 1) / 1000, day = Date.UTC(2026, 6, 16, 2, 23) / 1000;
+  assert.equal((await dailyJob(env, night)).skipped, 'for tidlig');
+  assert.equal((await dailyJob(env, day)).done, true);
+  assert.equal((await dailyJob(env, day + 3600)).skipped, 'tatt i dag');
+  const man = JSON.parse(await (await env.BACKUP.get('daily/2026-07-16/manifest.json')).text());
+  assert.deepEqual(man.tables, DAILY);
+  assert.ok(!man.tables.includes('obs'), 'målingene er bare i ukekopien');
+  assert.equal(man.rows.stations, 1);
+  assert.equal(man.rows.feeds, 1);
+  for (const p of man.parts) assert.ok(Number.isInteger(p.bytes) && /^[0-9a-f]{64}$/.test(p.sha256));
+  // Tilstanden til jobbene er ikke med
+  assert.equal(man.rows.app_kv, 1);
+  // Inn i en tom database
+  const db2 = await memoryD1();
+  const env2 = { WX_DB: db2, BACKUP: env.BACKUP };
+  let r = await restore(env2, '2026-07-16', { daily: true });
+  while (!r.done) r = await restore(env2, '2026-07-16', { daily: true, after: r.after });
+  assert.equal(r.restored, true);
+  assert.equal((await stations(db2)).find((s) => s.id === 'st-1').name, 'Testfjellet');
+  // Gamle dagskopier ryddes etter 35 dager
+  await dailyJob(env, day + 40 * 86400);
+  assert.ok(!env.BACKUP.m.has('daily/2026-07-16/manifest.json'));
+  assert.ok(env.BACKUP.m.has('daily/2026-08-25/manifest.json'));
 });
