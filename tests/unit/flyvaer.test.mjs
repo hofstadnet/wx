@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { periodText, staleText, osloDate } from '../../public/flyvaer.js';
+import { periodText, staleText, osloDate, accuracyUrl } from '../../public/flyvaer.js';
 
 test('flyværet viser atskilte tidsrom hver for seg', () => {
   const two = { periods: [{ from: '2026-06-01T07:00:00Z', to: '2026-06-01T10:00:00Z' }, { from: '2026-06-01T12:00:00Z', to: '2026-06-01T16:00:00Z' }], best: [10, 18] };
@@ -16,4 +16,9 @@ test('«i dag» regnes ved visning, og en gammel rapport sier fra', () => {
   assert.match(staleText(gen, '2026-06-01', '2026-06-02', Date.UTC(2026, 5, 1, 22, 30)), /^Dagen har vært\. .*1\. juni.*historikk/);
   assert.equal(staleText(gen, '2026-06-02', '2026-06-02', Date.UTC(2026, 5, 1, 22, 30)), '');
   assert.match(staleText(gen, '2026-06-02', '2026-06-02', Date.UTC(2026, 5, 2, 6)), /kan være utdatert/);
+});
+
+test('treffsikkerheten: stasjonen, eller startstedet i Flylogg når ingen stasjon står der', () => {
+  assert.equal(accuracyUrl({ station: 'test fjell', takeoff: { id: 'start-a' } }), 'api/v1/stations/test%20fjell/verify-site');
+  assert.equal(accuracyUrl({ station: 'to-start-b', kind: 'takeoff', takeoff: { id: 'start-b' } }), 'api/v1/takeoffs/start-b/verify');
 });
