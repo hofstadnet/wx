@@ -58,7 +58,7 @@ self.addEventListener('fetch', (e) => {
 // Været (utløpt innlogging, ikke nett), vises en nøytral tekst, fordi nettleseren krever at noe vises.
 self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
-    let m = { title: 'Flyvær', body: 'En av favorittene dine kan passe i morgen. Åpne Flyvær for å se.', url: 'flyvaer.html' };
+    let m = { title: 'Flyvær', body: 'En av favorittene dine kan passe. Åpne Flyvær for å se hvilken dag.', url: 'flyvaer.html' };
     try {
       const r = await fetch(`${BASE}api/push/melding`, { credentials: 'include', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (r.ok) { const j = await r.json(); if (j && typeof j.title === 'string' && typeof j.body === 'string') m = { ...m, ...j }; }

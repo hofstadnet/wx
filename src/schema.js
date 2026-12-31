@@ -215,6 +215,8 @@ const COLUMNS = [
   // Om bilder av stasjonen (grafer, kart) kan deles fra siden: 0 nei, 1 ja, 2 bare VIP og høyere, NULL = ja når
   // stasjonen ikke er bare for eieren (src/viewer.js, shareOk)
   ['stations', 'share', 'INTEGER'],
+  // Varselet kvelden før (src/fitalert.js): antall enheter der push-tjenesten tok imot varselet (NULL = ikke forsøkt)
+  ['fit_notices', 'pushed', 'INTEGER'],
 ];
 
 // Indekser som bruker kolonner fra COLUMNS, så de lages etter dem. Uten dem leser jobbene hele tabeller i hvert kall:

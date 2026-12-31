@@ -18,7 +18,10 @@ favorittene deres kan passe i morgen, uten at Været lagrer e-postadresser.
 - Nøkkelparet lager Workeren selv og legger i `app_kv` `notify:vapid`, utenfor sikkerhetskopien. Lages et nytt, abonnerer
   siden på nytt ved neste besøk. Ingen hemmelighet trengs i GitHub.
 - Samme svar og samme tid som e-posten: raden kvelden før i treffsikkerheten, kl. 18–20 norsk tid, høyst ett varsel per
-  person og kveld (`fit_notices`).
+  person og kveld (`fit_notices`). Et varsel telles som sendt bare når push-tjenesten har tatt imot på minst én enhet
+  (`fit_notices.pushed` er antallet). Feilet alle, prøves det igjen neste time, høyst til kl. 20.
+- Teksten sier dagen med dato («i morgen, fredag 1. januar»), regnet når service workeren henter den, så et varsel som
+  vises etter midnatt, sier «i dag» og ikke «i morgen».
 
 ## Konsekvenser
 - iPhone og iPad viser bare varsler når Været er lagt på Hjem-skjermen (manifest.webmanifest) og åpnet derfra. Siden

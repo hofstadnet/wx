@@ -196,12 +196,12 @@ test('pushJob: varsler dem som har valget på og en enhet, én gang per kveld, m
   const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }, { id: 'p2', prefs: on() }, { id: 'p3', prefs: { favorites: { v: ['a'] }, fitAlert: { v: { on: false } } } }] });
   await saveSub(e.WX_DB, 'p1', EP(1)); await saveSub(e.WX_DB, 'p3', EP(3)); // p2 har ingen enhet
   let r = await pushJob(e, { now: NOW, fetcher: e.fetcher });
-  assert.deepEqual(r, { people: 1, sent: 1, devices: 1, waiting: 0 });
+  assert.deepEqual(r, { people: 1, sent: 1, devices: 1, failed: 0, waiting: 0 });
   assert.deepEqual(e.calls, [['vaeret', 'fitAlert']]);
   assert.equal(e.pushed.length, 1);
   assert.ok(e.pushed[0].url.endsWith('enhet-1'));
   const m = await latestNotice(e.WX_DB, 'p1', NOW);
-  assert.equal(m.title, 'Heia kan passe i morgen');
+  assert.match(m.title, /^Heia kan passe i morgen, \S+ \d+\. \S+$/);
   assert.match(m.body, /Heia kl\. 10–13\. Etter værmodellene, ikke et klarsignal\./);
   assert.equal(m.url, 'flyvaer.html');
   assert.equal((await latestNotice(e.WX_DB, 'p2', NOW)).title, 'Flyvær', 'andre får ikke teksten til p1');
@@ -213,7 +213,7 @@ test('pushJob: varsler dem som har valget på og en enhet, én gang per kveld, m
 test('pushJob: ingenting som kan passe gir ingen push, venter på loggen, og står over uten enheter eller Konto', async () => {
   let e = await pushEnv({ people: [{ id: 'p1', prefs: on() }], fit: { checked: 1, missing: 0, sites: [] } });
   await saveSub(e.WX_DB, 'p1', EP(1));
-  assert.deepEqual(await pushJob(e, { now: NOW, fetcher: e.fetcher }), { people: 1, sent: 0, devices: 0, waiting: 0 });
+  assert.deepEqual(await pushJob(e, { now: NOW, fetcher: e.fetcher }), { people: 1, sent: 0, devices: 0, failed: 0, waiting: 0 });
   assert.equal(e.pushed.length, 0);
   e = await pushEnv({ people: [{ id: 'p1', prefs: on() }], fit: { checked: 1, missing: 1, sites: [] } });
   await saveSub(e.WX_DB, 'p1', EP(1));
@@ -226,6 +226,35 @@ test('pushJob: ingenting som kan passe gir ingen push, venter på loggen, og st�
   e = await pushEnv({ people: [], ok: false });
   await saveSub(e.WX_DB, 'p1', EP(1));
   assert.deepEqual(await pushJob(e, { now: NOW }), { error: 'konto' });
+});
+
+// Codex F15: 40 utsendinger som alle feilet, ga sent=40 og devices=0, og «i morgen» ble stående etter midnatt
+test('pushJob: et varsel ingen enhet tok imot, telles ikke som sendt og prøves igjen neste time', async () => {
+  const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }] });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  const down = async () => new Response(null, { status: 503 });
+  assert.deepEqual(await pushJob(e, { now: NOW, fetcher: down }), { people: 1, sent: 0, devices: 0, failed: 1, waiting: 0 });
+  const r = await pushJob(e, { now: NOW + 3600e3, fetcher: e.fetcher });
+  assert.deepEqual([r.sent, r.devices], [1, 1], 'neste time går det');
+  const row = await e.WX_DB.prepare('SELECT pushed FROM fit_notices WHERE person = ?1').bind('p1').first();
+  assert.equal(row.pushed, 1);
+  // Siste forsøk: feiler det, står det, og det prøves ikke igjen
+  const f = await pushEnv({ people: [{ id: 'p2', prefs: on() }] });
+  await saveSub(f.WX_DB, 'p2', EP(2));
+  assert.equal((await pushJob(f, { now: NOW + 2 * 3600e3, fetcher: down })).failed, 1);
+  assert.equal((await pushJob(f, { now: NOW + 2 * 3600e3 + 600e3, fetcher: f.fetcher })).people, 0);
+});
+
+test('varselet sier dagen: «i morgen» kvelden før, «i dag» etter midnatt, med datoen', async () => {
+  const e = await pushEnv({ people: [{ id: 'p1', prefs: on() }] });
+  await saveSub(e.WX_DB, 'p1', EP(1));
+  await pushJob(e, { now: NOW, fetcher: e.fetcher });
+  const date = nextDate(oslo(NOW).date);
+  const evening = await latestNotice(e.WX_DB, 'p1', NOW);
+  const after = await latestNotice(e.WX_DB, 'p1', Date.parse(`${date}T06:00:00Z`));
+  assert.match(evening.title, /kan passe i morgen, /);
+  assert.match(after.title, /kan passe i dag, /);
+  assert.equal(evening.title.replace('i morgen', 'i dag'), after.title, 'samme dato i begge');
 });
 
 test('hele jobben: e-posten og varslene hver for seg, en feil i den ene stopper ikke den andre', async () => {
