@@ -126,3 +126,15 @@ test('to raske endringer: sendes i rekkefølge, og den siste står igjen i Konto
   await pc.s.pull({ force: true });
   assert.deepEqual(konto.data.p1.favorites.v, ['z']);
 });
+
+test('det som er om personen, er meldt til den felles utloggingen', async () => {
+  const { registerLocal, LOCAL_REGISTRY, PERSONAL } = await import('../../public/sync.js');
+  const m = new Map();
+  registerLocal({ setItem: (k, v) => m.set(k, v) });
+  const reg = JSON.parse(m.get(LOCAL_REGISTRY));
+  assert.equal(LOCAL_REGISTRY, 'hn.lokalt.vaeret');
+  assert.deepEqual(reg.ls, PERSONAL);
+  for (const k of ['wx.favorites', 'wx.flyvaerArea', 'wx.fitAlert', 'wx.sync', 'wx.stations']) assert.ok(reg.ls.includes(k), k);
+  // Temaet og visningen er ikke om personen og blir stående
+  assert.ok(!reg.ls.includes('wx.theme') && !reg.ls.includes('wx.layout'));
+});

@@ -487,7 +487,7 @@ tr.flag td, td.flag { color: var(--warn); }
   .pill { padding: 0 13px; }
   .wind-now .v { font-size: 50px; }
   .row-main { grid-template-columns: 1.2em minmax(0, 1fr) 4.6em 3.4em; gap: 8px; padding-left: 14px; }
-  .row-wind .meta { font-size: 10.5px; letter-spacing: .02em; }
+  .row-wind .meta { font-size: 11.5px; letter-spacing: .02em; }
   .row-age { grid-column: 2; grid-row: 2; text-align: left; margin-top: -8px; }
   .row-lvl, .row-wind, .row-dir { grid-row: span 2; }
   .row-dir { flex-direction: column; gap: 0; }
@@ -820,7 +820,7 @@ body.split #map { height: 100%; }
 .ov-ticks { grid-column: 2; display: flex; justify-content: space-between; margin-top: -4px; padding: 0 2px; font: 10px var(--mono); color: var(--soft); }
 .ov-ticks .on { color: var(--ink); font-weight: 700; }
 .ov-legend { display: flex; gap: 2px; margin-top: 2px; }
-.ov-lg { flex: 1; display: grid; gap: 2px; min-width: 0; font-size: 10px; color: var(--soft); text-align: center; white-space: nowrap; }
+.ov-lg { flex: 1; display: grid; gap: 2px; min-width: 0; font-size: 11px; color: var(--soft); text-align: center; white-space: nowrap; }
 .ov-lg i { display: block; height: 6px; background: var(--c); }
 .ov-lg.ov-lg-arrow { flex: none; align-self: end; padding-left: 6px; color: var(--text); }
 .ov-lg:first-child i { border-radius: 3px 0 0 3px; }
@@ -1001,7 +1001,7 @@ body.hn-shell.split #map-view { grid-row: 1 / span 2; top: calc(var(--hn-top-h) 
 .takeoffs { display: grid; gap: 8px; margin: 4px 0 12px; }
 .takeoffs-on, .takeoffs-near { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .takeoffs-near { gap: 4px 14px; font-size: 14px; }
-.takeoffs-near .takeoffs-h { font-size: 10.5px; }
+.takeoffs-near .takeoffs-h { font-size: 11.5px; }
 .takeoff-near { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; display: inline-flex; align-items: center; }
 .takeoffs-h { font: 600 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--soft); margin-right: 2px; }
 .takeoff { display: inline-flex; align-items: baseline; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; border-radius: var(--r, 10px);
