@@ -8,7 +8,8 @@ import { sourceOf, siteOf } from './classify.js';
 import { HOUR_FIELDS } from './history.js';
 
 export const VERSION = 1;
-// Meny, kort og søk til den samlede siden har egen versjon (v i svaret) og egne skjemaer: src/produkt.js, schema/v1/produkt-*.json
+// Meny, kort, søk og eksport til den samlede siden har egen versjon (v i svaret) og egne skjemaer: src/produkt.js,
+// src/eksport.js, schema/v1/produkt-*.json
 export { PRODUKT_VERSION } from './produkt.js';
 export const STATION_KINDS = ['private', 'official', 'road'];
 export const VISIBILITY = ['owner', 'vip', 'all'];

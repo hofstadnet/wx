@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:produkt-eksport",
+  "title": "Det Været har om personen, til «Last ned alt ditt»",
+  "description": "GET /api/produkt/v1/eksport (hofstadnet/app docs/produkt.md, src/eksport.js). Bare varslene i nettleseren. Uten adressen hos push-tjenesten, e-post, tokener eller nøkler. Tom files når Været ikke har noe om personen",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "part", "name", "readme", "files"],
+  "properties": {
+    "v": { "const": 1 },
+    "part": { "const": "vaeret" },
+    "name": { "const": "Været" },
+    "readme": { "type": "string", "maxLength": 4000 },
+    "files": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "json"],
+        "properties": {
+          "path": { "const": "varsler.json" },
+          "json": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["enheter", "varsler"],
+            "properties": {
+              "enheter": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["tjeneste", "lagt_til", "sist_tatt_imot", "feil_paa_rad"],
+                  "properties": {
+                    "tjeneste": { "type": ["string", "null"], "maxLength": 200, "description": "Bare verten hos push-tjenesten" },
+                    "lagt_til": { "type": ["string", "null"], "format": "date-time" },
+                    "sist_tatt_imot": { "type": ["string", "null"], "format": "date-time" },
+                    "feil_paa_rad": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              },
+              "varsler": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["dato", "steder", "laget", "enheter_som_tok_imot"],
+                  "properties": {
+                    "dato": { "type": "string", "format": "date" },
+                    "steder": { "type": "array", "maxItems": 50 },
+                    "laget": { "type": ["string", "null"], "format": "date-time" },
+                    "enheter_som_tok_imot": { "type": ["integer", "null"], "minimum": 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
