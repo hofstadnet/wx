@@ -88,6 +88,23 @@ Gjenoppretting, som eier, innlogget på værsiden:
    Tabellene lages av seg selv. Legg så inn hemmelighetene for kildene (navnene står i `auth_keys`), og sjekk at en
    stasjon får nye målinger, at krediteringen vises og at kartet og kameraene er der.
 
+## Publisering og kontroll etterpå
+
+`deploy` i `.github/workflows/ci.yml` publiserer varselmodulen (wx-fc) og så wx. Før publiseringen lagres versjonene som
+kjører, og hva helsesjekken (`/health`) svarer. Etterpå kontrolleres det at:
+
+- Access stopper `/api/` og at API-et og MCP med token stopper forespørsler uten token (røyktesten).
+- Den nye versjonen av wx kjører (`wrangler deployments status`).
+- Helsesjekken ikke er blitt verre: var den 200 før, skal den være 200 etter (prøver i to minutter). Var den 503 før,
+  holder det at den svarer med et helsesvar, fordi feilen var der fra før og vises på statussiden.
+
+Feiler noe av dette, settes wx tilbake til versjonen fra før, og varselmodulen også når den ble publisert i samme
+kjøring. Jobben blir rød. Databasene endres ikke: skjemaet utvides bare (`addColumn`), så de forrige versjonene virker mot
+det. Feiler publiseringen av varselmodulen, publiseres wx likevel (beslutning 0011). Da kjører wx mot den forrige
+varselmodulen til neste publisering.
+
+Etter `deploy` kjører samspillet i hofstadnet/operations (`crosscheck.mjs --smoke`). Det setter ikke noe tilbake.
+
 ## Stasjoner uten temperaturmåler
 
 Kontrollen (`healthJob`) merker en stasjon `no_temp` når alle temperaturene siste døgn er 0,0 (minst 24 målinger).
