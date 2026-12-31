@@ -5,6 +5,7 @@ export { takeoffHref };
 import { compass, parseSectors } from './wind.js';
 import { loadModels, modelLabel, modelClass, creditNode, BLEND } from './models.js';
 import { learnLink } from './learn.js';
+import { accuracySection } from './accuracy.js';
 
 const DAY = 86400e3;
 
@@ -367,7 +368,8 @@ function toggleWide(title) {
 // Navnene og fargene til modellene kommer fra API-et (public/models.js)
 const fcName = (m) => modelLabel(m);
 const FC_TTL = 10 * 60e3;
-let fcHave = { id: '', at: 0, fc: [], verify: [], hours: [] };
+let fcHave = { id: '', at: 0, fc: [], hours: [] };
+let accHave = { id: '', node: null };
 
 /** Rader for grafen: én per time med målt vind (wind_ms) og varslet vind per modell (fc_<modell>). */
 export function forecastRows(fc, hours, now = Date.now()) {
@@ -398,21 +400,13 @@ export function spread(fc, now = Date.now()) {
   }));
 }
 
-/** Treffsikkerheten for varselet dagen før (ledetid 1), én rad per modell, best på vind først. */
-export function verifyRows(list) {
-  const by = new Map();
-  for (const v of list) if (v.lead_d === 1) { const r = by.get(v.model) || { model: v.model }; r[v.var] = v; by.set(v.model, r); }
-  return [...by.values()].filter((r) => r.wind).sort((a, b) => a.wind.mae - b.wind.mae);
-}
-
 const rng = (r, d = 0) => { if (!r) return '–'; const a = num(r[0], d), b = num(r[1], d); return a === b ? a : `${a}–${b}`; };
-const signed = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${num(v)}`);
 
 // Om nivået har termikk (thermal fra /api/me). Uten den vises ikke lenken til termikken, som bare ville gitt et nei.
 let canThermal = true;
 export const setCanThermal = (v) => { canThermal = v !== false; };
 
-export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) {
+export function renderForecast(box, s, { fc, hours }, now = Date.now()) {
   const parts = [el('h2', null, 'Varsel fra værmodellene')];
   const models = [...new Set(fc.map((h) => h.model))];
   if (models.length && canThermal) {
@@ -445,24 +439,15 @@ export function renderForecast(box, s, { fc, verify, hours }, now = Date.now()) 
           el('td', 'num', rng(r.wind)), el('td', 'num', rng(r.gust)), el('td', null, r.dirs.join(' / ') || '–')))))),
       el('p', 'quiet', 'Stor avstand mellom laveste og høyeste betyr at modellene er uenige, og at varselet er usikkert.'));
   }
-  const vr = verifyRows(verify);
-  parts.push(el('h3', null, 'Hvor godt modellene har truffet her'));
-  if (vr.length) {
-    parts.push(el('div', 'table-wrap', null, el('table', 'fc-verify', null,
-      el('thead', null, null, el('tr', null, null, el('th', null, 'Modell'), el('th', 'num', 'Vind ±'), el('th', 'num', 'Vind +/−'),
-        el('th', 'num', 'Kast +/−'), el('th', 'num', 'Retning'), el('th', 'num', 'Timer'))),
-      el('tbody', null, null, ...vr.map((r) => el('tr', null, null, el('td', null, fcName(r.model)), el('td', 'num', `${num(r.wind.mae)} m/s`),
-        el('td', 'num', signed(r.wind.bias)), el('td', 'num', signed(r.gust?.bias)), el('td', 'num', r.dir ? `${r.dir.hit_pct} %` : '–'),
-        el('td', 'num', String(r.wind.n))))))),
-      el('p', 'quiet', 'Varselet laget dagen før, mot målingene her siste år. «Vind ±» er snittavviket. «+/−» over null betyr at modellen varsler for mye. «Retning» er andelen timer innen 45° når det blåste minst 2 m/s.'));
-  } else {
-    parts.push(el('p', 'quiet', 'Kommer når varslene er sammenlignet med målingene her. Det tar noen dager.'));
-  }
+  // Treffsikkerheten med egne valg (public/accuracy.js). Avsnittet beholdes for stasjonen, så valgene står når varselet
+  // tegnes på nytt
+  if (accHave.id !== s.id) accHave = { id: s.id, node: accuracySection(`api/v1/stations/${encodeURIComponent(s.id)}/verify-site`) };
+  parts.push(accHave.node);
   parts.push(creditNode(el, 'quiet fc-credit', 'Varsel: værmodeller via ', '. Modell, ikke måling: bruk det som grunnlag for egen vurdering.'));
   box.replaceChildren(...parts);
 }
 
-/** Henter varselet, timeverdiene og treffsikkerheten for stasjonen (høyst hvert 10. minutt) og tegner dem. */
+/** Henter varselet og timeverdiene for stasjonen (høyst hvert 10. minutt) og tegner dem. Treffsikkerheten henter selv. */
 export async function loadForecast(root, s, isCurrent) {
   const box = root.querySelector('#fc-box');
   if (!box) return;
@@ -474,10 +459,10 @@ export async function loadForecast(root, s, isCurrent) {
   const from = Math.floor(now / 1000) - 13 * 3600;
   try {
     const id = encodeURIComponent(s.id);
-    const [fc, verify, hours] = await Promise.all([get(`api/v1/stations/${id}/forecast`), get(`api/v1/stations/${id}/verify`),
+    const [fc, hours] = await Promise.all([get(`api/v1/stations/${id}/forecast`),
       get(`api/v1/stations/${id}/hours?from=${from}`).catch(() => []), loadModels()]);
     if (!isCurrent()) return;
-    fcHave = { id: s.id, at: now, fc, verify, hours };
+    fcHave = { id: s.id, at: now, fc, hours };
     box.hidden = false;
     renderForecast(box, s, fcHave);
   } catch {

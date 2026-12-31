@@ -668,7 +668,17 @@ body.split #map { height: 100%; }
 /* Varselet fra værmodellene (public/detail.js): stiplet og i egne farger, så det ikke forveksles med målinger */
 .fc-box { margin-top: 18px; padding: 14px 16px; }
 .fc-box h2 { margin: 0 0 8px; font: 700 18px var(--display); color: var(--ink); text-transform: none; letter-spacing: -.01em; }
-@media (max-width: 480px) { .fc-verify th:last-child, .fc-verify td:last-child { display: none; } }
+@media (max-width: 480px) { .fc-verify:not(.acc-table) th:last-child, .fc-verify:not(.acc-table) td:last-child { display: none; } }
+/* Treffsikkerheten per sted (public/accuracy.js): valgene, den beste raden uthevet, for få timer grå */
+.acc-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.acc-seg { flex: 1 1 260px; }
+.acc-verdict { font-weight: 600; margin: 8px 0 4px; }
+.acc-table tr.acc-best td { font-weight: 700; }
+.acc-table tr.acc-best td:first-child::before { content: '★ '; }
+.acc-table tr.acc-few td { color: var(--soft); }
+.ol-acc { margin-top: 6px; }
+.ol-acc > summary { cursor: pointer; font-size: 14px; min-height: 32px; }
+@media (max-width: 480px) { .acc-table th:nth-child(3), .acc-table td:nth-child(3), .acc-table th:nth-child(4), .acc-table td:nth-child(4) { display: none; } }
 .fc-box h3 { margin: 16px 0 6px; font: 700 15px var(--display); color: var(--ink); }
 .fc-box table td.num, .fc-box table th.num { font-variant-numeric: tabular-nums; }
 .chart .fc { stroke-width: 1.8; stroke-dasharray: 6 3; opacity: .9; }
