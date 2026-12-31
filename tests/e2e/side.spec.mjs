@@ -849,6 +849,27 @@ test('kildene, krediteringen og bakgrunnskartet kommer fra API-et, og kartet las
   expect(outside).toEqual([]);
 });
 
+// Prodklar-testen 31.12. (W-01): uten lagret liste og med feil fra tjenesten sto bare stripen øverst og en tom overskrift
+test('stasjonslista feiler uten lagret liste: beskjed med «Prøv igjen» der lista skulle stått, og ingen tom overskrift', async ({ page, api }) => {
+  api.set({ stationsFail: true });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Stasjonene kunne ikke hentes nå.');
+  await expect(page.locator('#groups h2')).toHaveCount(0);
+  api.set({ stationsFail: false });
+  await page.locator('#status').getByRole('button', { name: 'Prøv igjen' }).click();
+  await expect(page.locator('[data-id="testfjell"]').first()).toBeVisible();
+  await expect(page.locator('#status button')).toHaveCount(0);
+});
+
+test('stasjonssiden rett fra en lenke når lista feiler: beskjed med «Prøv igjen», ikke «Henter …» for alltid', async ({ page, api }) => {
+  api.set({ stationsFail: true });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail .detail-card')).toContainText('Stasjonen kunne ikke hentes nå.');
+  api.set({ stationsFail: false });
+  await page.locator('#detail .detail-card').getByRole('button', { name: 'Prøv igjen' }).click();
+  await expect(page.locator('#charts .chart-box').first()).toBeVisible();
+});
+
 test('uten svar fra kildene vises stasjonene likevel, som «annen»', async ({ page, api }) => {
   api.set({ sources: [] });
   await page.goto('/');

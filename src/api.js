@@ -68,6 +68,35 @@ export async function observations(db, station, from, to, { owner = false } = {}
   return results.map((r) => toObservation(station, r));
 }
 
+// Målingene for flere stasjoner i ett kall (de små vindgrafene i lista og på kartet): høyst MAX_MANY stasjoner og
+// MAX_MANY_RANGE. Ett kall i stedet for ett per stasjon, så en side med mange favoritter holder seg under fartsgrensen
+// i sonen (20 kall per 10 s per IP på /api/v1/).
+export const MAX_MANY = 20;
+export const MAX_MANY_RANGE = 2 * 86400;
+
+/** Målingene for stasjonene i ids fra og med from til og med to. Stasjoner brukeren ikke ser, er ikke med i svaret. */
+export async function observationsMany(db, ids, from, to, { owner = false } = {}) {
+  ids = [...new Set(ids)].filter((x) => ID.test(String(x)));
+  if (ids.length > MAX_MANY) throw new RangeError(`høyst ${MAX_MANY} stasjoner`);
+  from = Math.floor(Number(from)); to = Math.floor(Number(to));
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) throw new RangeError('ugyldig tidsrom');
+  if (to - from > MAX_MANY_RANGE) throw new RangeError('høyst to døgn');
+  const out = {};
+  if (!ids.length) return out;
+  await ensureSchema(db);
+  const q = ids.map(() => '?').join(', ');
+  const { results: seen } = await db.prepare(`SELECT s.id FROM stations s WHERE ${VISIBLE} AND s.id IN (${q})`)
+    .bind(...visArgs(viewerOf(owner)), ...ids).all();
+  const ok = seen.map((r) => r.id);
+  if (!ok.length) return out;
+  for (const id of ok) out[id] = [];
+  const { results } = await db.prepare(
+    `SELECT station, time, ${OBS_FIELDS.join(', ')}, flags FROM obs WHERE station IN (${ok.map(() => '?').join(', ')}) AND time BETWEEN ? AND ? ORDER BY station, time`)
+    .bind(...ok, from, to).all();
+  for (const r of results) out[r.station].push(toObservation(r.station, r));
+  return out;
+}
+
 const MAX_HOURS_RANGE = 366 * 86400;
 const MAX_HOURS_STATIONS = 20;
 // Samlet grense for stasjoner × timer per kall, så svaret holder seg godt under grensen for RPC (32 MiB). Én time er
