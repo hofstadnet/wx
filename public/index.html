@@ -187,7 +187,8 @@
       <div id="map-sheet" class="sheet" hidden></div>
     </section>
     <section id="detail" hidden>
-      <a class="back" href="#/">← Alle stasjoner</a>
+      <!-- Brødsmuler som på stedssiden i Flylogg: Stasjoner › land › fylke › kommune (renderDetail i app.js) -->
+      <nav class="hn-crumbs back" id="detail-crumbs" aria-label="Du er her"><a href="#/">Stasjoner</a></nav>
       <!-- Startstedene innen 5 km, med lenke til stedssiden i Flylogg (loadTakeoffs i detail.js) -->
       <nav id="takeoffs" class="takeoffs" hidden aria-label="Startsteder ved stasjonen"></nav>
       <div class="detail-card"></div>
@@ -215,13 +216,13 @@
       <section id="fc-box" class="fc-box hn-card" hidden aria-label="Varsel"></section>
     </section>
     <section id="sources" hidden>
-      <a class="back" href="#/">← Alle stasjoner</a>
+      <nav class="hn-crumbs back" aria-label="Du er her"><a href="#/">Stasjoner</a></nav>
       <h1 class="page-title">Kilder og lisenser</h1>
       <p class="src-intro">Vind, kast, retning og temperatur kommer fra disse kildene. Lenken går til kilden og vilkårene der, og krediteringen står også ved tallene på hver stasjon. Bare kilder som har stasjoner på siden nå, står her.</p>
       <div id="src-body"></div>
     </section>
     <section id="about" hidden>
-      <a class="back" href="#/">← Alle stasjoner</a>
+      <nav class="hn-crumbs back" aria-label="Du er her"><a href="#/">Stasjoner</a></nav>
       <h1 class="page-title">Slik leser du siden</h1>
       <section class="lg-about" aria-label="Symbolene på kartet">
         <h2>Symbolene på kartet</h2>

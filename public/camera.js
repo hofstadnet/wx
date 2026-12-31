@@ -363,10 +363,10 @@ function timeline(c, fig, when, host, { at: wantAt = null } = {}) {
     };
     const oldest = (Date.now() - Date.parse(all[0].at)) / 3600e3;
     const opts = [[24, '24 t'], [168, '7 d'], [720, '30 d']].filter(([h], i) => h <= d.archive_h && (i === 0 || oldest > [24, 168][i - 1]));
-    const chips = el('div', 'cam-tl-chips');
+    const chips = el('div', 'seg cam-tl-chips');
     if (opts.length > 1) {
       for (const [h, t] of opts) {
-        const b = el('button', 'cam-tl-chip', t);
+        const b = el('button', 'cam-tl-chip', t); // knapperaden .seg fra fellespakken, som tidsrommet på stasjonssiden
         b.type = 'button'; b.dataset.h = String(h);
         b.addEventListener('click', () => period(h));
         chips.append(b);

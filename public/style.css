@@ -53,7 +53,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 16px/1.45 var(--body); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; }
 :where(:root[data-theme="dark"]) body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
-main { max-width: 1180px; margin: 0 auto; padding: 12px 14px 48px; }
+main { max-width: var(--hn-max, 1480px); margin: 0 auto; padding: 12px 14px 48px; }
 a { color: var(--link); }
 h1, h2, h3 { font-family: var(--display); color: var(--ink); letter-spacing: -.02em; }
 .page-title { margin: 8px 4px 18px; font: 700 clamp(24px, 3vw, 30px)/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); text-transform: none; }
@@ -348,7 +348,7 @@ body.hn-shell.split #map-view.map-full, body.split #map-view.map-full { position
 .compact .dial { width: 76px; height: 76px; }
 
 /* Stasjonssiden */
-.back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
+a.back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
 .detail-card .card { max-width: 720px; }
 .period { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 10px; }
 .custom-range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -394,7 +394,7 @@ tr.flag td, td.flag { color: var(--warn); }
 .legend li { margin: 8px 0; }
 
 /* Styringssiden */
-.admin-page main { max-width: 980px; }
+.admin-page main { max-width: var(--hn-max, 1480px); }
 .admin-page section { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); padding: 4px 18px 18px; box-shadow: var(--shadow); }
 .admin-page h3 { font-size: 16px; margin: 22px 0 8px; }
 .admin-page table { display: block; overflow-x: auto; }

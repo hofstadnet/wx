@@ -114,9 +114,10 @@ a.cam-row:hover { background: var(--surface-3); }
   .cam-tl-when { margin-left: auto; }
 }
 .cam-frame.stale .cam-img { opacity: .35; }
-.cam-tl-chips { display: flex; gap: 6px; }
-.cam-tl-chip { padding: 4px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
-.cam-tl-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #0b1a10); }
+/* Perioden er knapperaden .seg fra fellespakken (samme som tidsrommet på stasjonssiden). Reserve uten pakken under. */
+.cam-tl-chips { display: inline-flex; align-self: flex-start; }
+:where(.cam-tl-chips) .cam-tl-chip { min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--soft); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+:where(.cam-tl-chips) .cam-tl-chip[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
 
 /* «Del bilde» og panelet under det store bildet. Står her (ikke bare i style.css), så knappene ser like ut også i
    vinduet oppå «I dag» på den samlede siden, der style.css ikke lastes. Samme utseende som knappene i Været. */
