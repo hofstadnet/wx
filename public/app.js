@@ -911,17 +911,23 @@ async function loadFc() {
   const b = mapBbox();
   if (!b) return null;
   const key = `${b.join(',')}|${fcView.model || ''}`;
-  if (key === fcView.key && Date.now() - fcView.at < 10 * 60e3) return fcView.data;
+  // Samme utsnitt og modell: svaret som finnes, eller kallet som allerede går (aldri forrige modells svar)
+  if (key === fcView.key && Date.now() - fcView.at < 10 * 60e3) return fcView.busy || fcView.data;
   fcView.key = key; fcView.at = Date.now();
   const q = new URLSearchParams({ bbox: b.join(',') });
   if (fcView.model) q.set('model', fcView.model);
-  // Et svar for et utsnitt eller en modell som er byttet mens kallet gikk, brukes ikke
-  let d = null, err = null;
-  try { d = await get(`api/v1/forecast-area?${q}`); } catch (e) { err = e; }
-  if (fcView.key !== key) return fcView.data;
-  fcView.data = d;
-  $('#fc-note').textContent = !err ? '' : err instanceof HttpError && err.status === 400 ? 'Zoom inn for å se varselet.' : 'Varselet kunne ikke hentes nå.';
-  return fcView.data;
+  const p = (async () => {
+    let d = null, err = null;
+    try { d = await get(`api/v1/forecast-area?${q}`); } catch (e) { err = e; }
+    // Et svar for et utsnitt eller en modell som er byttet mens kallet gikk, brukes ikke
+    if (fcView.key !== key) return fcView.data;
+    fcView.data = d;
+    fcView.busy = null;
+    $('#fc-note').textContent = !err ? '' : err instanceof HttpError && err.status === 400 ? 'Zoom inn for å se varselet.' : 'Varselet kunne ikke hentes nå.';
+    return d;
+  })();
+  fcView.busy = p;
+  return p;
 }
 /** Panelet for varselet, og stasjonene med varslet vind for timen som «siste måling» (for merkene). */
 function renderFcBar(list) {
@@ -947,9 +953,10 @@ function renderFcBar(list) {
   const days = [...new Set(uniq.map((v) => fcLocal(v).date))];
   if (!days.includes(fcView.day)) fcView.day = days[0] || null;
   const today = fcLocal(new Date().toISOString()).date;
-  $('#fc-days').replaceChildren(...days.map((x, i) => {
-    const t = x === today ? 'I dag' : i === 1 || (days[0] === today && i === 1) ? 'I morgen' : new Date(`${x}T12:00:00Z`).toLocaleDateString('nb-NO', { weekday: 'short' }).replace('.', '');
-    const b = el('button', null, x === today ? 'I dag' : new Date(`${x}T12:00:00Z`) - new Date(`${today}T12:00:00Z`) === 864e5 ? 'I morgen' : t);
+  $('#fc-days').replaceChildren(...days.map((x) => {
+    // «I dag» og «I morgen» etter datoen, ikke plassen i lista: sent på kvelden er første dag i morgen
+    const ahead = Math.round((new Date(`${x}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 864e5);
+    const b = el('button', null, ahead === 0 ? 'I dag' : ahead === 1 ? 'I morgen' : new Date(`${x}T12:00:00Z`).toLocaleDateString('nb-NO', { weekday: 'short', timeZone: 'UTC' }).replace('.', ''));
     b.type = 'button';
     b.setAttribute('aria-pressed', String(x === fcView.day));
     b.addEventListener('click', () => { fcView.day = x; renderMap().catch(() => {}); });

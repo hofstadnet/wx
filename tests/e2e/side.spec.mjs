@@ -488,6 +488,23 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
 });
 
+test('varselkartet: dagene heter etter datoen, så «I morgen» aldri står to ganger når dagens timer er over', async ({ page, api }) => {
+  void api;
+  // Første dag med timer (kl. 06–21 norsk tid) i det oppdiktede varselet, og klokka i siden sent kvelden før
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const loc = (ms) => { const q = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((y) => [y.type, y.value])); return { day: `${q.year}-${q.month}-${q.day}`, hour: +q.hour }; };
+  let ms = Math.floor(Date.now() / 3600e3) * 3600e3;
+  while (loc(ms).hour < 6 || loc(ms).hour > 21) ms += 3600e3;
+  await page.clock.setFixedTime(new Date(Date.parse(`${loc(ms).day}T12:00:00Z`) - 864e5 + 8.5 * 3600e3));
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await expect(page.locator('#fc-days button').first()).toHaveText('I morgen');
+  const labels = await page.locator('#fc-days button').allTextContents();
+  expect(labels.filter((x) => x === 'I morgen')).toHaveLength(1);
+  expect(labels).not.toContain('I dag');
+});
+
 test('varselkartet: vindpiler fra samme kart og time, kan slås av, og et forsinket svar setter aldri kartet tilbake til en annen time', async ({ page, api }) => {
   await page.goto('/#/kart');
   await expect(page.locator('.mk').first()).toBeVisible();
@@ -1156,20 +1173,29 @@ test('luftrommet fornyes når kartet står i ro, også etter at det større omr�
   await zoomToAirspace(page, { clock: true });
   await airspaceWideDone(page, api, { clock: true });
   await expect(page.locator('path.as-zone').first()).toBeAttached();
+  // Klokka flyttes i små steg (5 s) til notatet viser det som ventes, med litt ekte tid mellom stegene så svaret
+  // rekker fram: et stort hopp mens et kall går, utløser tidsavbruddet i get() (12 s) og ser ut som en feil hos tjenesten
+  const note = page.locator('#as-note');
+  const until = async (ok, max) => {
+    for (let t = 0; t < max && !(await ok()); t += 5e3) {
+      await page.clock.runFor(5e3);
+      await page.waitForTimeout(150);
+    }
+  };
   const n = api.state.airspaceAsked.length;
   await page.clock.runFor(8 * 60e3);
   expect(api.state.airspaceAsked.length).toBe(n);
-  await page.clock.runFor(3 * 60e3);
-  await expect.poll(() => api.state.airspaceAsked.length).toBeGreaterThan(n);
-  await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
+  await until(async () => api.state.airspaceAsked.length > n && /Oppdatert kl\./.test(await note.textContent()), 3 * 60e3);
+  expect(api.state.airspaceAsked.length).toBeGreaterThan(n);
+  await expect(note).toContainText('Oppdatert kl.');
   // Feiler tjenesten helt, står det som er tegnet, med tidspunktet, og det prøves igjen
   api.set({ airspaceDown: true });
-  await page.clock.runFor(11 * 60e3);
-  await expect(page.locator('#as-note')).toContainText('Kunne ikke oppdatere nå');
+  await until(async () => /Kunne ikke oppdatere nå/.test(await note.textContent()), 11 * 60e3);
+  await expect(note).toContainText('Kunne ikke oppdatere nå');
   await expect(page.locator('path.as-zone').first()).toBeAttached();
   api.set({ airspaceDown: false });
-  await page.clock.runFor(2 * 60e3);
-  await expect(page.locator('#as-note')).not.toContainText('Kunne ikke oppdatere');
+  await until(async () => !/Kunne ikke oppdatere/.test(await note.textContent()), 2 * 60e3);
+  await expect(note).not.toContainText('Kunne ikke oppdatere');
   await expect(page.locator('#as-note')).toContainText('Oppdatert kl.');
 });
 
