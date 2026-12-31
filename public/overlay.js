@@ -2,7 +2,8 @@
 // (hofstadnet/app, docs/produkt.md, viewer i kortet) laster denne fila fra /vaeret/ og kaller open og peek.
 //
 // - Alt hentes fra API-et her, med samme synlighet som ellers i Været. Skallet sender bare id-er.
-// - Kamerabildet er det samme store bildet som i Været (openBig i camera.js), med tidslinje og bytte av kamera.
+// - Kamerabildet er det samme store bildet som i Været (openBig i camera.js), med tidslinje, bytte av kamera,
+//   kreditering og «Del bilde» der kameraet kan deles. Kameraene hentes fra stasjonene de hører til.
 // - Stasjonen: retningsringen, vind og kast, alder og varsler (peek i card.js), vinden de siste tre timene og
 //   kameraene. På PC vises oversikten ved peking (peek), og et klikk åpner vinduet. Stasjonssiden er én lenke unna.
 // - Stilene står i overlay.css, som lastes første gang, så vinduet aldri vises uten stiler.
@@ -98,15 +99,43 @@ async function openStation(id, href) {
   return true;
 }
 
-/** Kamerabildene stort, med tidslinje når kameraet har lagring, og knapper for å bytte kamera. */
+/**
+ * Kameraene slik Været har dem (kreditering, kilde, deling og tidslinje), hentet fra stasjonene de hører til
+ * (station i kortet). Samme synlighet som i Været: et kamera brukeren ikke ser, er ikke med. Svarer ikke API-et,
+ * gir den null, og vinduet bruker det kortet sa.
+ */
+async function camerasOf(items) {
+  const ids = [...new Set(items.map((c) => c.station).filter((x) => ID.test(String(x))))].slice(0, 6);
+  if (!ids.length) return null;
+  const r = await fetch(`${BASE}api/v1/stations?ids=${encodeURIComponent(ids.join(','))}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).catch(() => null);
+  const list = r?.ok ? await r.json().catch(() => null) : null;
+  if (!Array.isArray(list)) return null;
+  const byId = new Map();
+  for (const st of list) for (const c of st.cameras || []) if (c?.mode === 'image' && c.image && !byId.has(c.id)) byId.set(c.id, { st, c });
+  return byId;
+}
+
+/** Kamerabildene stort, med tidslinje når kameraet har lagring, knapper for å bytte kamera og «Del bilde» som i Været. */
 async function openCameras({ title, items, index = 0 }) {
-  const cams = (Array.isArray(items) ? items : []).filter((c) => ID.test(String(c?.id))).slice(0, 6).map((c) => ({
-    id: c.id, name: String(c.label || c.name || 'Webkamera').slice(0, 80), mode: 'image', image: `${BASE}api/v1/cameras/${c.id}/image`,
-    ...(c.timeline ? { shots: `${BASE}api/v1/cameras/${c.id}/shots` } : {}),
-  }));
-  if (!cams.length) return false;
-  await styles();
-  openBig({ id: 'i-dag', name: String(title || 'Webkamera').slice(0, 80), cameras: cams }, cams[Math.max(0, Math.min(cams.length - 1, Number(index) || 0))]);
+  const want = (Array.isArray(items) ? items : []).filter((c) => ID.test(String(c?.id))).slice(0, 6);
+  if (!want.length) return false;
+  const [, full] = await Promise.all([styles(), camerasOf(want).catch(() => null)]);
+  const cams = want.map((c) => {
+    const hit = full?.get(c.id);
+    // Kameraet fra Været, med stasjonen i navnet når bildene kommer fra flere stasjoner
+    if (hit) return { ...hit.c, placeName: hit.st.placeName || hit.st.name };
+    if (full) return null; // ikke synlig (lenger) for brukeren
+    return {
+      id: c.id, name: String(c.label || c.name || 'Webkamera').slice(0, 80), mode: 'image', image: `${BASE}api/v1/cameras/${c.id}/image`,
+      ...(c.timeline ? { shots: `${BASE}api/v1/cameras/${c.id}/shots` } : {}),
+    };
+  });
+  const pick = cams[Math.max(0, Math.min(cams.length - 1, Number(index) || 0))];
+  const shown = cams.filter(Boolean);
+  if (!shown.length) return false;
+  const places = new Set(shown.map((c) => c.placeName).filter(Boolean));
+  const name = places.size === 1 ? [...places][0] : String(title || 'Webkamera').slice(0, 80);
+  openBig({ id: 'i-dag', name, placeName: name, cameras: shown }, pick || shown[0]);
   return true;
 }
 

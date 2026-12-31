@@ -379,9 +379,9 @@ test('favorittene som på stasjonskortet, og siste bilde fra kameraene ved dem',
     { id: 'c', cameras: [cam('x', { image: 'https://example.invalid/x.jpg' })] },
   ]);
   assert.deepEqual(imgs, [
-    { id: 'k1', src: 'api/v1/cameras/k1/image', label: 'Kamera k1', href: '#/stasjon/a' },
-    { id: 'k2', src: 'api/v1/cameras/k2/image', label: 'Kamera k2', href: '#/stasjon/a' },
-    { id: 'k3', src: 'api/v1/cameras/k3/image', label: 'Kamera k3', href: '#/stasjon/b' },
+    { id: 'k1', src: 'api/v1/cameras/k1/image', label: 'Kamera k1', href: '#/stasjon/a', station: 'a' },
+    { id: 'k2', src: 'api/v1/cameras/k2/image', label: 'Kamera k2', href: '#/stasjon/a', station: 'a' },
+    { id: 'k3', src: 'api/v1/cameras/k3/image', label: 'Kamera k3', href: '#/stasjon/b', station: 'b' },
   ]);
   const withCams = cards(basic, list.map((x) => (x.id === 'st-start' ? { ...x, cameras: [cam('k1')] } : x)), { favs: ['st-start'], now: NOW });
   valid('produkt-kort', withCams);

@@ -175,7 +175,7 @@ export function openBig(s, c) {
   close.focus();
 }
 
-// --- Del bildet (bare kameraer med share i API-et): kopier, del og last ned, og GIF av tidslinja (public/snap.js) ---
+// --- Del bilde (bare kameraer med share i API-et): kopier, del og last ned, og GIF av tidslinja (public/snap.js) ---
 const GIF_MAX = 36;
 /** Bildet med tid og kreditering rundt, som lerret. src er en blob-adresse eller bildet som vises. */
 // Tiden i bildet er fast (dato og klokkeslett), fordi «7 min siden» blir feil hos den som får bildet senere
@@ -196,10 +196,16 @@ async function camCanvas(s, cam, src, at, { maxW = 1600, scale = 1 } = {}) {
     scale: scale * Math.max(1, w / 800),
   });
 }
-/** Knappen «Del bildet» under det store bildet, med panelet for kopi, deling, nedlasting og GIF. */
+/** Knappen «Del bilde» under det store bildet, med panelet for kopi, deling, nedlasting og GIF. */
+/** Samme ikon som «Del bilde» på kartet, termikksiden og Flyvær, så knappen ser lik ut overalt. */
+export function snapIcon() {
+  const svg = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.append(svgEl('path', { d: 'M4 8h3l2-3h6l2 3h3v11H4z' }), svgEl('circle', { cx: 12, cy: 13, r: 3.5 }));
+  return svg;
+}
 function shareBox(s, cam, fig, tl) {
   const box = el('div', 'cam-share');
-  const open = el('button', 'chip-btn cam-share-btn', 'Del bildet');
+  const open = el('button', 'chip-btn snap-btn cam-share-btn', null, snapIcon(), el('span', null, 'Del bilde'));
   open.type = 'button';
   open.setAttribute('aria-expanded', 'false');
   const panel = el('div', 'snap-inline cam-share-panel', null, el('p', 'snap-status'), el('div', 'snap-acts'),

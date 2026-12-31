@@ -1042,7 +1042,12 @@ body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-
 .snap-stage { position: fixed; left: -10000px; top: 0; width: 640px; }
 .snd-tools { margin: 8px 0 0; }
 .snap-inline { margin: 8px 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); }
-/* Del bildet fra webkameraet (public/camera.js, shareBox) */
+/* «Del bilde» ser lik ut overalt: kartet, termikksiden, Flyvær og webkameraet (samme ikon og knapp) */
+.snap-btn { display: inline-flex; align-items: center; gap: 6px; }
+.snap-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.snap-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
+.ol-snap-row { margin: 6px 0 0; }
+/* Del bilde fra webkameraet (public/camera.js, shareBox) */
 .cam-share { margin-top: 8px; width: 100%; }
 .chart-share { font-size: 13px; }
 .chart-title:not(:has(.chart-wide)) .chart-share { margin-left: auto; }
