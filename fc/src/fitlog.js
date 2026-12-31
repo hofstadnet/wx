@@ -3,7 +3,8 @@
 //
 // - Lagres: kvelden før fra kl. LOG_EVENING norsk tid, og samme morgen fra kl. LOG_MORNING, med samme regel og varsel
 //   som kortet (siteFit), bare timene den dagen. Høyst PER_RUN steder per kjøring, så kallene fordeles over timene.
-// - Målt (checkFit, WAIT_D døgn etter): høyeste timesnitt og høyeste kast i DAY_HOURS norsk tid på stasjonen. Startsteder
+// - Målt (checkFit, WAIT_D døgn etter): høyeste timesnitt og høyeste kast i de samme timene som varselet (inDayHours).
+//   Feiler oppslaget, prøves dagen igjen neste kjøring, og først etter GIVE_UP_D døgn gis den opp (checked 3). Startsteder
 //   uten stasjon får ingen måling. «Vindfull» er målt snitt over WINDY_MS eller kast over GUSTY_MS.
 // - Fløyet: antall piloter per startsted og dag fra Flylogg (importFitDays), uten navn og pilot-id. Turene kommer inn
 //   når klubblistene hentes, så det slås opp når tallene lages, ikke når dagen sjekkes. En dag uten turer er ukjent,
@@ -11,13 +12,14 @@
 // - fitTrack gir summene: per ledetid og svar antall dager, dager med måling, vindfulle dager, dager med turer.
 
 import { siteFit } from './sitefit.js';
-import { osloOf, DAY_HOURS } from './outlook.js';
+import { osloOf, DAY_HOURS, inDayHours } from './outlook.js';
 import { addDays } from './collect.js';
 
 export const LOG_EVENING = 18;
 export const LOG_MORNING = 7;
 export const PER_RUN = 24;
 export const WAIT_D = 2;
+export const GIVE_UP_D = 14;
 export const WINDY_MS = 8;
 export const GUSTY_MS = 12;
 export const FIT_DAYS_BACK = 30;
@@ -85,39 +87,55 @@ export async function checkFit(env, { now = Date.now(), limit = 200 } = {}) {
   if (!results.length) return { days: 0, measured: 0 };
   const byPoint = new Map();
   for (const r of results) if (r.point) (byPoint.get(r.point) || byPoint.set(r.point, []).get(r.point)).push(r.date);
-  const obs = new Map();
-  if (env.WX && byPoint.size) {
+  const obs = new Map(), failed = new Set();
+  if (byPoint.size) {
     const ids = [...byPoint.keys()], dates = results.map((r) => r.date).sort();
     for (let i = 0; i < ids.length; i += 20) {
       const part = ids.slice(i, i + 20);
       let got = null;
       try {
+        if (!env.WX) throw new Error('mangler binding');
         got = await env.WX.hours(part, Date.parse(dates[0] + 'T00:00:00Z') / 1000 - 7200, Date.parse(addDays(dates.at(-1), 1) + 'T00:00:00Z') / 1000);
-      } catch { got = null; }
-      for (const id of part) for (const [date, x] of Object.entries(dayObs(got?.[id] || []))) obs.set(id + '|' + date, x);
+        if (!got || typeof got !== 'object') throw new Error('ugyldig svar');
+      } catch {
+        // En feil i oppslaget er ikke «ingen måling»: dagene blir stående og prøves igjen neste kjøring
+        for (const id of part) failed.add(id);
+        continue;
+      }
+      for (const id of part) for (const [date, x] of Object.entries(dayObs(got[id] || []))) obs.set(id + '|' + date, x);
     }
   }
-  const st = [];
-  let measured = 0;
+  const st = [], giveUp = addDays(last, -GIVE_UP_D);
+  let measured = 0, retry = 0;
   for (const r of results) {
+    // checked 1: målt, 2: ingen måling (ingen stasjon eller ingen timer), 3: oppslaget feilet i GIVE_UP_D døgn (gitt opp,
+    // telles ikke i treffsikkerheten). 0 (ventende) blir stående når oppslaget feilet.
+    if (r.point && failed.has(r.point)) {
+      if (r.date >= giveUp) { retry++; continue; }
+      st.push(db.prepare('UPDATE fc_fit_log SET checked = 3 WHERE takeoff = ?1 AND date = ?2').bind(r.takeoff, r.date));
+      continue;
+    }
     const o = r.point ? obs.get(r.point + '|' + r.date) : null;
     if (o) measured++;
-    // checked 1: målt, 2: ingen måling (ingen stasjon eller ingen timer)
     st.push(db.prepare('UPDATE fc_fit_log SET checked = ?3, obs_wind = ?4, obs_gust = ?5 WHERE takeoff = ?1 AND date = ?2')
       .bind(r.takeoff, r.date, o ? 1 : 2, o?.wind ?? null, o?.gust ?? null));
   }
   for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
-  return { days: results.length, measured };
+  return retry ? { days: results.length, measured, retry } : { days: results.length, measured };
 }
 
-/** Høyeste timesnitt og kast i DAY_HOURS norsk tid per dag, for timene fra hours (time er starten på timen). */
+/**
+ * Høyeste timesnitt og kast per dag i de samme timene som varselet vurderes for: timen som slutter mellom DAY_HOURS
+ * norsk tid (inDayHours i outlook.js). time i hours er starten på timen, så 09–10 er med og 18–19 ikke, som i varselet,
+ * der valid er slutten på timen.
+ */
 export function dayObs(hours) {
   const out = {};
   for (const h of hours) {
     const t = Date.parse(h.time);
     if (!Number.isFinite(t)) continue;
-    const o = osloOf(t);
-    if (o.hour < DAY_HOURS[0] || o.hour >= DAY_HOURS[1]) continue;
+    if (!inDayHours(t + 3600e3)) continue;
+    const o = osloOf(t + 3600e3);
     const x = out[o.date] || (out[o.date] = { wind: null, gust: null, n: 0 });
     if (Number.isFinite(h.wind_ms)) { x.wind = Math.max(x.wind ?? 0, h.wind_ms); x.n++; }
     if (Number.isFinite(h.gust_ms)) x.gust = Math.max(x.gust ?? 0, h.gust_ms);
@@ -157,7 +175,7 @@ export async function fitTrack(db, { since = '2000-01-01', takeoff = null } = {}
   const { results } = await db.prepare(`SELECT l.lead, l.state, COUNT(*) AS days, SUM(l.checked = 1) AS measured,
       SUM(l.obs_wind > ?2 OR l.obs_gust > ?3) AS windy, SUM(d.pilots IS NOT NULL) AS flown
     FROM fc_fit_log l LEFT JOIN fc_fit_days d ON d.takeoff = l.takeoff AND d.date = l.date
-    WHERE l.checked > 0 AND l.state IS NOT NULL AND l.date >= ?1 AND (?4 IS NULL OR l.takeoff = ?4)
+    WHERE l.checked IN (1, 2) AND l.state IS NOT NULL AND l.date >= ?1 AND (?4 IS NULL OR l.takeoff = ?4)
     GROUP BY l.lead, l.state`).bind(since, WINDY_MS, GUSTY_MS, takeoff).all();
   const leads = {};
   for (const lead of [0, 1]) leads[lead] = Object.fromEntries(STATES.map((s) => [s, { days: 0, measured: 0, windy: 0, flown: 0 }]));

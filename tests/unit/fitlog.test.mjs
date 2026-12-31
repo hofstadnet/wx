@@ -68,11 +68,33 @@ test('dayOf: ingen timer den dagen gir null, så stedet prøves igjen', () => {
   assert.equal(dayOf(null, '2026-07-01'), null);
 });
 
-test('dayObs tar høyeste timesnitt og kast mellom 10 og 18 norsk tid', () => {
+test('dayObs tar høyeste timesnitt og kast i de samme timene som varselet (som slutter kl. 10–18 norsk tid)', () => {
   const h = (utcHour, wind, gust) => ({ time: new Date(Date.UTC(2026, 6, 1, utcHour)).toISOString(), wind_ms: wind, gust_ms: gust });
-  // 06 UTC = 08 norsk tid (utenfor), 08 UTC = 10, 15 UTC = 17, 16 UTC = 18 (timen fra 18, utenfor)
+  // 06 UTC = 08–09 norsk tid (utenfor), 08 UTC = 10–11, 15 UTC = 17–18, 16 UTC = 18–19 (utenfor)
   assert.deepEqual(dayObs([h(6, 20, 25), h(8, 4, 7), h(15, 6.04, 9), h(16, 15, 20)]), { '2026-07-01': { wind: 6, gust: 9 } });
   assert.deepEqual(dayObs([h(6, 20, 25)]), {});
+  // Codex F17: varseltimen med valid kl. 10 er 09–10, og målingen 09–10 (07 UTC) er med
+  assert.deepEqual(dayObs([h(7, 5, 8)]), { '2026-07-01': { wind: 5, gust: 8 } });
+});
+
+// Codex F17: en feil i oppslaget ble lagret som «ingen måling» og ble aldri sjekket igjen
+test('checkFit: feiler oppslaget, blir dagene stående og prøves igjen; først etter to uker gis de opp', async () => {
+  const db = await setup(EVENING);
+  await logFit({ FC_DB: db }, { now: EVENING, fetcher: async () => new Response(null, { status: 503 }) });
+  const down = { async hours() { throw new Error('nede'); } };
+  const ok = { async hours() { return { 'st-1': [{ time: '2026-07-01T10:00:00Z', wind_ms: 9.5, gust_ms: 13 }] }; } };
+  const now = Date.UTC(2026, 6, 3, 12);
+  assert.deepEqual(await checkFit({ FC_DB: db, WX: down }, { now }), { days: 2, measured: 0, retry: 1 });
+  const row = () => db.prepare(`SELECT checked, obs_wind FROM fc_fit_log WHERE takeoff = 'provestart'`).first();
+  assert.equal((await row()).checked, 0, 'venter');
+  assert.deepEqual(await checkFit({ FC_DB: db, WX: ok }, { now: now + 3600e3 }), { days: 1, measured: 1 });
+  assert.deepEqual({ ...(await row()) }, { checked: 1, obs_wind: 9.5 });
+  // Gitt opp etter GIVE_UP_D døgn: checked 3, og dagen telles ikke i treffsikkerheten
+  const db2 = await setup(EVENING);
+  await logFit({ FC_DB: db2 }, { now: EVENING, fetcher: async () => new Response(null, { status: 503 }) });
+  await checkFit({ FC_DB: db2, WX: down }, { now: now + 15 * 864e5 });
+  assert.equal((await db2.prepare(`SELECT checked FROM fc_fit_log WHERE takeoff = 'provestart'`).first()).checked, 3);
+  assert.equal((await fitTrack(db2)).leads['1'].yes.days, 1, 'bare nabostarten (ingen stasjon) er med');
 });
 
 test('checkFit legger til målt vind på stasjonen, og steder uten stasjon får ingen måling', async () => {

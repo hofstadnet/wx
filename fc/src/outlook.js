@@ -23,6 +23,8 @@ import { modelName as contractName, defaultThermal, loadModels } from './models.
 
 export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200 };
 export const DAY_HOURS = [10, 18]; // norsk tid, begge med
+/** Om timen som slutter ved t (ms, valid i varselet), er en av timene som vurderes: slutter mellom DAY_HOURS norsk tid. */
+export const inDayHours = (t) => { const h = osloOf(t).hour; return h >= DAY_HOURS[0] && h <= DAY_HOURS[1]; };
 export const DAYS = 3;
 export const MIN_N = 100;
 export const MIN_HOURS = 3;

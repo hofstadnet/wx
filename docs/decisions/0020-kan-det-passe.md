@@ -57,8 +57,10 @@ Svaret prøves også framover, ikke bare mot gamle dager (`fc/src/fitlog.js`, ta
 
 - Svaret per startsted og dag lagres kvelden før (fra kl. 18) og samme morgen (kl. 07–10), med samme regel og varsel
   som kortet. Lagringen henter aldri varselet selv, men bruker det Flyværet har lagret, så den ikke tar av kvoten.
-- To døgn etter legges målt vind på stasjonen til: høyeste timesnitt og høyeste kast mellom 10 og 18. Startsteder uten
-  stasjon får ingen måling. «Vindfull» er snitt over 8 m/s eller kast over 12 m/s, som i prøven over.
+- To døgn etter legges målt vind på stasjonen til: høyeste timesnitt og høyeste kast i de samme timene som varselet
+  vurderes for (timene som slutter kl. 10–18, altså 09–18, `inDayHours` i `fc/src/outlook.js`). Startsteder uten
+  stasjon får ingen måling. Feiler oppslaget, er det ikke «ingen måling»: dagen prøves igjen ved neste kjøring, og gis
+  først opp etter 14 døgn (`checked` 3, telles ikke i treffsikkerheten) (rettet 31.12.2026). «Vindfull» er snitt over 8 m/s eller kast over 12 m/s, som i prøven over.
 - Flylogg sender antall piloter per startsted og dag for de siste 30 dagene én gang i døgnet (`importFitDays`), uten
   navn og pilot-id. En dag uten turer er ukjent, ikke et bevis på at det ikke gikk.
 - Summene (`fitTrack`, og `track` i svaret) viser for kvelden før og samme morgen hvor mange dager som fikk hvert svar,

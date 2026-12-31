@@ -10,7 +10,7 @@
 // - Prøvd mot gamle dager før den ble vist (docs/decisions/0020-kan-det-passe.md).
 
 import { ahead } from './ahead.js';
-import { hourFit, strictest, harsher, biasOf, osloOf, sunTimes, daylit, CIVIL_DEG, DAY_HOURS, MIN_HOURS, LIMITS, meanDir, periodsOf } from './outlook.js';
+import { hourFit, strictest, harsher, biasOf, osloOf, sunTimes, daylit, CIVIL_DEG, DAY_HOURS, MIN_HOURS, LIMITS, meanDir, periodsOf, inDayHours } from './outlook.js';
 import { modelName as contractName, loadModels } from './models.js';
 
 export const SPAN_H = 48;
@@ -37,7 +37,7 @@ export function fitHours(p, hours, bias = {}, now = Date.now(), span = SPAN_H) {
     const t = Date.parse(h.valid);
     if (!Number.isFinite(t) || t <= now || t > end) continue;
     const o = osloOf(t);
-    if (o.hour < DAY_HOURS[0] || o.hour > DAY_HOURS[1]) continue;
+    if (!inDayHours(t)) continue; // samme timer som etterkontrollen (fc/src/fitlog.js, dayObs)
     if (!suns.has(o.date)) suns.set(o.date, sunTimes(p.lat, p.lon, o.date, CIVIL_DEG));
     if (!daylit(t, suns.get(o.date))) continue;
     const b = bias?.[h.model]?.[Math.min(Math.max(0, dayIndex(o.date)), 3)] || {};
