@@ -90,7 +90,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
   // Konto svarer ikke, så tilgangen er ukjent: 503 og ingen data, og telles som feil (uten adresse eller IP)
   if (user.unavailable) {
     console.log(JSON.stringify({ job: 'access', error: 'access_unavailable' }));
-    return json({ error: 'Kan ikke sjekke tilgangen akkurat nå, prøv igjen om litt', code: 'access_unavailable' }, 503);
+    return json({ error: 'Får ikke sjekket innloggingen akkurat nå. Prøv igjen om litt', code: 'access_unavailable' }, 503);
   }
   // Endringer bare fra egen side: JSON i kroppen, og ikke fra et annet nettsted (CSRF), selv med gyldig innlogging
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameSiteWrite(req, env)) return json({ error: 'Ingen tilgang' }, 403);
@@ -514,7 +514,7 @@ const produktJson = (data, status = 200) => new Response(JSON.stringify(data), {
 async function produkt(path, url, user, env, req) {
   const part = path.slice('/api/produkt/v1/'.length);
   if (!['meny', 'kort', 'sok', 'eksport', 'varsler'].includes(part)) return json({ error: 'Ikke funnet' }, 404);
-  if (user?.unavailable) return json({ error: 'Kan ikke sjekke tilgangen akkurat nå', code: 'access_unavailable' }, 503);
+  if (user?.unavailable) return json({ error: 'Får ikke sjekket innloggingen akkurat nå. Prøv igjen om litt', code: 'access_unavailable' }, 503);
   if (part === 'meny') return produktJson(menu(user));
   // Varsler i Konto (src/varsler.js): det som er aktuelt nå og antall enheter, bare for den innloggede
   if (part === 'varsler') {
