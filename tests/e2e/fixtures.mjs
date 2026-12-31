@@ -155,7 +155,7 @@ const verify = (id) => ['wind', 'gust', 'dir'].flatMap((v) => [['modell-b', 1.2]
 /**
  * api.set({ me, meBody, offline, fail, stationsFail }) styrer svarene: me = 200 | 401, meBody = svaret fra /api/me, offline = alle kall feiler som uten nett,
  * stationsFail = stasjonslista svarer 500,
- * fail = id-er der målingene svarer 503.
+ * fail = id-er der målingene svarer 503, airspaceDown = luftrommet svarer 503 (true, eller en funksjon av kallene så langt).
  */
 export const test = base.extend({
   api: async ({ page }, use) => {
@@ -163,7 +163,7 @@ export const test = base.extend({
     // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
     if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
+    const state = { prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], airspaceDown: false, fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -229,6 +229,8 @@ export const test = base.extend({
       if (u.pathname === '/api/v1/notams') return r.fulfill({ json: state.notams });
       if (u.pathname === '/api/v1/airspace') {
         state.airspaceAsked.push(u.searchParams.get('bbox'));
+        const down = typeof state.airspaceDown === 'function' ? state.airspaceDown(state.airspaceAsked) : state.airspaceDown;
+        if (down) return r.fulfill({ status: 503, json: { error: 'Utilgjengelig' } });
         return r.fulfill({ json: state.airspace });
       }
       if (u.pathname === '/api/v1/overlay') {

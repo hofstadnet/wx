@@ -727,15 +727,21 @@ export function asNote(r) {
           : r.coverage === 'partial' ? 'Dekningen er ufullstendig her, så soner kan mangle.' : null;
   if (gap) p.append('. ', el('strong', null, gap));
   if (r.clipped) p.append(' Utsnittet er svært stort: viser luftrommet nærmest midten. Zoom inn for resten.');
+  // Siste vellykkede oppdatering på kartet. Feilet en ny henting, vises det forrige med tidspunktet, aldri som nytt.
+  const hm = (t) => new Date(t).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+  if (r.refreshFailed && r.fetched) p.append(' ', el('strong', 'as-old', `Kunne ikke oppdatere nå: viser luftrom og NOTAM hentet kl. ${hm(r.fetched)}. Prøver igjen.`));
+  else if (r.fetched) p.append(` Oppdatert kl. ${hm(r.fetched)}.`);
   p.append(gap ? ' ' : '. ', r.notice || 'Kan være ufullstendig. AIP og NOTAM gjelder alltid.');
   return p;
 }
 // Luftrom og NOTAM for hele utsnittet, også på stor skjerm. Først hentes det som synes, så et større område rundt i
 // bakgrunnen (halvparten så mye til hver side på PC, en firedel på mobil). Flyttes kartet innenfor det, hentes ingenting
-// før det er 10 minutter gammelt. Ett kall for luftrom og ett for NOTAM per område, så fartsgrensen i sonen holder.
+// før det er 10 minutter gammelt.
+// Står kartet i ro, hentes det på nytt etter 10 minutter, og ett minutt etter en feil (asRefresh), også når det større
+// området feilet. Ett kall for luftrom og ett for NOTAM per område, så fartsgrensen i sonen holder.
 // Workeren deler området i biter mot tjenesten (src/airspace.js), høyst AS_SPAN grader.
-const AS_SPAN = [48, 24], AS_TTL = 10 * 60e3, AS_RETRY = 60e3;
-let asFailed = '', asFailedAt = 0;
+const AS_SPAN = [48, 24], AS_TTL = 10 * 60e3, AS_RETRY = 60e3, AS_KEEP = 2 * 3600e3;
+let asFailed = '', asFailedAt = 0, asAt = 0; // asAt: når det som er tegnet (asKey), ble hentet
 let asWide = null, asGen = 0; // { box, t, r, notam }: det store området som er hentet
 const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
 function capBox(b, c) {
@@ -757,7 +763,7 @@ async function asFetch(box) {
   return { box, t: Date.now(), r, notam };
 }
 function asPut(d, clipped) {
-  asLast = { ...d.r, clipped, notam: d.notam };
+  asLast = { ...d.r, clipped, notam: d.notam, box: d.box, fetched: d.t };
   mapSrc.airspace = d.r.missing ? null : { credit: d.r.credit, control_credit: d.r.control_credit };
   mapSrc.notam = d.notam?.credit || null;
   asPaint();
@@ -771,22 +777,31 @@ async function asDraw() {
   if (fresh && inside(box, asWide.box)) {
     const key = `w:${asWide.box.join(',')}:${clipped}`;
     if (key === asKey) return;
-    asKey = key;
+    asKey = key; asAt = asWide.t;
     asPut(asWide, clipped);
     return;
   }
   const key = box.join(',');
-  if (key === asKey) return;
+  // Samme utsnitt hentes ikke på nytt før det er AS_TTL gammelt, uansett om det større området i bakgrunnen feilet
+  if (key === asKey && Date.now() - asAt < AS_TTL) return;
   // Et utsnitt som nettopp feilet, spørres ikke om igjen før kartet er flyttet (eller etter AS_RETRY), så en ny tegning
   // av siden (nye målinger) ikke erstatter feilmeldingen med en gang
   if (key === asFailed && Date.now() - asFailedAt < AS_RETRY) return;
+  const prev = asLast;
   asKey = key;
   const gen = ++asGen;
   const d = await asFetch(box);
   if (!asOn || gen !== asGen) return;
-  // Det som feilet, spørres om igjen neste gang kartet flyttes
-  if (d.r.missing || d.notam.missing) { asKey = ''; asFailed = key; asFailedAt = Date.now(); asPut(d, clipped); return; }
-  asFailed = '';
+  // Det som feilet, spørres om igjen etter AS_RETRY (asRefresh) eller neste gang kartet flyttes. Dekker det som alt er
+  // tegnet, utsnittet, beholdes det, merket med tidspunktet det ble hentet, i stedet for å tømme kartet.
+  if (d.r.missing || d.notam.missing) {
+    asKey = ''; asFailed = key; asFailedAt = Date.now();
+    // Høyst AS_KEEP gammelt: etter det står det at luftrommet mangler, ikke soner og NOTAM fra lenge siden
+    const keep = prev && !prev.missing && !prev.notam?.missing && prev.box && inside(box, prev.box) && Date.now() - prev.fetched < AS_KEEP;
+    if (keep) { asLast = { ...prev, refreshFailed: true }; asPaint(); } else asPut(d, clipped);
+    return;
+  }
+  asFailed = ''; asAt = d.t;
   asPut(d, clipped);
   // Så et større område i bakgrunnen
   const w = box[2] - box[0], h = box[3] - box[1], f = matchMedia('(pointer: fine)').matches ? 0.5 : 0.25;
@@ -796,7 +811,7 @@ async function asDraw() {
     const big = await asFetch(wide);
     if (!asOn || gen !== asGen || big.r.missing || big.notam.missing) return;
     asWide = big;
-    asKey = `w:${wide.join(',')}:${clipped}`;
+    asKey = `w:${wide.join(',')}:${clipped}`; asAt = big.t;
     asPut(big, clipped);
   }, 400);
 }
@@ -816,8 +831,16 @@ export function asTick(now = Date.now()) {
   asPaint();
   return true;
 }
+/** Henter på nytt når det som er tegnet, er AS_TTL gammelt, eller AS_RETRY etter en feil, også når kartet står i ro. */
+export function asRefresh(now = Date.now()) {
+  if (!asOn || !map || !asLayer || (!asLast && !asFailed)) return false;
+  const due = asFailed ? now - asFailedAt >= AS_RETRY : now - asAt >= AS_TTL;
+  if (!due) return false;
+  asDraw();
+  return true;
+}
 // unref: i Node (enhetstestene) holder ikke tidtakeren prosessen i live
-setInterval(() => asTick(), 30e3)?.unref?.();
+setInterval(() => { asTick(); asRefresh(); }, 30e3)?.unref?.();
 // Tegner det som er hentet, etter valgene (soner, øvingsområder, NOTAM), uten å hente på nytt
 function asPaint() {
   if (!asLast || !asLayer) return;
