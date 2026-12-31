@@ -479,10 +479,10 @@ export async function setGrid(o) {
   const key = o ? o.key : '';
   if (key === gridKey) return;
   gridKey = key;
-  const old = gridLayer;
-  gridLayer = null;
-  const drop = () => { if (old && map.hasLayer(old)) map.removeLayer(old); };
-  if (!o) { drop(); gridUrl = null; gridBusy = false; fcState('grid', null); return; }
+  // Alle bildene på kartet unntatt keep tas bort. Et kall som blir forbigått før bildet er klart, legger ikke på noe,
+  // og det gamle bildet tas bort av det kallet som til slutt legger på sitt (eller av null)
+  const drop = (keep = null) => { for (const l of gridOn) if (l !== keep) { if (map.hasLayer(l)) map.removeLayer(l); gridOn.delete(l); } };
+  if (!o) { drop(); gridLayer = null; gridUrl = null; gridBusy = false; fcState('grid', null); return; }
   fcState('grid', 12);
   gridBusy = true;
   let img = null;
@@ -490,12 +490,16 @@ export async function setGrid(o) {
   if (gridKey !== key || !img) return;
   gridUrl = img.url;
   const dark = document.documentElement.dataset.theme === 'dark';
-  gridLayer = L.imageOverlay(img.url, img.bounds, { className: 'ov-layer grid-layer', opacity: dark ? 0.5 : 0.6, interactive: false }).addTo(map);
+  const layer = L.imageOverlay(img.url, img.bounds, { className: 'ov-layer grid-layer', opacity: dark ? 0.5 : 0.6, interactive: false }).addTo(map);
+  gridLayer = layer;
+  gridOn.add(layer);
   // Hvilket kart bildet er (modell|kjøring|time|lag), så testene ser at kartet følger timen i panelet
-  gridLayer.getElement()?.setAttribute('data-key', key);
-  gridLayer.once('load', drop);
-  setTimeout(drop, 4000);
+  layer.getElement()?.setAttribute('data-key', key);
+  const done = () => { if (gridLayer === layer) drop(layer); };
+  layer.once('load', done);
+  setTimeout(done, 4000);
 }
+const gridOn = new Set();
 
 // --- Vindretningen som piler over varselkartet (Codex F08) ---
 // Pilene tegnes her på lerret, flis for flis, med fast avstand på skjermen uansett zoom (ARROW_GAP), og peker dit vinden
