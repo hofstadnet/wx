@@ -196,6 +196,14 @@ export async function pushJob(env, { now = Date.now(), fetcher } = {}) {
   } while (after && ++pages < MAX_PAGES);
   const { results: done } = await db.prepare('SELECT person FROM fit_notices WHERE date = ?1').bind(date).all();
   const has = new Set(subs.map((x) => x.person)), seen = new Set(done.map((x) => x.person));
+  // Slått av et annet sted (Konto › Innstillinger › Varsler eller en annen enhet): enhetene slettes, som når varselet
+  // slås av på enheten selv (personvernsiden)
+  for (const p of all) {
+    if (p?.id && has.has(p.id) && p.prefs?.fitAlert?.v?.on === false) {
+      await db.prepare('DELETE FROM push_subs WHERE person = ?1').bind(p.id).run();
+      has.delete(p.id);
+    }
+  }
   const due = all.filter((p) => p?.id && has.has(p.id) && !seen.has(p.id) && isOn(p.prefs));
   // Høyst MAX_PEOPLE per kjøring; resten står som ventende (left) og tas neste time
   const todo = due.slice(0, MAX_PEOPLE), left = due.length - todo.length;
