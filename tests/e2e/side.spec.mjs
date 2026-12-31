@@ -457,7 +457,8 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await expect(page.locator('#fc-hour-out')).toHaveText(String(want).padStart(2, '0'));
   // Modell B har kart fra modellfilene: rutenettet for timen hentes og farges her, uten fliser fra karttjenesten
   await expect.poll(() => api.state.gridAsked.length).toBeGreaterThan(0);
-  expect(api.state.gridAsked.at(-1)).toMatch(/^\/api\/v1\/overlay\/grid\/modell-b\/\d{4}-\d{2}-\d{2}T\d{2}:00:00Z\.bin$/);
+  // Kjøringen står i adressen (?r=), så en ny kjøring aldri vises med et gammelt rutenett fra hurtiglageret
+  expect(api.state.gridAsked.at(-1)).toMatch(/^\/api\/v1\/overlay\/grid\/modell-b\/\d{4}-\d{2}-\d{2}T\d{2}:00:00Z\.bin\?r=\d{4}-\d{2}-\d{2}T\d{2}%3A00%3A00Z$/);
   await expect(page.locator('img.grid-layer')).toHaveCount(1);
   await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
   await expect(page.locator('.fd-layer')).toHaveCount(0);
@@ -472,16 +473,86 @@ test('varsel på kartet: modell, dag og time, merkene viser varslet vind, og bar
   await page.locator('#fc-models button', { hasText: 'Modell A' }).click();
   await expect(page.locator('#fc-map-note')).toHaveText('');
   // Heldekkende varselkart: lag, fargeskala, timen i UTC til flisene og gråtonet bakgrunn
-  await expect(page.locator('#fc-fields button[aria-pressed="true"]')).toHaveText('Vind');
-  await expect(page.locator('#fc-legend .ov-lg')).toHaveCount(2);
+  await expect(page.locator('#fc-fields button:not(.fc-arrows)[aria-pressed="true"]')).toHaveText('Vind');
+  await expect(page.locator('#fc-legend .ov-lg:not(.ov-lg-arrow)')).toHaveCount(2);
   await expect.poll(() => api.state.fieldTiles.length).toBeGreaterThan(0);
-  expect(api.state.fieldTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}&s=512$/.test(u))).toBe(true);
+  const colorTiles = api.state.fieldTiles.filter((u) => !u.includes('/fields/retning/'));
+  expect(colorTiles.every((u) => /^\/api\/v1\/overlay\/fields\/vind\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}&s=512$/.test(u))).toBe(true);
+  // Pilene fra karttjenesten: små fliser med retningen for samme time
+  await expect.poll(() => api.state.fieldTiles.filter((u) => /^\/api\/v1\/overlay\/fields\/retning\/\d+\/\d+\/\d+\.png\?t=\d{4}-\d{2}-\d{2}T\d{2}&s=64$/.test(u)).length).toBeGreaterThan(0);
   await expect(page.locator('.leaflet-container')).toHaveClass(/fc-on/);
   await page.locator('#fc-fields button', { hasText: 'Uten kart' }).click();
   await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
   await page.locator('#map-mode button[data-mode="wind"]').click();
   await expect(page.locator('#map-fc')).toBeHidden();
   await expect.poll(() => page.locator('.mk').count()).toBeGreaterThan(1);
+});
+
+test('varselkartet: vindpiler fra samme kart og time, kan slås av, og et forsinket svar setter aldri kartet tilbake til en annen time', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#map-mode button[data-mode="fc"]').click();
+  await page.locator('#fc-models button', { hasText: 'Modell B' }).click();
+  await expect(page.locator('img.grid-layer')).toHaveCount(1);
+  // Pilene fra rutenettet: samme modell, kjøring og time som fargene, og forklart i fargeskalaen
+  const arrows = page.locator('.ar-layer:not(.ov-wait)');
+  await expect(arrows).toHaveCount(1);
+  const gridKey = await page.locator('img.grid-layer').getAttribute('data-key');
+  expect(gridKey.startsWith(await arrows.getAttribute('data-key'))).toBe(true);
+  await expect(page.locator('#fc-legend')).toContainText('dit vinden blåser');
+  await expect(page.locator('#fc-map-note')).toContainText(/Kjøring kl\. \d{2}.* · \d+ t gammel/);
+  const toggle = page.locator('#fc-fields button.fc-arrows');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(page.locator('.ar-layer')).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(arrows).toHaveCount(1);
+  // Temperatur har ingen piler
+  await page.locator('#fc-fields button', { hasText: 'Temperatur' }).click();
+  await expect(page.locator('#fc-fields button.fc-arrows')).toHaveCount(0);
+  await expect(page.locator('.ar-layer')).toHaveCount(0);
+  await page.locator('#fc-fields button', { hasText: 'Vind' }).click();
+  await expect(page.locator('img.grid-layer')).toHaveCount(1);
+  // Et tregt svar for én time kommer etter at en senere time er valgt og tegnet: kartet skal bli stående på den senere.
+  // I morgen, så dagen har alle timene uansett når testen kjører
+  await page.locator('#fc-days button').nth(1).click();
+  await expect(page.locator('#fc-days button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => page.locator('img.grid-layer').last().getAttribute('data-key')).not.toBe(gridKey);
+  await expect(page.locator('img.grid-layer')).toHaveCount(1);
+  const dayKey = await page.locator('img.grid-layer').getAttribute('data-key');
+  const r = page.locator('#fc-hour'), h = Number(await r.inputValue());
+  const [min, max] = [Number(await r.getAttribute('min')), Number(await r.getAttribute('max'))];
+  const cand = [];
+  for (let x = min; x <= max; x++) if (x !== h && x !== h + 1) cand.push(x);
+  const a = cand[0], b = cand.find((x) => x >= a + 2);
+  // UTC-tiden for timen a samme dag som kartet nå (dagen leses av nøkkelen: modell|kjøring|tid|lag)
+  const slow = await page.evaluate(([valid, hour]) => {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+    const loc = (ms) => { const q = Object.fromEntries(p.formatToParts(new Date(ms)).map((y) => [y.type, y.value])); return { day: `${q.year}-${q.month}-${q.day}`, hour: +q.hour }; };
+    const day = loc(Date.parse(valid)).day;
+    for (let ms = Date.parse(valid) - 30 * 3600e3; ms < Date.parse(valid) + 30 * 3600e3; ms += 3600e3) {
+      const x = loc(ms);
+      if (x.day === day && x.hour === hour) return new Date(ms).toISOString().replace('.000Z', 'Z');
+    }
+    return null;
+  }, [dayKey.split('|')[2], a]);
+  expect(slow).not.toBeNull();
+  api.set({ gridDelay: (path) => (path.endsWith(`/${slow}.bin`) ? 2500 : 0) });
+  const pick = (x) => page.evaluate((v) => { const el = document.querySelector('#fc-hour'); el.value = String(v); el.dispatchEvent(new Event('input')); }, x);
+  await pick(a);
+  await expect.poll(() => api.state.gridAsked.some((u) => u.includes(`/${slow}.bin`))).toBe(true);
+  await pick(b);
+  await expect(page.locator('#fc-hour-out')).toHaveText(String(b).padStart(2, '0'));
+  await expect.poll(async () => (await page.locator('img.grid-layer').last().getAttribute('data-key')).split('|')[2]).not.toBe(dayKey.split('|')[2]);
+  const keyB = await page.locator('img.grid-layer').last().getAttribute('data-key');
+  expect(keyB.split('|')[2]).not.toBe(slow);
+  // Det trege svaret kommer nå: kartet, pilene og timen står fortsatt på b
+  await page.waitForTimeout(3000);
+  await expect(page.locator('#fc-hour-out')).toHaveText(String(b).padStart(2, '0'));
+  await expect(page.locator('img.grid-layer')).toHaveCount(1);
+  await expect(page.locator('img.grid-layer')).toHaveAttribute('data-key', keyB);
+  await expect(page.locator('.ar-layer:not(.ov-wait)')).toHaveAttribute('data-key', keyB.split('|').slice(0, 3).join('|'));
 });
 
 test('fritt punkt: langt trykk på kartet gir skew-T med inversjon, vindskjær, timevelger og delbar lenke', async ({ page, api }) => {

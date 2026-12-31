@@ -25,6 +25,10 @@
         "null"
       ]
     },
+    "arrows": {
+      "type": "boolean",
+      "description": "Karttjenesten har vindretningen: siden henter den som små fliser med lag-id retning (64 eller 128 punkter, retningen vinden kommer fra som gråtone, 0–360°) og tegner pilene selv"
+    },
     "minZoom": {
       "type": "integer"
     },

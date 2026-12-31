@@ -28,12 +28,15 @@ export async function gridModels(env, { until = null, now = Date.now() } = {}) {
 }
 
 /** Rutenettet for én modell og time (alle feltene), eller null når det ikke finnes for brukeren. */
-export async function gridStep(env, id, valid, { until = null, now = Date.now() } = {}) {
+// run: kjøringen siden ba om (?r=). Når den ikke er den som ligger ute nå, finnes ikke timen (null).
+export async function gridStep(env, id, valid, { until = null, now = Date.now(), run = null } = {}) {
   if (!ID.test(id) || !/^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/.test(valid)) return null;
   if (until != null && Date.parse(valid) >= until) return null;
-  const m = (await index(env, now)).models.find((x) => x.id === id);
+  let m = (await index(env, now)).models.find((x) => x.id === id);
+  // Siden kan ha en nyere liste enn hurtiglageret her: les lista på nytt én gang før vi svarer at kjøringen er borte
+  if (m && run != null && run !== m.run) { cache = { at: 0, v: null }; m = (await index(env, now)).models.find((x) => x.id === id); }
   const s = m && m.steps.find((x) => x.valid === valid);
-  if (!s) return null;
+  if (!s || (run != null && run !== m.run)) return null;
   const o = await env.RAW.get(`grid/${id}/${m.run.slice(0, 13)}/${s.step}.bin`);
   if (!o) return null;
   return new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
