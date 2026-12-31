@@ -57,7 +57,8 @@ function imageFor(c) {
   const p = fetch(apiPath(c.image), { credentials: 'same-origin' }).then(async (r) => {
     if (!r.ok) throw new Error(String(r.status));
     const lm = Date.parse(r.headers.get('Last-Modified') || '');
-    return { url: URL.createObjectURL(await r.blob()), lm: Number.isFinite(lm) ? lm : null };
+    // X-Camera-Stale: kilden svarte ikke, og dette er siste lagrede bilde (src/cameras.js)
+    return { url: URL.createObjectURL(await r.blob()), lm: Number.isFinite(lm) ? lm : null, stale: r.headers.get('X-Camera-Stale') === '1' };
   });
   // Det gamle bildet frigjøres først når det nye er klart, så et bilde som vises, ikke blir borte
   if (hit) p.then(() => free(hit), () => {});
@@ -91,7 +92,8 @@ function frame(c, when) {
   imageFor(c).then((o) => {
     img.addEventListener('load', () => box.classList.remove('loading'), { once: true });
     img.src = o.url;
-    if (when && o.lm != null) when.textContent = whenText(o.lm);
+    if (when && o.lm != null) when.textContent = whenText(o.lm) + (o.stale ? ' · eldre bilde, kameraet svarer ikke nå' : '');
+    box.classList.toggle('stale', !!o.stale);
   }).catch((e) => {
     box.classList.remove('loading'); box.classList.add('failed');
     // 404: kameraet finnes ikke (lenger) for deg. Ellers svarte ikke kameraet.

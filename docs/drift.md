@@ -28,6 +28,10 @@ etterfylling og direkte bildevisning fra kilden. En henting som ikke er slått p
 Forespørsler som er sendt kan fullføres. Lagrede bilder følger vanlig sletting. Separate katalogoppdateringer fortsetter.
 
 Ved bildefeil øker ventetiden for nye forsøk. Visning og arkivering deler ventetiden.
+Direktevisningen av et kamera med tidslinje gir siste lagrede bilde når det er yngre enn én takt (`refresh_s`, minst 5 min),
+uten kall til kilden. Svarer ikke kilden, vises siste lagrede bilde merket som eldre (`X-Camera-Stale`). Kameraer uten
+hurtiglager (`no_cache`) hentes høyst én gang hvert 30. sekund for alle som ser på (`cameras.live_at`), de andre får 503
+med `Retry-After`. Andre kameraer går gjennom hurtiglageret i Cloudflare (halve takten, 1–10 min).
 Tidslinja bruker ETag og Last-Modified når forrige arkivbilde fra siste døgn har dem.
 Et 304-svar sparer bildeoverføringen. Ved fullt svar sammenlignes innholdet før lagring.
 Filens endringstid kan avvike fra opptakstiden. Uten brukbar endringstid brukes hentetiden.
