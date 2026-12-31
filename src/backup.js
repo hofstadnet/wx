@@ -33,9 +33,10 @@ export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
 const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
   backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'], places: ['id'], vision_obs: ['camera', 'at'], vision_usage: ['month'], daytext_usage: ['month'] };
-// Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien, siste kjøring, pauser og testvarsel)
+// Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien, merket for skjemaet, siste kjøring,
+// pauser og testvarsel)
 // hører til databasen de ble laget i
-const SKIP = { app_kv: `k <> 'backup' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
+const SKIP = { app_kv: `k <> 'backup' AND k <> 'schema' AND k NOT LIKE 'job:%' AND k NOT LIKE 'notify:%' AND k NOT LIKE 'backfill:%' AND k NOT LIKE 'camera_sources_at:%'` };
 export const CHUNK = 5000;
 export const KEEP_DAYS = 35;
 const PER_RUN = 10;
