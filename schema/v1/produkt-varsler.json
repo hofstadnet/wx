@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:produkt-varsler",
+  "title": "Varsler til Konto › Innstillinger",
+  "description": "GET /api/produkt/v1/varsler (hofstadnet/app docs/produkt.md, account beslutning 0008). Det som er aktuelt nå for den innloggede, og antall enheter med varsler i nettleseren",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "part", "items"],
+  "properties": {
+    "v": { "const": 1 },
+    "part": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+    "devices": { "type": "integer", "minimum": 0 },
+    "items": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "category", "title"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+          "category": { "type": "string", "pattern": "^[a-z]{2,20}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^<>]*$" },
+          "due": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+          "tone": { "enum": ["ok", "warn", "bad", "calm"] },
+          "note": { "type": "string", "maxLength": 160, "pattern": "^[^<>]*$" },
+          "href": { "type": "string", "maxLength": 200, "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!//)(?!/)[^<>\\s]*$" }
+        }
+      }
+    }
+  }
+}
