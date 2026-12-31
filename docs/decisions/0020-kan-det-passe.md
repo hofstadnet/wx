@@ -26,7 +26,9 @@ sammendraget per startsted og dag (uten navn) som fasit:
    kast mer enn 6 over snittvinden stopper (var 3). Målt vind nå (`src/produkt.js`) beholder 3, fordi målte kast er
    noe annet enn modellenes.
 3. **Svaret per time** er snittet av modellene: minst 0,6 er «kan passe», minst 0,3 «kan være vanskelig», ellers
-   «passer trolig ikke», med det som oftest stopper. Samlet: «kan passe» bare med minst tre timer på rad.
+   «passer trolig ikke», med det som oftest stopper. Samlet: «kan passe» bare med minst tre timer på rad, og tidsrommet som kan passe, er bare de timene. Timene rundt
+   som kan være vanskelige, står som egne tidsrom (rettet 31.12.2026: før ble de tatt med i tidsrommet i e-posten og
+   varslene).
 4. **Ordene** er «kan passe», «kan være vanskelig» og «passer trolig ikke», alltid med grunnen, og aldri at det er
    trygt. Vind i høyden, byger, turbulens og ising er ikke med, og det står på siden.
 5. **Bare startstedet går inn** i kallet. Hvordan pilotene har startet på stedet, vises av Flylogg fra sporene der, med

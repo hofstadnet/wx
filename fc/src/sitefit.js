@@ -61,23 +61,36 @@ export function fitHours(p, hours, bias = {}, now = Date.now(), span = SPAN_H) {
 
 /**
  * Det samlede svaret for timene fra fitHours: { state, from, to, reason, windows }. from–to er det første tidsrommet
- * med minst MIN_HOURS timer på rad som kan passe («yes»), ellers det første med timer som kan passe eller kan være
- * vanskelige. windows er alle tidsrommene med timer som ikke er «no»: [{ from, to, state }]. reason er det som oftest
- * stopper i timene som ikke kan passe, eller «dark» når ingen timer har dagslys.
+ * med minst MIN_HOURS timer på rad som kan passe («yes»), og bare de timene, ellers det første med timer som kan passe
+ * eller kan være vanskelige. windows er alle tidsrommene med timer som ikke er «no», delt opp: hvert tidsrom med minst
+ * MIN_HOURS timer på rad som kan passe er «yes», og timene rundt står for seg som «maybe» (Codex F03: 09–14 ble meldt som
+ * passende når bare 10–13 var det). reason er det som oftest stopper i timene rundt det beste tidsrommet, eller i timene
+ * som ikke kan passe, eller «dark» når ingen timer har dagslys.
  */
 export function verdictOf(list) {
   if (!list.length) return { state: 'no', from: null, to: null, reason: 'dark', windows: [] };
   const runs = (pred) => periodsOf(list.filter((h) => pred(h.state)).map((h) => Date.parse(h.valid)));
   const hoursIn = (w) => list.filter((h) => h.valid > w.from && h.valid <= w.to);
-  const windows = runs((s) => s !== 'no').map((w) => ({ ...w, state: runs((s) => s === 'yes').some((y) => y.from >= w.from && y.to <= w.to
-    && (Date.parse(y.to) - Date.parse(y.from)) / 3600e3 >= MIN_HOURS) ? 'yes' : 'maybe' }));
+  const long = runs((s) => s === 'yes').filter((y) => (Date.parse(y.to) - Date.parse(y.from)) / 3600e3 >= MIN_HOURS);
+  const windows = [], around = [];
+  for (const w of runs((s) => s !== 'no')) {
+    let at = w.from;
+    for (const y of long.filter((x) => x.from >= w.from && x.to <= w.to)) {
+      if (y.from > at) windows.push({ from: at, to: y.from, state: 'maybe' });
+      windows.push({ from: y.from, to: y.to, state: 'yes' });
+      around.push({ yes: y, run: w });
+      at = y.to;
+    }
+    if (at < w.to) windows.push({ from: at, to: w.to, state: 'maybe' });
+  }
   const why = {};
   for (const h of list) if (h.state !== 'yes' && h.why) why[h.why] = (why[h.why] || 0) + 1;
   const reason = Object.entries(why).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   const best = windows.find((w) => w.state === 'yes') || windows[0] || null;
   const state = best ? best.state : 'no';
   // I et tidsrom som kan passe, er grunnen det som stopper i timene rundt; ellers det som stopper mest
-  const inBest = best ? hoursIn(best).filter((h) => h.state !== 'yes' && h.why).map((h) => h.why) : [];
+  const run = state === 'yes' ? around[0].run : null;
+  const inBest = run ? hoursIn(run).filter((h) => h.state !== 'yes' && h.why).map((h) => h.why) : [];
   return { state, from: best?.from ?? null, to: best?.to ?? null, reason: state === 'yes' ? (inBest[0] || null) : reason, windows };
 }
 

@@ -72,6 +72,19 @@ test('to timer som passer er for lite til «kan passe»', () => {
   assert.equal(v.reason, 'dir');
 });
 
+// Codex F03: 09–10 og 13–14 usikre, 10–13 kan passe. Før ble hele 09–14 meldt som «kan passe» (e-post og varsel).
+test('tidsrommet som kan passe, er bare timene som kan passe; timene rundt står for seg', () => {
+  const st = ['maybe', 'yes', 'yes', 'yes', 'maybe'];
+  const list = st.map((state, i) => ({ valid: `2026-07-01T${String(10 + i).padStart(2, '0')}:00:00Z`, state, why: state === 'yes' ? null : 'gust' }));
+  const v = verdictOf(list);
+  assert.deepEqual([v.state, v.from, v.to, v.reason], ['yes', '2026-07-01T10:00:00Z', '2026-07-01T13:00:00Z', 'gust']);
+  assert.deepEqual(v.windows, [
+    { from: '2026-07-01T09:00:00Z', to: '2026-07-01T10:00:00Z', state: 'maybe' },
+    { from: '2026-07-01T10:00:00Z', to: '2026-07-01T13:00:00Z', state: 'yes' },
+    { from: '2026-07-01T13:00:00Z', to: '2026-07-01T14:00:00Z', state: 'maybe' },
+  ]);
+});
+
 test('timer som har vært og mørke timer er ute; ingen timer gir «dark»', () => {
   const late = Date.UTC(2026, 6, 1, 15, 30);
   assert.ok(fitHours(SITE, hoursOf(late - 12 * 3600e3), {}, late).every((h) => Date.parse(h.valid) > late));
