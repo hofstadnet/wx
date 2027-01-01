@@ -1038,7 +1038,7 @@ test('luftrommet: soner, øvingsområder og NOTAM hver for seg, NOTAM på kartet
   await expect(li.locator('a.as-src')).toHaveText('kilde.example.invalid');
 });
 
-// Kristoffer (sammenlignet med den offisielle briefingen): en NOTAM ga nye grenser for et fareområde, men vi tegnet
+// Funnet av eieren (sammenlignet med den offisielle briefingen): en NOTAM ga nye grenser for et fareområde, men vi tegnet
 // det gamle omrisset og NOTAM-en som sirkel. Nå tegnes NOTAM med hjørner som område, og sonen får de nye grensene.
 test('NOTAM med nye grenser: området tegnes fra teksten, sonen følger det, og fargen sier hva NOTAM-en gjelder', async ({ page, api }) => {
   const zone = { ...api.state.airspace.zones.find((z) => z.id === 'z4'), id: 'z6', name: 'XX-D902 PRØVEFELT B', byNotam: false, poly: [[9.6, 61.0], [9.9, 61.0], [9.9, 61.15], [9.6, 61.15]] };
@@ -1141,7 +1141,7 @@ test('NOTAM: en aktivering som begynner mens kartet står i ro, markerer sonen u
   await expect(page.locator('path.as-zone.as-active')).toHaveCount(0);
 });
 
-// Kristoffer: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
+// Funnet av eieren: på stor skjerm ble bare midten av kartet vist. Nå hentes hele utsnittet, og et større område i bakgrunnen.
 test('luftrommet dekker hele utsnittet på stor skjerm, og mer hentes i bakgrunnen', async ({ page, api }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => localStorage.setItem('wx.airspace', 'true'));

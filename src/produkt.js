@@ -98,7 +98,7 @@ export function menu(user) {
   ];
   if (hasRight(user, 'thermal')) items.push({ id: 'termikk', label: 'Termikk', href: 'termikk', icon: 'graf', group: 'Varsel' });
   if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff', icon: 'tid', group: 'Varsel' });
-  // «Kilder og lisenser» står nederst på sidene (public/shell.js), ikke i menyen (Kristoffer 28.12.2026). Krediteringen
+  // «Kilder og lisenser» står nederst på sidene (public/shell.js), ikke i menyen (eierens valg 28.12.2026). Krediteringen
   // ved selve dataene blir stående, fordi lisensene krever den.
   // Stasjoner og kilder og Drift (bare eieren) står ikke her: de nås fra Admin i Konto, som samler administrasjonen
   // for alle delene (konto/admin). Sidene selv er uendret.
