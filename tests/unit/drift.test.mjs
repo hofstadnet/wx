@@ -222,6 +222,33 @@ test('svaret i formatet elements for en full kilde holder seg under grensen for 
   assert.ok(body.length * 2 < MAX_BYTES, `${body.length} byte er for nær grensen ${MAX_BYTES}`);
 });
 
+test('etter et opphold spør kilder i formatet elements fra siste måling, høyst fire timer, og svaret holder seg under grensen', async () => {
+  const { requestUrl, CATCH_UP_S, MAX_BYTES_MULTI: MAX_BYTES } = await import('../../src/harvest.js');
+  const { BATCH, ELEMENTS } = await import('../../src/discover.js');
+  const feed = { id: 'f', station: '*', format: 'elements', min_s: 600, url: 'https://kilde-a.example.invalid/observations/v0.jsonld?sources=ST90001&referencetime=latest&maxage=PT6H' };
+  const from = (f) => (Date.parse(new URL(requestUrl(f, at)).searchParams.get('referencetime').split('/')[0]) / 1000);
+  // Vanlig drift: 40 minutter, også for en kilde uten målinger ennå
+  assert.equal(from({ ...feed, last_obs: at - 600 }), at - 2400);
+  assert.equal(from({ ...feed, last_obs: null }), at - 2400);
+  // Nede i tre timer: fra ti minutter før siste måling
+  assert.equal(from({ ...feed, last_obs: at - 3 * 3600 }), at - 3 * 3600 - 600);
+  // Nede i sju timer: høyst fire timer bakover
+  assert.equal(from({ ...feed, last_obs: at - 7 * 3600 }), at - CATCH_UP_S);
+  // Ble svaret for stort sist, brukes det vanlige vinduet igjen
+  assert.equal(from({ ...feed, last_obs: at - 7 * 3600, last_error: 'for stor' }), at - 2400);
+  // Timeverdier: minst to timer som før
+  assert.equal(from({ ...feed, min_s: 3600, last_obs: at - 3600 }), at - 7200);
+  // Fire timer med 10-minuttersverdier for en full kilde får plass i svaret
+  const one = { elementId: 'max(wind_speed_of_gust PT10M)', value: -12.3, unit: 'm/s', level: { levelType: 'height_above_ground', unit: 'm', value: 10 },
+    timeOffset: 'PT0H', timeResolution: 'PT10M', timeSeriesId: 0, performanceCategory: 'C', exposureCategory: '2', qualityCode: 0 };
+  const data = [];
+  for (let s = 0; s < BATCH; s++) for (let t = 0; t <= CATCH_UP_S / 600; t++) {
+    data.push({ sourceId: `ST9${String(s).padStart(4, '0')}:0`, referenceTime: '2026-12-25T04:50:00.000Z', observations: ELEMENTS.split(',').map(() => one) });
+  }
+  const body = JSON.stringify({ '@context': 'https://kilde-a.example.invalid/schema', '@type': 'ObservationResponse', apiVersion: 'v0', data });
+  assert.ok(body.length < MAX_BYTES, `${body.length} byte er over grensen ${MAX_BYTES}`);
+});
+
 test('kopien går videre når en fil alt finnes i den låste bøtta (kjøringen ble avbrutt før fremdriften ble lagret)', async () => {
   const db = await memoryD1();
   const bucket = memoryR2();
