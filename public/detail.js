@@ -298,6 +298,16 @@ export function renderMeasurements(root, s, rows, { from, to }) {
 // Det som er hentet for stasjonssiden, så en oppdatering bare ber om målingene etter den siste
 let have = { key: '', rows: [] };
 let busy = ''; // henting som pågår, så to kall rett etter hverandre ikke henter det samme to ganger
+// Målingene hentet på forhånd, mens stasjonslista fortsatt hentes (stasjonssiden åpnet fra en lenke uten lagret liste).
+// Brukes én gang, og bare for samme stasjon og lengde innen et minutt.
+let pre = null;
+/** Starter hentingen av målingene for stasjonen i adressen før lista er kommet, så de to kallene går samtidig. */
+export function prefetchMeasurements(id, hours) {
+  const to = Math.floor(Date.now() / 1000), from = to - hours * 3600;
+  const p = get(`api/v1/stations/${encodeURIComponent(id)}/observations?from=${from}&to=${to}`);
+  p.catch(() => {}); // brukes den ikke, skal en feil ikke vises som uhåndtert
+  pre = { key: `${id}|${hours}`, from, to, p };
+}
 
 /**
  * Henter målingene for grafene. Med live (tidsrom som slutter nå) og samme stasjon og lengde som sist, hentes bare
@@ -318,9 +328,12 @@ export async function loadMeasurements(root, s, from, to, isCurrent, { live = fa
     const cap = root.querySelector('#table-caption'); if (cap) cap.textContent = '';
     have = { key: '', rows: [] };
   }
+  const early = !more && key && pre?.key === key && Date.now() / 1000 - pre.to < 60 ? pre : null;
+  pre = null;
+  if (early) ({ from, to } = early);
   try {
     const since = more ? sinceLast(have.rows, from) : from;
-    const got = await get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${since}&to=${to}`);
+    const got = await (early ? early.p : get(`api/v1/stations/${encodeURIComponent(s.id)}/observations?from=${since}&to=${to}`));
     if (!isCurrent()) return;
     const rows = more ? mergeRows(have.rows, got, from) : got;
     have = { key, rows };

@@ -31,7 +31,8 @@ export function clean(key, v) {
 /** Sammenslåing første gang: favorittene i nettleseren først, så de som bare finnes i Konto. Ellers vinner valget her. */
 export function merge(key, local, remote) {
   const l = clean(key, local), r = clean(key, remote);
-  if (key === 'favorites') return clean(key, [...(l || []), ...(r || [])]);
+  // Ingen favoritter noe sted er ingenting (ikke en tom liste), så første besøk ikke skriver, sender og tegner på nytt
+  if (key === 'favorites') return l || r ? clean(key, [...(l || []), ...(r || [])]) : null;
   return l ?? r;
 }
 
