@@ -10,6 +10,7 @@
 // - model_days og model_need: modellværet per rute og dag, og køen (src/model.js).
 // - konto_token_calls: dagskvoten for tokenene fra den felles kontoen (src/tokenapi.js).
 // - cameras: webkameraene ved stasjonene (src/cameras.js). Adressene ligger bare her.
+// - camera_takeoffs: kameraene koblet for hånd til startsteder i Flylogg, med hva de viser (src/takeoffnow.js).
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS stations (
@@ -79,6 +80,11 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS cameras (id TEXT PRIMARY KEY, station TEXT, place TEXT, name TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'link', page_url TEXT, image_url TEXT, credit TEXT, credit_url TEXT, refresh_s INTEGER,
     enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0)`,
+  // Webkameraene koblet for hånd til startsteder i Flylogg (src/takeoffnow.js): takeoff er id-en til flystedet, view
+  // hva kameraet viser derfra («ser mot …»). Koblingen går foran avstanden: stedssiden viser bare kameraer herfra og
+  // kameraene ved stasjonene på selve starten. Hvem som ser kameraet, avgjøres som før av kameraet (audience).
+  `CREATE TABLE IF NOT EXISTS camera_takeoffs (camera TEXT NOT NULL, takeoff TEXT NOT NULL, view TEXT,
+    sort INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (camera, takeoff)) WITHOUT ROWID`,
   // Bildevurderingen (src/vision.js): ett svar per kamera og bilde, felt som JSON, hvorfor bildet ble vurdert
   // (flyable, noon, trial) og hvor mange tegn (tokens) det kostet. Bildene selv ligger i R2 og slettes som før.
   `CREATE TABLE IF NOT EXISTS vision_obs (camera TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT, model TEXT,

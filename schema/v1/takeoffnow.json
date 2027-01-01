@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:takeoffnow",
+  "title": "Været nå ved et startsted",
+  "description": "RPC takeoffNow(takeoff, pos, who): stasjonene innen 15 km med siste måling, nærmest først (on_start når stasjonen står på starten: innen 500 m og høyst 150 m i høyde), og webkameraene som hører til startstedet: først de som er koblet for hånd (linked, view sier hva kameraet viser), så kameraene ved stasjonene på starten (on_start). Aldri kameraer bare fordi de er i nærheten. Bare det personen i who ser. Ingen kildeadresser og ingen eiernavn.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "stations", "cameras"],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "n": { "type": ["number", "null"] },
+    "text": { "type": ["string", "null"], "maxLength": 120 }
+  },
+  "properties": {
+    "v": { "const": 1 },
+    "stations": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "number", "name", "kind", "distance_km", "elevation_m", "on_start", "credit", "latest"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "number": { "type": ["integer", "null"] },
+          "name": { "type": "string", "maxLength": 80 },
+          "kind": { "enum": ["private", "official", "road"] },
+          "distance_km": { "type": "number", "minimum": 0 },
+          "elevation_m": { "$ref": "#/$defs/n" },
+          "on_start": { "type": "boolean" },
+          "credit": { "$ref": "#/$defs/text" },
+          "latest": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["time", "wind_ms", "gust_ms", "dir_deg", "temp_c", "quality"],
+                "properties": {
+                  "time": { "type": "string", "format": "date-time" },
+                  "wind_ms": { "$ref": "#/$defs/n" },
+                  "gust_ms": { "$ref": "#/$defs/n" },
+                  "dir_deg": { "$ref": "#/$defs/n" },
+                  "temp_c": { "$ref": "#/$defs/n" },
+                  "quality": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cameras": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "credit", "view", "linked", "on_start"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "name": { "type": "string", "maxLength": 60 },
+          "credit": { "$ref": "#/$defs/text" },
+          "view": { "$ref": "#/$defs/text" },
+          "linked": { "type": "boolean" },
+          "on_start": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}
