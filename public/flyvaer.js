@@ -292,7 +292,7 @@ function toggle(btn, box) {
 
 // «Dagen forklart»: en kort tekst for området og dagen (GET /api/v1/daytext, src/daytext.js). Koden har vurdert tallene,
 // og teksten er enten skrevet av KI fra dem eller malteksten fra koden. Uten tilgang (404) spørres det ikke mer.
-export const DT_NOTE = { ai: 'Skrevet av KI fra varseltallene over. Kan ta feil. Vurder selv.', code: 'Laget fra varseltallene over. Vurder selv.' };
+export const DT_NOTE = { ai: 'Skrevet av KI fra varseltallene for området. Kan ta feil. Vurder selv.', code: 'Laget fra varseltallene for området. Vurder selv.' };
 async function showDaytext(date, today, n) {
   const box = $('#ol-daytext');
   if (!box) return;
