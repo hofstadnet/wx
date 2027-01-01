@@ -43,8 +43,8 @@ Instruksjoner for kodeagenter og andre som jobber i repoet. Beskrivelsen står i
 - Arbeidsflyter: actions låst til SHA med versjonen i en kommentar, minst mulig `permissions`, og tokenene bare i
   miljøene.
 - Valg som binder tjenesten for lengre tid, får et beslutningsnotat i [docs/decisions/](docs/decisions/README.md).
-- Personvernet for Været står i avsnittet Været på den felles personvernsiden på hovedsiden (`/personvern/#vaeret`,
-  `src/i18n/nb.ts` og `src/i18n/en.ts` i hofstadnet-web). Endres det som lagres om brukerne eller i nettleseren, eller
+- Personvernet for Været står i avsnittet Været på personvernsiden til appen (`app.hofstad.net/personvern/#vaeret`,
+  `src/personvern-tekst.js` i hofstadnet/app). Endres det som lagres om brukerne eller i nettleseren, eller
   tjenestene siden bruker, lages en pull request der samtidig. Private kilder nevnes ikke der heller.
 - Oppdater dokumentasjonen i samme pull request som endringen.
 - Feil som oppdages i drift eller i en vurdering av siden, får en nettlesertest i `tests/e2e/` med oppdiktede data, så
