@@ -4,7 +4,9 @@
 // på nytt, og ingenting her vises på siden ennå.
 //
 // Oppsettet står bare i databasen (app_kv 'vision', JSON):
-//   { url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }
+//   { url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly, boost }
+// boost = { month: 'YYYY-MM', max_month, every_min: 30 } gir et høyere tak og et bilde hver halvtime i dagslys, bare i
+// den måneden (UTC). Måneden etter gjelder max_month igjen av seg selv, uten at noen må rydde.
 // headers er faste hoder uten hemmeligheter (for eksempel versjonen av API-et).
 // url er adressen til tjenesten (https), auth navnet på nøkkelen i auth_keys (mode 'header'), og nøkkelen selv ligger
 // i hemmeligheten med samme navn. Uten oppsett, nøkkel eller oppsett for nøkkelen er det av.
@@ -16,6 +18,9 @@
 // - I tillegg ett bilde ved noon_hour lokal tid hver dag uansett vær, så de dårlige dagene også er med.
 // - Høyst max_month vurderinger i måneden til sammen (reservert før hvert kall, også de som feiler), så prisen har et
 //   tak. Et bilde som alt er vurdert, sendes ikke på nytt.
+// - Med boost i måneden også et bilde ved halvtimen (reason 'half'), fordelt etter dagslyset: halvtimebildene tas bare
+//   så lenge forbruket ligger under taket ganget med andelen av månedens dagslys som er gått (paceOk), så kreditten ikke
+//   brukes opp i de mørke dagene først og lyset lenger ut i måneden blir med.
 import { kvConf, httpsUrl } from './kvconf.js';
 import { authSpecs, authSpec } from './auth.js';
 import { tzOffsetMs } from './time.js';
@@ -42,7 +47,31 @@ export function checkVisionConf(c) {
     noon_hour: Number.isInteger(c.noon_hour) && c.noon_hour >= 0 && c.noon_hour <= 23 ? c.noon_hour : 12,
     hourly: c.hourly === true,
     tz: typeof c.tz === 'string' && /^[A-Za-z_]+\/[A-Za-z_]+$/.test(c.tz) ? c.tz : 'Europe/Oslo',
+    boost: checkBoost(c.boost),
   };
+}
+function checkBoost(b) {
+  if (!b || typeof b !== 'object' || typeof b.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month)) return null;
+  if (!Number.isFinite(b.max_month) || b.max_month < 0 || b.max_month > 20000) return null;
+  return { month: b.month, max_month: b.max_month, every_min: b.every_min === 30 ? 30 : 60 };
+}
+/** Taket for måneden tidspunktet hører til: boost.max_month i boost-måneden, ellers max_month. */
+export function capFor(conf, now) {
+  return conf.boost && conf.boost.month === monthOf(now) ? conf.boost.max_month : conf.max_month;
+}
+/** Om halvtimebildene gjelder nå (boost med every_min 30 i denne måneden). */
+export const halfHourOn = (conf, now) => !!conf.boost && conf.boost.month === monthOf(now) && conf.boost.every_min === 30;
+
+/** Andelen av månedens dagslys (sola over sun_min_deg ved posisjonen) som er gått ved now, 0–1. Tipunkter hvert 10. min. */
+export function daylightShare(lat, lon, sunMin, now) {
+  const d = new Date(now), start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  let all = 0, gone = 0;
+  for (let t = start; t < end; t += 600e3) if (sunElevation(lat, lon, t) >= sunMin) { all++; if (t <= now) gone++; }
+  return all ? gone / all : 1;
+}
+/** Om det er rom for et halvtimebilde: forbruket er under taket ganget med andelen dagslys som er gått (pluss litt slakk). */
+export function paceOk(conf, used, share, now) {
+  return used < capFor(conf, now) * share + 12;
 }
 export const visionConf = (db) => kvConf(db, 'vision', checkVisionConf);
 
@@ -175,7 +204,7 @@ const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
 export async function reserve(db, conf, now) {
   const m = monthOf(now);
   await db.prepare('INSERT OR IGNORE INTO vision_usage (month) VALUES (?)').bind(m).run();
-  const r = await db.prepare('UPDATE vision_usage SET reserved = reserved + 1 WHERE month = ?1 AND reserved < ?2').bind(m, conf.max_month).run();
+  const r = await db.prepare('UPDATE vision_usage SET reserved = reserved + 1 WHERE month = ?1 AND reserved < ?2').bind(m, capFor(conf, now)).run();
   return (r.meta?.changes || 0) === 1;
 }
 /** Fører ett kall. u er { in, out } med tokens fra svaret; summen føres også i tokens. */
@@ -223,18 +252,24 @@ async function queuedTrial(env, fetcher, now) {
   try { list = [].concat(JSON.parse(row.v) || []).slice(0, 6); } catch { list = []; }
   let trial = 0, trialFailed = 0, error;
   for (const b of list) {
-    const r = await visionTrial(env, { camera: b?.camera, from: b?.from, to: b?.to, every_h: b?.every_h, limit: b?.limit, force: b?.force === true, fetcher, now });
+    const r = await visionTrial(env, { camera: b?.camera, from: b?.from, to: b?.to, every_h: b?.every_h, limit: b?.limit, force: b?.force === true, sun: b?.sun === true, fetcher, now });
     if (r.error) { error = r.error; continue; }
     trial += r.results.filter((x) => !x.error && !x.skipped).length; trialFailed += r.results.filter((x) => x.error).length;
   }
   return { trial, trial_failed: trialFailed, ...(error ? { error } : {}) };
 }
 
-/** Jobben, én gang i timen: for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det. */
-export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {}) {
+/**
+ * Jobben, én gang i timen (minutt 8): for hvert kamera med lagring, det siste bildet når det er grunn til å vurdere det.
+ * Med half: true er det kjøringen ved halvtimen (minutt 38), som bare gjør noe med boost i måneden, bare i dagslys og
+ * bare når forbruket ligger i takt med dagslyset (paceOk). Bestilte prøver kjøres bare ved hel time.
+ */
+export async function visionJob(env, { fetcher = fetch, now = Date.now(), half = false } = {}) {
   const conf = await visionConf(env.WX_DB);
   if (!conf || !env.RAW || !env[conf.auth]) return { assessed: 0, off: true };
-  const trial = await queuedTrial(env, fetcher, now);
+  if (half && !halfHourOn(conf, now)) return { assessed: 0, half: 'av' };
+  const trial = half ? null : await queuedTrial(env, fetcher, now);
+  let used = half ? (await usage(env.WX_DB, now)).reserved : 0;
   const { results } = await env.WX_DB.prepare(
     'SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE enabled = 1 AND archive_h > 0').all();
   const specs = await authSpecs(env.WX_DB);
@@ -244,14 +279,18 @@ export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {})
     if (!ID.test(String(c.id)) || toCamera(c).mode !== 'image') continue;
     const st = await stationsOf(env.WX_DB, c);
     const pos = st.find((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon)) || {};
-    const reason = dueReason(conf, { lat: pos.lat, lon: pos.lon, wind: await windAt(env.WX_DB, st.map((s) => s.id), now) }, now);
+    let reason;
+    if (half) {
+      const lit = Number.isFinite(pos.lat) && Number.isFinite(pos.lon) && sunElevation(pos.lat, pos.lon, now) >= conf.sun_min_deg;
+      reason = lit && paceOk(conf, used, daylightShare(pos.lat, pos.lon, conf.sun_min_deg, now), now) ? 'half' : null;
+    } else reason = dueReason(conf, { lat: pos.lat, lon: pos.lon, wind: await windAt(env.WX_DB, st.map((s) => s.id), now) }, now);
     if (!reason) { skipped++; continue; }
     const at = await latestShot(env, c.id, now);
     if (!at) { skipped++; continue; }
     let r;
     try { r = await assessShot(env, conf, c, at, reason, { fetcher, specs, now }); } catch { failed++; continue; }
     if (r === 'cap') capped = true;
-    else if (r && r !== 'done') assessed++;
+    else if (r && r !== 'done') { assessed++; used++; }
     else skipped++;
   }
   const out = { assessed, skipped, failed, ...(capped ? { capped } : {}) };
@@ -259,19 +298,27 @@ export async function visionJob(env, { fetcher = fetch, now = Date.now() } = {})
 }
 
 /** Prøven: vurderer opptil limit lagrede bilder i tidsrommet, uten grensene for vær og dagslys. Bare eieren. */
-export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 10, force = false, fetcher = fetch, now = Date.now() } = {}) {
+export async function visionTrial(env, { camera, from, to, every_h = 3, limit = 10, force = false, sun = false, fetcher = fetch, now = Date.now() } = {}) {
   const conf = await visionConf(env.WX_DB);
   if (!conf || !env.RAW || !env[conf.auth]) return { error: 'Bildevurderingen er ikke satt opp' };
   const c = await env.WX_DB.prepare('SELECT id, station, place, mode, image_url, archive_h FROM cameras WHERE id = ? AND enabled = 1').bind(String(camera)).first();
   if (!c || !ID.test(c.id)) return { error: 'Ukjent kamera' };
   const n = Math.max(1, Math.min(48, Number(limit) || 10));
-  if ((await usage(env.WX_DB, now)).reserved >= conf.max_month) return { error: 'Taket for måneden er nådd' };
+  if ((await usage(env.WX_DB, now)).reserved >= capFor(conf, now)) return { error: 'Taket for måneden er nådd' };
+  // Med sun: true bare bilder tatt i dagslys (sola over sun_min_deg ved kameraets stasjon), så mørke bilder ikke koster
+  let lit = () => true;
+  if (sun === true) {
+    const pos = (await stationsOf(env.WX_DB, c)).find((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon));
+    if (!pos) return { error: 'Kameraet har ingen posisjon' };
+    lit = (at) => sunElevation(pos.lat, pos.lon, at) >= conf.sun_min_deg;
+  }
   const page = await env.RAW.list({ prefix: `${SHOTS}${c.id}/`, startAfter: `${SHOTS}${c.id}/${String(Number(from) || 0).padStart(13, '0')}` });
   const end = Number(to) || now;
   const step = Math.max(0.5, Number(every_h) || 3) * HOUR;
   const picked = [];
   for (const at of page.objects.map((o) => Number(o.key.split('/')[2])).filter(Number.isFinite).sort((a, b) => a - b)) {
     if (at > end || picked.length >= n) break;
+    if (!lit(at)) continue;
     if (!picked.length || at - picked[picked.length - 1] >= step) picked.push(at);
   }
   const specs = await authSpecs(env.WX_DB);

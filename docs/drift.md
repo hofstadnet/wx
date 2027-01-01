@@ -279,7 +279,7 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
 | `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, `lat`/`lon` med `near_m` (åpne kameraer vises også ved stasjonene innenfor så mange meter, standard 1500, høyst 10 000, som «I nærheten» når de er over 500 m unna), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 720 (30 dager); bare med ja fra eieren eller vilkår som tillater det; R2 sletter `cam/` etter 31 dager uansett), `audience` (`station` = følger stasjonen, standard; `all` = alle innloggede, bare etter ja fra eieren), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
 | `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
-| `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
+| `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly, boost }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
 | `app_kv` `daytext` | «Dagen forklart» (`src/daytext.js`): `{ url, models, auth, headers, effort, max_month, audience }`. Den første modellen brukes på Flyvær. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`) og hemmeligheten `AI_TEXT_KEY`. Se under |
 | `app_kv` `camera_map` | Lenken «Webkameraer i nærheten»: `{ url (med {lat} og {lon}), label, credit, credit_url }` |
 | `app_kv` `camera_sweep` | Markøren til feiingen i tidslinja (`cam/` i R2), skrives av jobben `camera-archive`. Tom = start på nytt |
@@ -341,10 +341,17 @@ måneden: hvert kall reserverer en plass i `vision_usage` (én rad per måned) f
 taket holder ved gjentatte og samtidige kjøringer. Et bilde som alt er vurdert, sendes ikke på nytt uten `force`. Av
 uten `app_kv` `vision`, uten nøkkelen i `auth_keys` eller uten hemmeligheten `VISION_KEY`.
 
+`boost` = `{ month: 'YYYY-MM', max_month, every_min: 30 }` gir et høyere tak og et bilde også ved halvtimen (minutt 38,
+reason `half`, bare i dagslys) i den ene måneden (UTC). Fra den 1. i neste måned gjelder `max_month` igjen av seg selv.
+Halvtimebildene fordeles etter dagslyset: de tas bare så lenge forbruket i måneden ligger under taket ganget med andelen
+av månedens dagslys ved kameraet som er gått (pluss 12), så lyset sist i måneden også blir med. Bildene ved hel time går
+først og stopper bare ved taket. Kameraene lagrer ett bilde hver halvtime, så oftere enn det gir ikke flere bilder.
+
 - Svarene: `GET /api/admin/vision?camera=<id>&from=<ms>&to=<ms>`, forbruket: `GET /api/admin/vision/usage` (bare eieren).
 - Prøve på lagrede bilder uten grensene for vær og dagslys: `POST /api/admin/vision/trial` med
-  `{ camera, from, to, every_h, limit, force }` (høyst 48, teller mot taket).
-- Eller bestill prøven i databasen: `app_kv` `vision_trial` = `{ camera, from, to, every_h, limit }` eller en liste med
+  `{ camera, from, to, every_h, limit, force, sun }` (høyst 48, teller mot taket). Med `sun: true` bare bilder tatt
+  når sola sto over `sun_min_deg`, så mørke bilder ikke koster.
+- Eller bestill prøven i databasen: `app_kv` `vision_trial` = `{ camera, from, to, every_h, limit, sun }` eller en liste med
   høyst seks slike. Jobben kjører den
   ved neste hele time (minutt 8) og sletter raden.
 - Nøkkelen legges inn med `gh secret set VISION_KEY --repo hofstadnet/wx --env production` (verdien vises ikke), og
