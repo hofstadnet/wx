@@ -135,9 +135,9 @@ test('kortene viser aldri stasjoner brukeren ikke ser, eller dager utenfor nivå
   const b = cards(basic, await listFor(db, basic), { favs, outlook: outlookFor(), now: NOW, club });
   const text = JSON.stringify(b);
   assert.ok(!text.includes('Testtoppen vest') && !text.includes('Eierstasjonen') && !text.includes('st-vip'));
-  // Basic ser i dag og i morgen: beste dag for Testtoppen er i morgen (30 %), ikke dagen etter (90 %)
+  // Basic ser i dag og i morgen: beste dag for Testtoppen er i morgen (30 %: vanskelig), ikke dagen etter (90 %)
   const ol = b.cards.find((c) => c.id === 'flyvaer');
-  assert.deepEqual(ol.rows.map((r) => [r.label, r.value]), [['Testtoppen', 'I morgen 30 %']]);
+  assert.deepEqual(ol.rows.map((r) => [r.label, r.value]), [['Testtoppen', 'I morgen vanskelig']]);
   const v = cards(vip, await listFor(db, vip), { favs, outlook: outlookFor(), now: NOW, club });
   valid('produkt-kort', v);
   assert.equal(v.cards[0].value, 'Testtoppen vest');

@@ -1041,3 +1041,67 @@ body.snap-busy #map, body.snap-busy .map-ov, body.snap-busy .map-mode { pointer-
 .learn-row:not(:has(a:not([hidden]))) { display: none; }
 a.learn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line, rgba(127,127,127,.3)); font-size: 13.5px; font-weight: 600; text-decoration: none; }
 a.learn::before { content: ''; width: 14px; height: 14px; flex: none; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z'/%3E%3Cpath d='M12 6v13.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z'/%3E%3Cpath d='M12 6v13.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* Været i to faner: «Nå» (målingene, forsiden) og «Fremover» (flyværet de neste dagene, flyvaer.html) */
+.wx-tabs { display: inline-flex; gap: 2px; background: var(--surface-3); border-radius: 999px; padding: 3px; margin: -8px 4px 12px; }
+.wx-tabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 600; font-size: 15px; color: var(--text); text-decoration: none; }
+.wx-tabs a[aria-current="page"] { background: var(--ink); color: var(--bg); box-shadow: var(--shadow); }
+.wx-tabs a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Fremover: knappene øverst, sammendraget, rutenettet (startsteder × dager) og timene for dagen */
+.ol-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.ol-tools .chip-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ol-tools .chip-btn[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }
+.ol-bell-on { font-size: 13px; color: var(--ok); }
+.ol-learn, .ol-area-box, .ol-alert.hn-card { margin: 0 0 10px; padding: 12px 14px; }
+.ol-learn p { margin: 0 0 6px; }
+.ol-area-box .ol-area { margin: 0; }
+.ol-area-note { margin: 0 4px 8px; font-size: 14px; }
+.ol-sum { padding: 12px 14px; margin: 0 0 12px; }
+.ol-sum[hidden], .ol-grid[hidden], .ol-key[hidden], .ol-day-title[hidden] { display: none; }
+.ol-sum p { margin: 0; }
+.ol-sum-tag { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
+.ol-sum-best { font: 800 20px/1.25 var(--display); color: var(--ink); margin: 2px 0 4px !important; }
+.ol-sum-days { font-size: 14px; }
+.ol-grid-wrap { overflow-x: auto; }
+.outlook-page .ol-grid { display: table; width: 100%; max-width: none; border-collapse: separate; border-spacing: 4px; margin: 0; table-layout: fixed; }
+.ol-grid th, .ol-grid td { padding: 0; vertical-align: top; border: 0; font: 600 14px var(--body); text-transform: none; letter-spacing: normal; }
+.ol-grid td { height: 1px; }
+.ol-grid .ol-corner { width: 30%; }
+.ol-grid thead button { width: 100%; min-height: 36px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ol-grid thead button[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
+.ol-grid .ol-site { text-align: left; font-weight: 700; color: var(--ink); padding-top: 6px; overflow-wrap: anywhere; }
+.ol-site-name, .ol-site-sub { display: block; }
+.ol-grid .ol-site-sub { font-weight: 400; font-size: 12px; color: var(--soft); }
+.ol-grid .ol-cell { display: flex; flex-direction: column; align-items: flex-start; width: 100%; height: 100%; min-height: 52px; padding: 7px 8px; border-radius: 10px;
+  border: 1px solid var(--rule); background: var(--surface); color: var(--text); font-size: 12.5px; line-height: 1.25; text-align: left; cursor: pointer; }
+.ol-cell b { font-size: 13.5px; }
+.ol-cell span { overflow-wrap: anywhere; }
+.ol-cell.on { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ol-cell.k-none { cursor: default; color: var(--soft); border-style: dashed; justify-content: center; }
+.k-yes { --k: var(--ok); --kb: var(--ok-bg); } .k-maybe { --k: var(--warn); --kb: var(--warn-bg); }
+.k-no { --k: var(--soft); --kb: var(--surface-3); } .k-dark, .k-past { --k: var(--soft); --kb: var(--surface); }
+.ol-cell.k-yes, .ol-cell.k-maybe { background: var(--kb); border-color: var(--k); }
+.ol-cell.k-no { background: var(--kb); }
+.ol-cell.k-dark, .ol-cell.k-past { opacity: .65; }
+.ol-cell b { color: var(--k); }
+.ol-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 12px; font-size: 13px; color: var(--soft); }
+.ol-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; background: var(--kb); border: 1px solid var(--k); vertical-align: -1px; }
+.ol-day-title { font: 700 18px var(--display); text-transform: none; letter-spacing: normal; color: var(--ink); margin: 6px 4px 10px; }
+.ol-state { font: 700 15px var(--display); color: var(--k); text-align: right; }
+.ol-row.on { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ol-pct { margin: 6px 0 2px; font-size: 13px; }
+.ol-pct .ol-bar { margin: 4px 0 0; height: 4px; }
+.ol-hours { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; margin: 8px 0 0; }
+.ol-h { height: 30px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-3); }
+.ol-h.h-yes { background: var(--ok); } .ol-h.h-maybe { background: var(--warn); } .ol-h.h-no { background: var(--calm); opacity: .55; }
+.ol-h.h-none { background: var(--surface-2); border: 1px dashed var(--rule); }
+.ol-arrow { width: 16px; height: 16px; fill: none; stroke: var(--bg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ol-hl { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; font-size: 11px; color: var(--soft); text-align: center; margin-top: 2px; font-variant-numeric: tabular-nums; }
+@media (min-width: 1100px) {
+  .ol-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .ol-day { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .ol-grid .ol-corner { width: 24%; }
+  .ol-grid .ol-cell { min-height: 60px; font-size: 13.5px; padding: 9px 10px; }
+}
+.outlook-page .ol-grid[hidden] { display: none; }

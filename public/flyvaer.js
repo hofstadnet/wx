@@ -1,7 +1,7 @@
 // Flyværet de neste dagene per startsted (GET /api/v1/outlook, regnet ut i varselmodulen, fc/src/outlook.js).
 // Viser bare det API-et gir. Grunnlag for egen vurdering, ikke et klarsignal.
 
-import { $, el, get, num, HttpError, loginNote, retryNote, takeoffHref } from './lib.js';
+import { $, el, svgEl, get, num, HttpError, loginNote, retryNote, takeoffHref } from './lib.js';
 import { compass } from './wind.js';
 import { loadModels, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
@@ -33,7 +33,107 @@ export function periodText(day) {
   return `innenfor grensene kl. ${list}${ps.length > 1 ? ' (timer utenfor grensene mellom)' : ''}`;
 }
 
+// Rutenettet (startsteder × dager) bruker svaret fit fra varselmodulen, med samme regel og ord som «Kan det passe nå?» i
+// Flylogg (fc/src/sitefit.js). Eldre svar uten fit faller tilbake på andelen timer (score).
+export const STATE = { yes: 'Kan passe', maybe: 'Vanskelig', no: 'Trolig ikke', dark: 'Mørkt', past: 'Har vært' };
+const WHY = { wind: 'vind', gust: 'kast', rain: 'regn', base: 'skybase', dir: 'retning', unknown: 'mangler data', dark: 'mørkt', past: 'har vært' };
+/** Tilstanden for dagen: yes, maybe, no, dark eller past. */
+export function dayState(day) {
+  if (day.fit?.state) return day.fit.state;
+  if (day.score == null) return day.reason === 'past' ? 'past' : 'dark';
+  return day.score >= 60 ? 'yes' : day.score >= 30 ? 'maybe' : 'no';
+}
+/** «kl. 11–15» for det beste tidsrommet, eller tomt. */
+export function bestSpan(day) {
+  if (day.fit?.from && day.fit?.to) return `kl. ${clock(day.fit.from)}–${clock(day.fit.to)}`;
+  const p = Array.isArray(day.periods) ? day.periods[0] : null;
+  return p ? `kl. ${clock(p.from)}–${clock(p.to)}` : '';
+}
+/** Den korte teksten under ordet i ruta: tidsrommet når det kan passe, ellers det som stopper. */
+export function cellNote(day) {
+  const st = dayState(day);
+  if (st === 'dark' || st === 'past') return '';
+  if (st === 'yes') return bestSpan(day);
+  const why = day.fit ? day.fit.reason : day.reason;
+  if (st === 'maybe') return why ? WHY[why] || why : bestSpan(day);
+  return why ? WHY[why] || why : '';
+}
+/** Kort dagnavn til kolonnene: «I dag», «I morgen», «Søn 3.». */
+export function shortDay(date, today) {
+  if (date === today) return 'I dag';
+  const d = new Date(`${date}T12:00:00Z`), t = new Date(`${today}T12:00:00Z`);
+  if ((d - t) / 864e5 === 1) return 'I morgen';
+  const w = d.toLocaleDateString('nb-NO', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+  return `${w[0].toUpperCase()}${w.slice(1)} ${d.getUTCDate()}.`;
+}
+const RANK = { yes: 0, maybe: 1, no: 2, dark: 3, past: 4 };
+const hoursLen = (d) => (d.fit?.from && d.fit?.to ? (Date.parse(d.fit.to) - Date.parse(d.fit.from)) / 3600e3 : 0);
+/**
+ * Sammendraget øverst: den beste dagen og stedet (flest timer på rad som kan passe, så andelen), og hvor mange steder
+ * som kan passe hver dag. Bare dager som ikke har vært.
+ */
+export function summaryOf(sites, days, today) {
+  const future = days.filter((d) => d >= today);
+  const all = sites.flatMap((s) => s.days.filter((d) => future.includes(d.date)).map((d) => ({ s, d, st: dayState(d) })));
+  const pick = (st) => all.filter((x) => x.st === st).sort((a, b) => hoursLen(b.d) - hoursLen(a.d) || (b.d.score ?? 0) - (a.d.score ?? 0) || a.d.date.localeCompare(b.d.date))[0];
+  const name = (d) => { const n = dayName(d, today); return n === 'I dag' || n === 'I morgen' ? n.toLowerCase() : n.replace(/ \d.*$/, ''); };
+  const best = pick('yes'), near = best ? null : pick('maybe');
+  const span = (x) => bestSpan(x.d);
+  const bestText = best ? `Best: ${name(best.d.date)}, ${best.s.name || best.s.station}${span(best) ? ` ${span(best)}` : ''}`
+    : near ? `Ingen dager som kan passe. Nærmest: ${name(near.d.date)}, ${near.s.name || near.s.station}`
+      : all.length ? 'Ingen dager som kan passe de neste dagene her.' : '';
+  const per = future.map((date) => {
+    const xs = all.filter((x) => x.d.date === date), yes = xs.filter((x) => x.st === 'yes').length;
+    const lit = xs.filter((x) => x.st !== 'dark' && x.st !== 'past').length;
+    const head = shortDay(date, today);
+    if (!lit) return `${head}: mørkt eller har vært`;
+    return `${head}: ${yes ? `${yes} av ${lit} kan passe` : xs.some((x) => x.st === 'maybe') ? 'vanskelig' : 'trolig ikke'}`;
+  });
+  return { best: bestText, days: per.join(' · ') };
+}
+const sortRows = (a, b) => RANK[dayState(a.d)] - RANK[dayState(b.d)] || hoursLen(b.d) - hoursLen(a.d) || (b.d.score ?? -1) - (a.d.score ?? -1)
+  || b.d.agree - a.d.agree || String(a.s.name).localeCompare(String(b.s.name), 'nb');
+
+/** Timene i dagen som en stripe: én rute per time i DAY_HOURS, fargen er svaret, pila er retningen vinden kommer fra. */
+export function hourStrip(day, span = [10, 18]) {
+  const by = new Map((day.fit_hours || []).map((h) => [h.hour, h]));
+  if (!by.size) return [];
+  const box = el('div', 'ol-hours');
+  box.setAttribute('role', 'list');
+  box.setAttribute('aria-label', 'Timene');
+  for (let hr = span[0]; hr <= span[1]; hr++) {
+    const h = by.get(hr), c = el('div', `ol-h h-${h ? h.state : 'none'}`);
+    c.setAttribute('role', 'listitem');
+    const from = String(hr - 1).padStart(2, '0');
+    if (h) {
+      const bits = [`${from}–${String(hr).padStart(2, '0')}: ${STATE[h.state].toLowerCase()}`];
+      if (h.wind_ms != null) bits.push(`${num(h.wind_ms)} m/s${h.dir_deg != null ? ` fra ${compass(h.dir_deg)}` : ''}`);
+      if (h.gust_ms != null) bits.push(`kast ${num(h.gust_ms)}`);
+      if (h.state !== 'yes' && h.why) bits.push(WHY[h.why] || h.why);
+      c.title = bits.join(', ');
+      c.setAttribute('aria-label', c.title);
+      if (h.dir_deg != null) {
+        const svg = svgEl('svg', { viewBox: '0 0 20 20', class: 'ol-arrow', 'aria-hidden': 'true' });
+        // Pila peker dit vinden blåser, altså motsatt av retningen den kommer fra
+        const g = svgEl('g', { transform: `rotate(${(Math.round(h.dir_deg) + 180) % 360} 10 10)` });
+        g.append(svgEl('path', { d: 'M10 3v14M5 8l5-5 5 5' }));
+        svg.append(g);
+        c.append(svg);
+      }
+    } else {
+      c.title = `${from}–${String(hr).padStart(2, '0')}: mørkt eller har vært`;
+      c.setAttribute('aria-label', c.title);
+    }
+    box.append(c);
+  }
+  const lab = el('div', 'ol-hl');
+  lab.setAttribute('aria-hidden', 'true');
+  for (let hr = span[0]; hr <= span[1]; hr++) lab.append(el('span', null, String(hr)));
+  return [box, lab];
+}
+
 let data = null, chosen = null, query = null, dtOff = false, dtAsk = 0;
+let focus = null;
 // Under utprøving: siden viser ingen rangering før grensene og dagslyset er kontrollert mot offisielle varsler. ?utproving viser den.
 export const TRIAL = false;
 const trialOpen = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('utproving');
@@ -70,7 +170,9 @@ export function siteRow(site, day) {
   // Startsted uten stasjon: lenken går til startstedet i Flylogg, ikke til en stasjon
   a.href = site.kind === 'takeoff' && site.takeoff?.id ? takeoffHref(site.takeoff.id) : `./#/stasjon/${encodeURIComponent(site.station)}`;
   if (day.score == null) {
-    li.append(el('div', 'ol-head', null, a, el('span', 'ol-score quiet', '–')), el('p', 'quiet ol-agree', REASON[day.reason] || 'ingen timer å vurdere'));
+    li.classList.add(`st-${dayState(day)}`);
+    li.dataset.station = site.station;
+    li.append(el('div', 'ol-head', null, a, el('span', `ol-state k-${dayState(day)}`, STATE[dayState(day)])), el('p', 'quiet ol-agree', REASON[day.reason] || 'ingen timer å vurdere'));
     return li;
   }
   const bar = el('span', 'ol-bar');
@@ -83,7 +185,11 @@ export function siteRow(site, day) {
   const split = day.agree * 2 < day.models;
   const names = (day.yes || []).map((m) => modelLabel(m)).join(', ');
   const agree = `${day.agree} av ${day.models} modeller har minst tre timer innenfor grensene${names ? ` (${names})` : ''}${split && day.agree ? ' · modellene er uenige' : ''}`;
-  li.append(el('div', 'ol-head', null, a, el('span', 'ol-score', `${day.score} %`)), bar,
+  const st = dayState(day);
+  li.classList.add(`st-${st}`);
+  li.dataset.station = site.station;
+  li.append(el('div', 'ol-head', null, a, el('span', `ol-state k-${st}`, `${STATE[st]}${st === 'yes' && bestSpan(day) ? ` ${bestSpan(day)}` : ''}`)),
+    ...hourStrip(day, data?.hours), el('p', 'quiet ol-pct', `${day.score} % av timene innenfor grensene i snitt`, bar),
     ...thermalLine(site, day),
     el('p', 'ol-facts', facts.join(' · ')),
     el('p', 'quiet ol-agree', `${agree} · ${day.hours_n} timer med lys vurdert${day.twilight ? ' (med skumring)' : ''}${day.reason ? ` · stopper oftest: ${REASON[day.reason] || day.reason}` : ''}${day.corrected ? ' · gjort strengere for kjent feil her' : ''}`),
@@ -116,25 +222,77 @@ function render() {
   const days = [...new Set(data.sites.flatMap((s) => s.days.map((d) => d.date)))].sort();
   const today = osloDate();
   if (!chosen || !days.includes(chosen)) chosen = days.find((d) => d >= today) || days.at(-1);
-  $('.ol-days').replaceChildren(...days.map((d) => {
-    const b = el('button', null, d < today ? `${dayName(d, today)} (har vært)` : dayName(d, today));
+  // Kolonnene: én knapp per dag, og én rad per startsted med en rute per dag. Rutene velger dagen og stedet.
+  const pickDay = (d, station = null) => { chosen = d; focus = station; render(); if (station) showFocus(); };
+  $('.ol-days').replaceChildren(el('th', 'ol-corner', null), ...days.map((d) => {
+    const th = el('th');
+    th.scope = 'col';
+    const b = el('button', null, d < today ? `${shortDay(d, today)} (har vært)` : shortDay(d, today));
     b.type = 'button';
     b.setAttribute('aria-pressed', String(d === chosen));
-    b.addEventListener('click', () => { chosen = d; render(); });
-    return b;
+    b.addEventListener('click', () => pickDay(d));
+    th.append(b);
+    return th;
   }));
-  const rows = data.sites.map((s) => ({ s, d: s.days.find((x) => x.date === chosen) })).filter((x) => x.d)
-    .sort((a, b) => (b.d.score ?? -1) - (a.d.score ?? -1) || b.d.agree - a.d.agree || String(a.s.name).localeCompare(String(b.s.name), 'nb'));
-  $('#ol-list').replaceChildren(...rows.map((x) => siteRow(x.s, x.d)));
+  const order = [...data.sites].sort((a, b) => {
+    const best = (s) => Math.min(...days.filter((d) => d >= today).map((d) => { const x = s.days.find((y) => y.date === d); return x ? RANK[dayState(x)] : 9; }));
+    return best(a) - best(b) || String(a.name).localeCompare(String(b.name), 'nb');
+  });
+  $('#ol-grid tbody').replaceChildren(...order.map((s) => {
+    const tr = el('tr');
+    const th = el('th', 'ol-site', null, el('span', 'ol-site-name', s.name || s.station));
+    th.scope = 'row';
+    if (s.distance_km != null) th.append(el('span', 'quiet ol-site-sub', `${num(s.distance_km, 0)} km`));
+    tr.append(th, ...days.map((d) => {
+      const td = el('td');
+      const day = s.days.find((x) => x.date === d);
+      if (!day) { td.append(el('span', 'ol-cell k-none', '–')); return td; }
+      const st = d < today ? 'past' : dayState(day), note = d < today ? '' : cellNote(day);
+      const b = el('button', `ol-cell k-${st}${d === chosen && focus === s.station ? ' on' : ''}`, null, el('b', null, STATE[st]), note ? el('span', null, note) : '');
+      b.type = 'button';
+      b.setAttribute('aria-label', `${s.name || s.station}, ${dayName(d, today)}: ${STATE[st].toLowerCase()}${note ? `, ${note}` : ''}`);
+      b.setAttribute('aria-pressed', String(d === chosen && focus === s.station));
+      b.addEventListener('click', () => pickDay(d, s.station));
+      td.append(b);
+      return td;
+    }));
+    return tr;
+  }));
+  $('#ol-grid').hidden = !order.length;
+  $('#ol-key').hidden = !order.length;
+  const sum = summaryOf(data.sites, days, today);
+  $('.ol-sum-best').textContent = sum.best;
+  $('.ol-sum-days').textContent = sum.days;
+  $('#ol-sum').hidden = !sum.best;
+  const rows = data.sites.map((s) => ({ s, d: s.days.find((x) => x.date === chosen) })).filter((x) => x.d).sort(sortRows);
+  const title = $('#ol-day-title');
+  title.textContent = chosen ? dayName(chosen, today).replace(/^./, (c) => c.toUpperCase()) : '';
+  title.hidden = !rows.length;
+  $('#ol-list').replaceChildren(...rows.map((x) => { const li = siteRow(x.s, x.d); if (x.s.station === focus) li.classList.add('on'); return li; }));
   const l = data.limits || {};
   $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt${l.LIGHT_MS ? `, og svak vind til og med ${String(l.LIGHT_MS).replace('.', ',')} m/s fra en annen kant teller også halvt` : ''}), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s (opp til ${l.GUST_HARD ?? 10} teller halvt) og høyst ${l.GUST_SPREAD ?? 6} over snittet, under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
   $('#ol-status').textContent = !rows.length ? 'Ingen startsteder med sektorer har varsel for denne dagen.' : staleText(data, chosen, today);
   showDaytext(chosen, today, rows.length);
 }
 
+/** Rulle til stedet som ble valgt i rutenettet (på mobil står lista under rutenettet). */
+function showFocus() {
+  const li = focus && document.querySelector(`#ol-list li[data-station="${CSS.escape(focus)}"]`);
+  if (li) li.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/** Knappene øverst åpner og lukker hver sin boks (område, varsel, forklaring). */
+function toggle(btn, box) {
+  btn.addEventListener('click', () => {
+    const open = box.hidden;
+    box.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+  });
+}
+
 // «Dagen forklart»: en kort tekst for området og dagen (GET /api/v1/daytext, src/daytext.js). Koden har vurdert tallene,
 // og teksten er enten skrevet av KI fra dem eller malteksten fra koden. Uten tilgang (404) spørres det ikke mer.
-export const DT_NOTE = { ai: 'Skrevet av KI fra varseltallene over. Kan ta feil. Vurder selv.', code: 'Laget fra varseltallene over. Vurder selv.' };
+export const DT_NOTE = { ai: 'Skrevet av KI fra varseltallene for området. Kan ta feil. Vurder selv.', code: 'Laget fra varseltallene for området. Vurder selv.' };
 async function showDaytext(date, today, n) {
   const box = $('#ol-daytext');
   if (!box) return;
@@ -215,6 +373,22 @@ export function areaText(a) {
   if (KIND_WORD[a.kind]) return `Viser startstedene i ${a.name}${a.from === 'favorites' ? ', der flest av favorittene dine står' : ''}.`;
   return '';
 }
+/** Kort navn på området til knappen øverst: «Rundt klubben · 50 km», «Harstad», «Alle startsteder». */
+export function areaShort(a) {
+  if (!a || a.kind === 'none') return 'Velg område';
+  if (a.kind === 'club') return `Rundt klubben · ${a.km} km`;
+  if (a.kind === 'place') return `${a.name || 'Fast sted'} · ${a.km} km`;
+  if (a.kind === 'near') return `${a.point ? 'Punkt på kartet' : 'Nær meg'} · ${a.km} km`;
+  if (a.kind === 'all') return 'Alle startsteder';
+  return a.name || 'Område';
+}
+/** Tømmer rutenettet, sammendraget og lista (ikke noe område valgt, eller ingen steder). */
+function clearView() {
+  $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-grid tbody').replaceChildren();
+  $('#ol-grid').hidden = true; $('#ol-key').hidden = true; $('#ol-sum').hidden = true; $('#ol-day-title').hidden = true;
+  $('#ol-foot').textContent = ''; $('#ol-daytext').hidden = true;
+}
+
 function fillAreas(d) {
   const pick = $('#ol-area-pick'), a = d.area || {};
   const opt = (value, text) => { const o = el('option', null, text); o.value = value; return o; };
@@ -263,15 +437,17 @@ async function load({ ifChanged = false } = {}) {
     if (picked && data.area?.kind === 'near') data.area = { ...data.area, point: true };
     if (data.areas) fillAreas(data);
     $('#ol-area-note').textContent = areaText(data.area);
+    $('#ol-area-label').textContent = areaShort(data.area);
     if (!$('#ol-map-box').hidden) updateAreaMap(data, picked);
     if (data.area?.kind === 'none') {
       $('#ol-status').textContent = 'Velg området du vil se flyværet for, eller trykk «Nær meg».';
-      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = ''; $('#ol-daytext').hidden = true;
+      $('#ol-area-box').hidden = false; $('#ol-area-btn').setAttribute('aria-expanded', 'true');
+      clearView();
       return;
     }
     if (!data.sites.length && RADIUS.has(data.area?.kind)) {
       $('#ol-status').textContent = 'Ingen startsteder med flyvær innenfor avstanden. Velg en større avstand eller et annet område.';
-      $('#ol-list').replaceChildren(); $('.ol-days').replaceChildren(); $('#ol-foot').textContent = ''; $('#ol-daytext').hidden = true;
+      clearView();
       return;
     }
     render();
@@ -324,8 +500,14 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
       else return;
       load();
     });
+    toggle($('#ol-area-btn'), $('#ol-area-box'));
+    toggle($('#ol-alert-btn'), $('#ol-alert'));
+    toggle($('#ol-learn-btn'), $('#ol-learn'));
     load();
-    setupAlert({ onMe: setCanLearn });
+    // Varselet kvelden før ligger bak bjella, som vises når det kan brukes, og sier «På» når det er slått på
+    $('#ol-alert-btn').hidden = true;
+    setupAlert({ onMe: setCanLearn, onReady: () => { $('#ol-alert-btn').hidden = false; },
+      onState: (on) => { $('.ol-bell-on').hidden = !on; $('#ol-alert-btn').setAttribute('aria-label', on ? 'Varsel kvelden før (på)' : 'Varsel kvelden før'); } });
     startSync((keys) => { if (keys.includes('fitAlert')) alertChanged(); if (keys.includes('flyvaerArea')) here = null; if (keys.some((k) => k !== 'fitAlert')) load({ ifChanged: true }); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });

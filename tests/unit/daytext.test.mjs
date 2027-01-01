@@ -112,6 +112,19 @@ const OUTLOOK = { limits: { WIND_MAX: 6, GUST_MAX: 8 }, sites: [
   { station: 'c', name: 'Testnuten', elevation_m: 700, days: [{ date: '2026-06-10', score: null, reason: 'dark' }] },
 ] };
 
+// Med fit (rutenettet på Fremover) følger konklusjonen svaret for beste sted, så teksten aldri sier noe annet enn ruta
+test('faktaene: konklusjonen følger svaret i rutenettet når det finnes', () => {
+  const at = (h) => new Date(Date.UTC(2026, 5, 10, h - 2)).toISOString().replace('.000Z', 'Z'); // norsk sommertid
+  const site = (name, score, fit) => ({ station: name, name, elevation_m: 500, days: [{ date: '2026-06-10', score, agree: 2, models: 4, wind_ms: [2, 3, 4], gust_max_ms: 6, reason: null, fit }] });
+  const yes = areaFacts({ sites: [site('Lavtoppen', 40, { state: 'yes', from: at(11), to: at(15), reason: null }), site('Høytoppen', 70, { state: 'maybe', from: at(12), to: at(13), reason: 'dir' })] }, '2026-06-10');
+  assert.equal(yes.konklusjon, 'bra');
+  assert.ok(yes.trekker_opp.includes('Lavtoppen kan passe kl. 11–15, minst tre timer på rad'));
+  assert.deepEqual(checkText(yes, templateText(yes)), []);
+  const maybe = areaFacts({ sites: [site('Høytoppen', 70, { state: 'maybe', from: at(12), to: at(13), reason: 'dir' })] }, '2026-06-10');
+  assert.equal(maybe.konklusjon, 'blandet', 'høy andel uten tre timer på rad er ikke «bra»');
+  assert.equal(areaFacts({ sites: [site('Høytoppen', 10, { state: 'no', from: null, to: null, reason: 'wind' })] }, '2026-06-10').konklusjon, 'dårlig');
+});
+
 test('faktaene for området: konklusjonen og vurderingene kommer fra koden', () => {
   const f = areaFacts(OUTLOOK, '2026-06-10', 'startstedene innen 50 km fra Testbyen');
   assert.equal(f.konklusjon, 'bra');
