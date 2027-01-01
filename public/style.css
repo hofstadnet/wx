@@ -1103,11 +1103,11 @@ a.learn::before { content: ''; width: 14px; height: 14px; flex: none; background
 .ol-sum-best { font: 800 20px/1.25 var(--display); color: var(--ink); margin: 2px 0 4px !important; }
 .ol-sum-days { font-size: 14px; }
 .ol-grid-wrap { overflow-x: auto; }
-.outlook-page .ol-grid { display: table; width: calc(100% + 10px); max-width: none; border-collapse: separate; border-spacing: 5px; margin: 0 -5px; table-layout: fixed; }
+.outlook-page .ol-grid { display: table; width: 100%; max-width: none; border-collapse: separate; border-spacing: 4px; margin: 0; table-layout: fixed; }
 .ol-grid th, .ol-grid td { padding: 0; vertical-align: top; border: 0; font: 600 14px var(--body); text-transform: none; letter-spacing: normal; }
 .ol-grid td { height: 1px; }
 .ol-grid .ol-corner { width: 30%; }
-.ol-grid thead button { width: 100%; min-height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-weight: 600; font-size: 13px; cursor: pointer; }
+.ol-grid thead button { width: 100%; min-height: 36px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .ol-grid thead button[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
 .ol-grid .ol-site { text-align: left; font-weight: 700; color: var(--ink); padding-top: 6px; overflow-wrap: anywhere; }
 .ol-site-name, .ol-site-sub { display: block; }
