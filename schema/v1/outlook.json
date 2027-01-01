@@ -382,6 +382,119 @@
                 "twilight": {
                   "type": "boolean",
                   "description": "Minst én av timene som er vurdert, er i skumring: sola er under horisonten, men over −6° (borgerlig tussmørke). Bare med når det gjelder"
+                },
+                "fit": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state",
+                    "from",
+                    "to",
+                    "reason"
+                  ],
+                  "description": "Svaret for dagen med samme regel som «Kan det passe nå?» (fc/src/sitefit.js, beslutning 0020): yes = minst tre timer på rad kan passe, maybe = noen timer kan passe eller kan være vanskelige, no = ingen. Mangler når ingen timer med dagslys er igjen",
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "yes",
+                        "maybe",
+                        "no"
+                      ]
+                    },
+                    "from": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Start på det beste tidsrommet (UTC)"
+                    },
+                    "to": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Slutt (UTC)"
+                    },
+                    "reason": {
+                      "enum": [
+                        null,
+                        "wind",
+                        "gust",
+                        "rain",
+                        "base",
+                        "dir",
+                        "unknown",
+                        "dark"
+                      ],
+                      "description": "Det som oftest stopper (rundt det beste tidsrommet når state er yes)"
+                    }
+                  }
+                },
+                "fit_hours": {
+                  "type": "array",
+                  "description": "Timene som er vurdert, eldste først, med samme regel. Mangler når ingen timer er igjen",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "hour",
+                      "state",
+                      "wind_ms",
+                      "gust_ms",
+                      "dir_deg",
+                      "why"
+                    ],
+                    "properties": {
+                      "hour": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 23,
+                        "description": "Norsk time, timen slutter da"
+                      },
+                      "state": {
+                        "enum": [
+                          "yes",
+                          "maybe",
+                          "no"
+                        ]
+                      },
+                      "wind_ms": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "Midterste vind i modellene"
+                      },
+                      "gust_ms": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "Høyeste kast i modellene"
+                      },
+                      "dir_deg": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "why": {
+                        "enum": [
+                          null,
+                          "wind",
+                          "gust",
+                          "rain",
+                          "base",
+                          "dir",
+                          "unknown",
+                          "dark"
+                        ],
+                        "description": "Det som oftest stopper eller gjør timen halv, null når timen kan passe"
+                      }
+                    }
+                  }
                 }
               }
             }

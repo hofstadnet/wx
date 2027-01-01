@@ -56,6 +56,12 @@ async function zoomToZones(page) {
   }, { intervals: [400], timeout: 10000 }).toBe(true);
 }
 
+/** Fremover: områdevalget og varselet ligger bak hver sin knapp øverst. Åpner boksen når den er lukket. */
+async function openBox(page, btn) {
+  const b = page.locator(btn);
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+}
+
 test('mørk visning er standard fra første maling, og bryteren husker lys', async ({ page, api }) => {
   let first = null;
   page.on('domcontentloaded', async () => { first = await page.evaluate(() => document.documentElement.dataset.theme).catch(() => null); });
@@ -322,6 +328,42 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
 });
 
+// Fremover (1.1.2027): «blir det bra de neste dagene» skal kunne leses raskt. Sammendrag, rutenett startsteder × dager
+// med samme ord som «Kan det passe nå?», og timene for dagen og stedet som ble valgt.
+test('fremover: sammendrag, rutenett og timene for stedet som velges', async ({ page, api }) => {
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('.wx-tabs a[aria-current="page"]')).toHaveText('Fremover');
+  await expect(page.locator('.ol-sum-best')).toHaveText('Best: i morgen, Feilfjellet kl. 11–14');
+  await expect(page.locator('.ol-sum-days')).toContainText('I dag: 1 av 2 kan passe');
+  const rows = page.locator('#ol-grid tbody tr');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first().locator('th')).toHaveText('Feilfjellet');
+  await expect(rows.first().locator('.ol-cell').first()).toContainText('Vanskelig');
+  await expect(rows.first().locator('.ol-cell').nth(1)).toContainText('Kan passekl. 11–14');
+  await expect(rows.nth(2).locator('.ol-cell').first()).toContainText('Mørkt');
+  // Ruta velger dagen og stedet: lista viser den dagen, stedet er markert, og timene står som en stripe
+  await rows.first().locator('.ol-cell').nth(1).click();
+  await expect(page.locator('.ol-days button[aria-pressed="true"]')).toHaveText('I morgen');
+  await expect(page.locator('#ol-day-title')).toHaveText('I morgen');
+  const on = page.locator('#ol-list .ol-row.on');
+  await expect(on).toContainText('Feilfjellet');
+  await expect(on.locator('.ol-state')).toHaveText('Kan passe kl. 11–14');
+  await expect(on.locator('.ol-h')).toHaveCount(9);
+  await expect(on.locator('.ol-h.h-yes')).toHaveCount(3);
+  await expect(on.locator('.ol-h.h-yes').first()).toHaveAttribute('title', /11–12: kan passe, 3,0 m\/s fra SV/);
+  // Områdevalget og varselet er lukket til de trengs
+  await expect(page.locator('#ol-area-box')).toBeHidden();
+  await expect(page.locator('#ol-alert')).toBeHidden();
+});
+
+test('fremover: fanene «Nå» og «Fremover» bytter mellom målingene og flyværet', async ({ page, api }) => {
+  await page.goto('/');
+  await page.locator('.wx-tabs a', { hasText: 'Fremover' }).click();
+  await expect(page).toHaveURL(/flyvaer(\.html)?$/);
+  await page.locator('.wx-tabs a', { hasText: 'Nå' }).click();
+  await expect(page.locator('#overview .wx-tabs a[aria-current="page"]')).toHaveText('Nå');
+});
+
 // Fra testen før produksjon (W-08): første besøk med Konto skrev en tom favorittliste, og flyværet ble hentet to ganger
 test('flyværet: hentes én gang ved åpning, også når Konto svarer', async ({ page, api }) => {
   api.state.prefs = {};
@@ -361,6 +403,9 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   api.set({ meBody: { owner: false } });
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  // Varselet ligger bak bjella
+  await expect(page.locator('#ol-alert')).toBeHidden();
+  await openBox(page, '#ol-alert-btn');
   const box = page.locator('#ol-alert-on');
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
@@ -384,6 +429,7 @@ test('flyværet: varsel kvelden før for alle, abonnement på denne enheten, og 
   // Eieren får vite at e-posten også kommer
   api.set({ meBody: { owner: true } });
   await page.reload();
+  await openBox(page, '#ol-alert-btn');
   await page.locator('#ol-alert-on').check();
   await expect(page.locator('#ol-alert-note')).toContainText('Du får også e-post');
 });
@@ -1888,6 +1934,8 @@ test('flyværet: uten valg og favoritter bes brukeren velge område, og bare omr
   await expect(page.locator('#ol-area-pick')).toHaveValue('county:Nordfylket');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(2);
   expect(api.state.outlookAsked.at(-1)).toContain('area=county%3ANordfylket');
+  await expect(page.locator('#ol-area-label')).toHaveText('Nordfylket');
+  await openBox(page, '#ol-area-btn');
   await page.locator('#ol-area-pick').selectOption('all');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
 });
@@ -1946,6 +1994,8 @@ test('flyværet: starter rundt klubbens hovedstart, og et fast sted huskes og g�
   api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-area-pick option:checked')).toHaveText('Rundt klubben (Klubbstarten)');
+  await expect(page.locator('#ol-area-label')).toHaveText('Rundt klubben · 50 km');
+  await openBox(page, '#ol-area-btn');
   await expect(page.locator('#ol-km')).toBeVisible();
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
   await page.locator('#ol-km').selectOption('25');
@@ -2003,6 +2053,7 @@ test('flyværet: velg på kart, med startstedene som merker, et fast sted som hu
   api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await openBox(page, '#ol-area-btn');
   await page.getByRole('button', { name: 'Velg på kart' }).click();
   await expect(page.locator('#ol-map-box')).toBeVisible();
   await expect(page.locator('.ol-pin')).toHaveCount(3);
@@ -2207,6 +2258,7 @@ test('del bilde: kartet i Flyvær med startstedene som PNG', async ({ page, api 
   api.set({ areas: AREAS, club: { lat: 61.2, lon: 9.5, name: 'Klubbstarten' } });
   await page.goto('/flyvaer.html');
   await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await openBox(page, '#ol-area-btn');
   await page.locator('#ol-map-btn').click();
   await expect(page.locator('#ol-map-box .ol-pin').first()).toBeVisible();
   await page.locator('#ol-snap-btn').click();
@@ -2227,6 +2279,8 @@ test('lenkene til Kunnskap vises bare for dem som har tilgang dit', async ({ pag
   await expect(page.locator('a.learn:visible')).toHaveCount(0);
   api.set({ meBody: { owner: false, learn: true } });
   await page.goto('/flyvaer.html');
+  // Lenkene står i forklaringen bak «Slik leses det»
+  await openBox(page, '#ol-learn-btn');
   const link = page.getByRole('link', { name: 'Slik leser du varslene' });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute('href', '../kunnskap/#/leksjon/varsel');

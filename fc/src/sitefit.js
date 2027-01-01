@@ -94,6 +94,24 @@ export function verdictOf(list) {
   return { state, from: best?.from ?? null, to: best?.to ?? null, reason: state === 'yes' ? (inBest[0] || null) : reason, windows };
 }
 
+/**
+ * Timene og svaret per dag til Flyværet (fc/src/outlook.js), med samme regel som «Kan det passe nå?», så rutenettet i
+ * Flyvær og kortet på stedssiden aldri sier ulike ting. days: dagene fra rateSite (endres: fit og fit_hours legges til).
+ * fit: { state, from, to, reason } fra verdictOf. fit_hours: [{ hour, state, wind_ms, gust_ms, dir_deg, why }], hour er
+ * norsk time (timen slutter da). Dager uten timer igjen får ingen av dem.
+ */
+export function addFit(p, hours, bias, days, now = Date.now()) {
+  const list = fitHours(p, hours, bias, now, (days.length + 1) * 24);
+  for (const d of days) {
+    const hs = list.filter((h) => osloOf(Date.parse(h.valid)).date === d.date);
+    if (!hs.length) continue;
+    const v = verdictOf(hs);
+    d.fit = { state: v.state, from: v.from, to: v.to, reason: v.reason };
+    d.fit_hours = hs.map((h) => ({ hour: osloOf(Date.parse(h.valid)).hour, state: h.state, wind_ms: h.wind_ms, gust_ms: h.gust_ms, dir_deg: h.dir_deg, why: h.why }));
+  }
+  return days;
+}
+
 /** Punktet i varselmodulen for et startsted i Flylogg: stasjonen på starten først, ellers punktet for selve stedet. */
 export async function pointOf(db, takeoff) {
   return db.prepare(`SELECT id, name, lat, lon, elevation_m, sectors, takeoff, takeoff_name FROM fc_points
