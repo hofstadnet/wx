@@ -84,7 +84,7 @@ export async function shareAreaMap(panel, { title, sub }) {
     what: 'flyvaer', title: 'Flyvær',
     make: async () => {
       const cv = await snap.paintMap(ctx.map.getContainer(), { scale: 2 });
-      return snap.pngBlob(snap.framed(cv, { title, sub, note: 'Tallet er beste andel av timene med dagslys innenfor grensene. Modell, ikke måling: se på målingene og vurder selv.', credit: snapCredit(), scale: 2 }));
+      return snap.pngBlob(snap.framed(cv, { title, sub, credit: snapCredit(), scale: 2 }));
     },
   }).run('png');
 }

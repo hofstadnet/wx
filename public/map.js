@@ -1384,8 +1384,3 @@ export function snapCredit(layers = shownLayers(), src = mapSrc) {
   if (src.notam?.label) parts.push(`NOTAM: ${src.notam.label}`);
   return parts.join(' · ');
 }
-
-/** Om noen av markørene i utsnittet er holdt utenfor bildet (private stasjoner). */
-export function snapSkipped() {
-  return !!map?.getContainer().querySelector('.leaflet-marker-pane [data-snap-skip]');
-}

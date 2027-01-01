@@ -2106,9 +2106,9 @@ test('del bilde: kartet som PNG med kopi og nedlasting, uten private stasjoner, 
   expect(png.suggestedFilename()).toMatch(/^vaeret-kart-\d{4}-\d{2}-\d{2}-\d{4}\.png$/);
   const pb = await readDownload(png);
   expect(pb.subarray(1, 4).toString()).toBe('PNG');
-  // Større enn kartet: tittel over og tegnforklaring og kilder under
-  const mapH = (await page.locator('#map').boundingBox()).height;
-  expect(pb.readUInt32BE(20)).toBeGreaterThan(mapH);
+  // Bare kartet: tittel, tegnforklaring og kilder står lite oppå, uten felt over og under og uten adressen
+  const box = await page.locator('#map').boundingBox();
+  expect(Math.abs(pb.readUInt32BE(20) / pb.readUInt32BE(16) - box.height / box.width)).toBeLessThan(0.01);
   await page.keyboard.press('Escape');
   await expect(page.locator('#snap-box')).toBeHidden();
 

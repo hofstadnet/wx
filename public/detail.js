@@ -156,7 +156,7 @@ function chartShare(box, svg, btn, { title, unit, series, rows, share }) {
         const t0 = Date.parse(rows[0].time), t1 = Date.parse(rows[rows.length - 1].time);
         return snap.pngBlob(snap.framed(cv, {
           title: `${share.name} · ${title}${unit ? ` (${unit})` : ''}`, sub: `${fixedTime(t0)} – ${fixedTime(t1)}`,
-          legend: legend.length > 1 ? legend : [], note: share.note || '', credit: share.credit ? `Målinger: ${share.credit}` : '', scale: 2,
+          legend: legend.length > 1 ? legend : [], credit: share.credit ? `Målinger: ${share.credit}` : '', scale: 2, over: false,
         }));
       },
     }).run('png');
@@ -436,7 +436,7 @@ export function renderForecast(box, s, { fc, hours }, now = Date.now()) {
   }
   const rows = forecastRows(fc, hours, now);
   const width = Math.max(300, Math.min(box.clientWidth || 600, 1100));
-  const share = canShareStation(s) ? { id: `${s.id}-varsel`, name: s.placeName || s.name, note: 'Modell, ikke måling: bruk det som grunnlag for egen vurdering.' } : null;
+  const share = canShareStation(s) ? { id: `${s.id}-varsel`, name: s.placeName || s.name } : null;
   parts.push(chart(rows, { width, title: 'Vind: målt og varslet', unit: 'm/s', zero: true, height: width < 600 ? 200 : 240, showLast: false, nowAt: now, share,
     series: [{ key: 'wind_ms', cls: 'wind', label: 'Målt' }, ...models.map((m) => ({ key: `fc_${m}`, cls: `fc ${modelClass(m)}`, label: fcName(m) }))] }));
   if (models.includes(BLEND)) {
