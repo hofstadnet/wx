@@ -39,12 +39,14 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "label": { "type": ["string", "null"], "maxLength": 60 },
         "done": { "$ref": "#/$defs/count" }, "total": { "$ref": "#/$defs/count" }, "per_day": { "type": ["number", "null"], "minimum": 0 },
         "rows_per_unit": { "type": ["number", "null"], "minimum": 0 }, "bytes_per_unit": { "type": ["number", "null"], "minimum": 0 },
-        "store": { "enum": ["d1", "r2", null] } } } },
+        "store": { "enum": ["d1", "r2", null] },
+        "job": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{0,30}$" } } } },
       "jobs": { "type": "array", "maxItems": 40, "items": { "type": "object", "required": ["id", "state"], "additionalProperties": false, "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "state": { "enum": ["ok", "failed", "late", "never"] },
         "last_at": { "$ref": "#/$defs/timeOrNull" }, "ok_at": { "$ref": "#/$defs/timeOrNull" }, "next_at": { "$ref": "#/$defs/timeOrNull" },
         "ms": { "$ref": "#/$defs/msOrNull" }, "n": { "type": ["integer", "null"], "minimum": 0 },
-        "every_h": { "type": ["number", "null"], "minimum": 0 }, "error": { "type": ["string", "null"], "maxLength": 120 } } } },
+        "every_h": { "type": ["number", "null"], "minimum": 0 }, "error": { "type": ["string", "null"], "maxLength": 120 },
+        "fetch": { "type": "boolean" }, "label": { "type": ["string", "null"], "maxLength": 40 } } } },
       "events": { "type": "array", "maxItems": 100, "items": { "type": "object", "required": ["at", "kind", "action", "by"], "additionalProperties": false, "properties": {
         "at": { "type": "string", "format": "date-time" }, "kind": { "enum": ["audit", "error"] },
         "action": { "type": "string", "pattern": "^[a-z][a-z0-9._/-]{0,40}$" }, "by": { "enum": ["owner", "user", "system", null] } } } },

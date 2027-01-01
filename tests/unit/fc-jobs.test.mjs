@@ -35,7 +35,7 @@ test('utfallet av jobbene lagres, og en jobb som ikke har gått, er sen eller al
 test('Været sender jobbene i varselmodulen i detail.jobs, uten å endre sin egen tilstand', async () => {
   assert.deepEqual(fcJobs(null), []);
   const clean = fcJobs([{ id: 'fc-collect', state: 'failed', last_at: '2027-01-10T11:23:00Z', ok_at: null, every_h: 1, error: 'noe annet' }, { id: 'harvest', state: 'ok' }, { id: 'fc-x', state: 'rar' }]);
-  assert.deepEqual(clean, [{ id: 'fc-collect', state: 'failed', last_at: '2027-01-10T11:23:00.000Z', ok_at: null, ms: null, n: null, every_h: 1, error: null }]);
+  assert.deepEqual(clean, [{ id: 'fc-collect', state: 'failed', last_at: '2027-01-10T11:23:00.000Z', ok_at: null, ms: null, n: null, every_h: 1, error: null, fetch: true, label: 'Værvarsler' }]);
   const db = await memoryD1(); await ensureSchema(db);
   const got = [];
   const at = Math.floor(NOW / 1000);
@@ -44,6 +44,9 @@ test('Været sender jobbene i varselmodulen i detail.jobs, uten å endre sin ege
   assert.ok(got[0].detail.jobs.some((j) => j.id === 'fc-collect' && j.state === 'failed'));
   assert.equal(got[0].jobs['fc-collect'], undefined, 'ikke i jobs, så tilstanden til Været er den samme');
   assert.ok(got[0].detail.jobs.find((j) => j.id === 'harvest').every_h > 0, 'jobbene i Været har takten');
+  // Hentingene er merket med et kort navn til «Henter nå» på statussiden, de andre jobbene ikke
+  assert.deepEqual([got[0].detail.jobs.find((j) => j.id === 'harvest').fetch, got[0].detail.jobs.find((j) => j.id === 'harvest').label], [true, 'Målinger']);
+  assert.equal(got[0].detail.jobs.find((j) => j.id === 'backup')?.fetch, undefined);
   // Svarer ikke varselmodulen, går rapporten uten dem
   const slow = { jobs: () => new Promise(() => {}) };
   const t0 = Date.now();
