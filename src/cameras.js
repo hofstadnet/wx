@@ -188,7 +188,7 @@ const imageHeaders = (type, cache) => ({ 'Content-Type': type, 'Cache-Control': 
   'Content-Security-Policy': "default-src 'none'; sandbox" });
 
 /** Kameraet når brukeren ser det (samme regler som i camerasFor), ellers null. Samme svar for ukjent og skjult. */
-async function visibleCamera(db, id, owner) {
+export async function visibleCamera(db, id, owner) {
   if (!ID.test(String(id))) return null;
   await ensureSchema(db);
   return db.prepare(

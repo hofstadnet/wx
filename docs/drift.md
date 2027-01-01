@@ -58,7 +58,7 @@ Kopiene lages av `backupJob` (src/backup.js) én gang i uka, under `backup/<dato
 lagt til sist i listen tas med i kopien som pågår, uten at den startes på nytt. Kopiene er låst i 30 dager og slettes av R2 etter 36.
 For de siste 30 dagene kan Time Travel i D1 også brukes.
 
-Oppsettet (`sources`, `auth_keys`, `stations`, `feeds`, `areas`, `cameras` og `app_kv` uten tilstanden til jobbene) tas
+Oppsettet (`sources`, `auth_keys`, `stations`, `feeds`, `areas`, `cameras`, `camera_takeoffs` og `app_kv` uten tilstanden til jobbene) tas
 i tillegg hver natt fra kl. 02 UTC av `dailyJob`, under `daily/<dato>/` i samme bøtte og i samme format, med størrelse
 og sha-256 for hver del i manifestet. Det som legges inn for hånd, mister da høyst ett døgn, også når ukekopien er
 gammel. Dagskopiene er låst i 30 dager og slettes etter 35. Les en dagskopi tilbake med `daily: true` i kallene under.
@@ -67,7 +67,7 @@ Hva kopien har med, står i `PLAN` i `src/backup.js`, og testen stopper en ny ta
 
 | Valg | Tabeller | Ved gjenoppretting |
 |---|---|---|
-| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `schema`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
+| Kopieres | `stations`, `feeds`, `areas`, `obs`, `obs_hour`, `backfill`, `model_days`, `sources`, `auth_keys`, `cameras`, `camera_takeoffs`, `app_kv`, `places`, `vision_obs`, `vision_usage`, `daytext_usage` | Leses tilbake. Fra `app_kv` er tilstanden til jobbene ikke med (`backup`, `restore`, `schema`, `job:*`, `notify:*`, `backfill:*`, `camera_sources_at:*`) |
 | Lages på nytt | `model_need` | Jobben for modellvær fyller køen igjen |
 | Kopieres ikke | `konto_token_calls`, `metrics_*`, `daytext_cache`, `push_subs`, `fit_notices` | Dagskvoten for tokenene, driftstallene og hurtiglageret for dagsteksten begynner på nytt. Tokenene selv ligger i Konto. Varslene i nettleseren hører til nøkkelparet i `app_kv` `notify:vapid`, som ikke er med, så siden abonnerer på nytt |
 
@@ -278,6 +278,7 @@ legges inn med SQL (Cloudflare-konsollen for D1 eller `wrangler d1 execute`), al
 | `app_kv` `reanalysis`, `elevation` | Modellværet til turene `{ url, model }` og høydemodellen `{ url }` |
 | `app_kv` `overlay` | Kartlaget med termikk (`src/overlay.js`) |
 | `cameras` | Webkameraene (`src/cameras.js`): `station` eller `place`, `lat`/`lon` med `near_m` (åpne kameraer vises også ved stasjonene innenfor så mange meter, standard 1500, høyst 10 000, som «I nærheten» når de er over 500 m unna), `name`, `mode` (`link` eller `image`), `page_url`, `image_url` (går aldri ut), `credit`/`credit_url` (vises når satt), `refresh_s`, `no_cache` (1 = rett gjennom uten hurtiglager), `archive_h` (tidslinja: timer bildene tas vare på i R2 under `cam/<id>/`, 0 = av, høyst 720 (30 dager); bare med ja fra eieren eller vilkår som tillater det; R2 sletter `cam/` etter 31 dager uansett), `audience` (`station` = følger stasjonen, standard; `all` = alle innloggede, bare etter ja fra eieren), `enabled`. Slå av et kamera med `enabled = 0`, eller bare bildet med `mode = 'link'` |
+| `camera_takeoffs` | Kameraene koblet for hånd til startsteder i Flylogg (`src/takeoffnow.js`, RPC `takeoffNow`): `camera`, `takeoff` (id-en til flystedet i Flylogg), `view` (hva kameraet viser derfra, f.eks. «Ser mot …», vises på stedssiden), `sort`. Stedssiden viser bare disse og kameraene ved stasjonene på selve starten (innen 500 m og 150 m i høyde), aldri kameraer bare fordi de er i nærheten. Et kamera kan kobles til flere steder. Hvem som ser kameraet, følger fortsatt `audience` |
 | `app_kv` `camera_sources` | Kameralister i GeoJSON: `[{ id, url, fields: { id, name, direction, image, page, ok, ok_value }, credit, credit_url, mode, refresh_s, near_m, every_h }]`. Hentes av jobben `cameras` (standard daglig); kameraer som forsvinner fra lista, slås av |
 | `app_kv` `vision` | Bildevurderingen (`src/vision.js`, en prøve): `{ url, model, auth, headers, effort, max_month, sun_min_deg, wind_max_ms, gust_max_ms, noon_hour, tz, hourly }`. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`, `param` = hodet) og hemmeligheten `VISION_KEY`. Svarene i tabellen `vision_obs`, se under |
 | `app_kv` `daytext` | «Dagen forklart» (`src/daytext.js`): `{ url, models, auth, headers, effort, max_month, audience }`. Den første modellen brukes på Flyvær. `auth` er navnet på nøkkelen i `auth_keys` (mode `header`) og hemmeligheten `AI_TEXT_KEY`. Se under |

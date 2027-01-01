@@ -18,13 +18,13 @@ import { ensureSchema } from './schema.js';
 // tests/unit/drift.test.mjs stopper en ny tabell uten valg):
 //   copy     kopieres. Uten disse virker ikke tjenesten fra en tom database: stasjonene og målingene, men også kildene og
 //            krediteringen (sources), hvilken vert hver nøkkel sendes til (auth_keys, bare navnet på hemmeligheten, aldri
-//            verdien), kameraene og oppsettet i app_kv (kartet, kildene, kameralistene)
+//            verdien), kameraene med koblingene til startstedene og oppsettet i app_kv (kartet, kildene, kameralistene)
 //   rebuild  lages på nytt av jobbene (køen for modellvær)
 //   discard  kopieres ikke: driftstall som bare gjelder den gamle databasen, og dagskvoten for tokenene
 // Hemmelighetene selv (nøklene til kildene) ligger i Workeren og må legges inn på nytt (docs/drift.md).
 export const PLAN = {
   stations: 'copy', feeds: 'copy', areas: 'copy', obs_hour: 'copy', obs: 'copy', backfill: 'copy', model_days: 'copy',
-  sources: 'copy', auth_keys: 'copy', cameras: 'copy', app_kv: 'copy', places: 'copy', vision_obs: 'copy', vision_usage: 'copy', daytext_usage: 'copy',
+  sources: 'copy', auth_keys: 'copy', cameras: 'copy', camera_takeoffs: 'copy', app_kv: 'copy', places: 'copy', vision_obs: 'copy', vision_usage: 'copy', daytext_usage: 'copy',
   model_need: 'rebuild',
   daytext_cache: 'discard', konto_token_calls: 'discard', metrics_api: 'discard', metrics_feed: 'discard', metrics_fresh: 'discard', metrics_daily: 'discard',
   // Abonnementene hører til nøkkelparet i app_kv 'notify:vapid', som ikke er med; siden abonnerer på nytt (src/webpush.js)
@@ -33,7 +33,7 @@ export const PLAN = {
 export const TABLES = Object.keys(PLAN).filter((t) => PLAN[t] === 'copy');
 // Primærnøkkel per tabell, for å lese i biter i fast rekkefølge
 const KEYS = { stations: ['id'], feeds: ['id'], areas: ['id'], obs_hour: ['station', 'hour'], obs: ['station', 'time'],
-  backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], app_kv: ['k'], places: ['id'], vision_obs: ['camera', 'at'], vision_usage: ['month'], daytext_usage: ['month'] };
+  backfill: ['station', 'start'], model_days: ['cell', 'date'], sources: ['id'], auth_keys: ['name'], cameras: ['id'], camera_takeoffs: ['camera', 'takeoff'], app_kv: ['k'], places: ['id'], vision_obs: ['camera', 'at'], vision_usage: ['month'], daytext_usage: ['month'] };
 // Rader som ikke kopieres: tilstanden til jobbene i app_kv (fremdriften i kopien og i gjenopprettingen, merket for
 // skjemaet, siste kjøring, pauser og testvarsel)
 // hører til databasen de ble laget i
@@ -133,7 +133,7 @@ export async function backupJob(env, at = now()) {
 // siden av ukekopien, så det som legges inn for hånd, mister høyst ett døgn (målet i docs/restore-drill.md i
 // hofstadnet/operations). Samme format som ukekopien under daily/<dato>/, med størrelse og sha-256 per del i manifestet.
 // Stedene (places) er bare i ukekopien: de lastes inn fra en fil og endres ikke.
-export const DAILY = ['sources', 'auth_keys', 'stations', 'feeds', 'areas', 'cameras', 'app_kv'];
+export const DAILY = ['sources', 'auth_keys', 'stations', 'feeds', 'areas', 'cameras', 'camera_takeoffs', 'app_kv'];
 
 /** Lager dagens kopi av oppsettet hvis den mangler, fra kl. 02 UTC (før kopien utenfor Cloudflare kl. 04:17). */
 export async function dailyJob(env, at = now()) {

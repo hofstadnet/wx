@@ -37,6 +37,7 @@ import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
 import { geoJob, geoOf } from './geo.js';
 import { takeoffSectors } from './takeoffsectors.js';
+import { takeoffNow, viewerFrom } from './takeoffnow.js';
 import { numberJob } from './numbers.js';
 import { localityJob } from './places.js';
 import { errorCode, errorKind, errorAt } from './errors.js';
@@ -676,6 +677,12 @@ export class WxApi extends WorkerEntrypoint {
   /** Stasjonene innenfor km fra punktet, nærmest først, med distance_km. */
   async stationsNear(lat, lon, km) { return stationsNear(this.env.WX_DB, lat, lon, km, { owner: false }); }
   /**
+   * Været nå ved et startsted i Flylogg (src/takeoffnow.js, schema/v1/takeoffnow.json): stasjonene innen 15 km og
+   * kameraene som hører til stedet (koblet for hånd, eller på stasjonene på starten). who: { owner, rights, deny } fra
+   * Konto via Flylogg, så private stasjoner og kameraene deres bare kommer med for dem som har lov.
+   */
+  async takeoffNow(takeoff, pos, who) { return takeoffNow(this.env.WX_DB, takeoff, pos, who); }
+  /**
    * Retningene det kan startes i per startsted, fra Flylogg (FLIGHTS.launchSectors), med fylke og kommune for stedet
    * (src/takeoffsectors.js), til varselmodulen: [{ id, name, lat, lon, elevation_m, sectors, place }]. Tom liste når
    * Flylogg ikke svarer innen 10 s. Ingenting om personer.
@@ -708,12 +715,12 @@ export class WxApi extends WorkerEntrypoint {
     return this.env.FC.fitAt({ lat: p.lat, lon: p.lon, elevation_m: p.elevation_m ?? null, sectors: p.sectors });
   }
   /**
-   * Siste bilde fra et webkamera som alle innloggede kan se (samme regler som GET /api/v1/cameras/<id>/image uten
-   * eier): { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller
+   * Siste bilde fra et webkamera (samme regler som GET /api/v1/cameras/<id>/image). Uten who bare kameraer alle
+   * innloggede ser; med who ({ owner, rights, deny } fra Konto via Flylogg) det den personen ser: { type, body, at } med body som ArrayBuffer og at i millisekunder (null når kilden ikke oppgir det), eller
    * null for ukjent, skjult og når kilden ikke svarer. Adressen til kilden går aldri ut.
    */
-  async cameraImage(id) {
-    const r = await cameraImage(this.env, id, { owner: false });
+  async cameraImage(id, who) {
+    const r = await cameraImage(this.env, id, { owner: viewerFrom(who) });
     if (!r || !r.ok) return null;
     const at = Date.parse(r.headers.get('Last-Modified') || '');
     return { type: r.headers.get('Content-Type'), body: await r.arrayBuffer(), at: Number.isFinite(at) ? at : null };
