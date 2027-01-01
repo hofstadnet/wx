@@ -189,6 +189,11 @@ Workeren stoppes etter 15 minutter. Kall til arkivet for «dager som kan klaffe�
 høyst fem minutter per time (`BUDGET_MS` i `fc/src/klaff.js`, `more: true` når noe står igjen til neste time). Til
 29.12.2026 brukte klaff hele kvarteret hver time uten å bli ferdig.
 
+Utfallet av hver jobb (også `fc-grid` hvert 10. minutt) lagres i `fc_kv` `job:<id>` (`{ at, ok, error }`, bare
+«tidsfrist» eller «feil»). Været sender jobbene med i rapporten til Status (`jobs()` i FcApi, `detail.jobs` med
+`every_h` fra `FC_JOBS`), så Alarmer i Status sier fra når en jobb feiler eller har stoppet, også når Workeren dør midt i
+timesjobben. De står ikke i `jobs` i rapporten, så de endrer ikke tilstanden til Været.
+
 ### Kvelden før om favorittene
 
 Samme adresse og binding brukes til e-posten kvelden før når en favorittstasjon ved et startsted kan passe i morgen

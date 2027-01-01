@@ -9,6 +9,10 @@
       "args": [],
       "returns": "heltall"
     },
+    "jobs": {
+      "args": [],
+      "returns": "[{ id, state, last_at, ok_at, every_h, error }]: de faste jobbene i varselmodulen og når de sist gikk (fc/src/runjob.js), til rapporten til Status. Bare id-er, tider og «tidsfrist»/«feil»"
+    },
     "forecast": {
       "args": [
         "station",

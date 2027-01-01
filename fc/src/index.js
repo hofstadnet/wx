@@ -5,7 +5,7 @@
 //   (src/verify.js). Hver del har egen feilhåndtering, og ingenting her kan stoppe innsamlingen i wx.
 // - Ut går bare RPC-en FcApi (service binding). Ingen adresse, ingen HTTP-API.
 
-import { runJob } from './runjob.js';
+import { runJob as run, jobsState } from './runjob.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { ensureSchema } from './schema.js';
 import { syncPoints, collect, addDays, probeTrain, allModels } from './collect.js';
@@ -56,6 +56,8 @@ async function daily(env, now) {
 
 async function runScheduled(env, now = Date.now()) {
   await ready(env.FC_DB);
+  // Utfallet av hver jobb lagres i fc_kv, så Været kan melde det til Status (src/runjob.js)
+  const runJob = (id, fn) => run(id, fn, undefined, env.FC_DB);
   await runJob('fc-points', () => daily(env, now));
   await runJob('fc-train-probe', () => probeTrain(env));
   await runJob('fc-collect', () => collect(env, { now, calls: Number(env.FC_CALLS) || 40 }));
@@ -78,6 +80,12 @@ async function runScheduled(env, now = Date.now()) {
 
 export class FcApi extends WorkerEntrypoint {
   version() { return VERSION; }
+
+  /** De faste jobbene og når de sist gikk, til Status (src/runjob.js). Bare navn, tider og «tidsfrist»/«feil». */
+  async jobs() {
+    await ready(this.env.FC_DB);
+    return jobsState(this.env.FC_DB);
+  }
 
   /** Varslene for en stasjon og dager (UTC, høyst 31): timer i schema/v1/forecast.json, eldste først. */
   async forecast(station, from, to, { lead = null, model = null } = {}) {
@@ -302,7 +310,7 @@ export default {
   async fetch() { return new Response('Not found', { status: 404 }); },
   async scheduled(event, env, ctx) {
     // Varselkartene fra modellfilene (src/gridmaps.js) har sin egen takt, så de ikke venter på timejobben
-    if (event.cron === GRID_CRON) ctx.waitUntil((async () => { await ensureSchema(env.FC_DB); await runJob('fc-grid', () => gridJob(env, { now: event.scheduledTime })); })());
+    if (event.cron === GRID_CRON) ctx.waitUntil((async () => { await ensureSchema(env.FC_DB); await run('fc-grid', () => gridJob(env, { now: event.scheduledTime }), undefined, env.FC_DB); })());
     else ctx.waitUntil(runScheduled(env, event.scheduledTime));
   },
 };

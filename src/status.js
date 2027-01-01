@@ -370,7 +370,8 @@ export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
       area: a.area, requests: a.n, errors: a.errors, slow: a.slow, avg_ms: ms0(a.avg), max_ms: ms0(a.max), last_error_at: iso(a.lastError) })),
     size_days: s.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, db_bytes: int0(d.dbBytes), rows: int0(d.obs) })),
     harvest_days: s.harvest.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, runs: d.n || 0, new: d.new || 0, errors: d.errors || 0 })),
-    jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), error: j.error ? cleanError(j.error) : null })),
+    // every_h: grensen i JOBS, så Status selv ser når en jobb har stoppet (Alarmer i Status)
+    jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), every_h: j.hours <= 26 ? j.hours : null, error: j.error ? cleanError(j.error) : null })),
     events,
   };
 }
@@ -413,8 +414,23 @@ export async function backfillProgress(db, { at = nowS(), bytesPerRow = null } =
   });
 }
 
+async function detailWithFc(db, s, opts, fc) {
+  const d = await detail(db, s, opts);
+  return { ...d, jobs: [...d.jobs, ...fcJobs(fc)].slice(0, 40) };
+}
+
 /** Sammendraget: bare tilstander og tall, aldri navn på kilder eller stasjoner eller adresser. */
-export async function snapshot(db, { version = null, at = nowS(), owner = '' } = {}) {
+/** Jobbene i varselmodulen (wx-fc, jobs() i FcApi) til detail.jobs. Bare id-er som begynner med fc-, og kjente felt.
+ *  De står ikke i jobs, så de endrer ikke tilstanden til Været, men Status sier fra når de stopper eller feiler. */
+export function fcJobs(list) {
+  if (!Array.isArray(list)) return [];
+  const t = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null);
+  return list.filter((j) => j && /^fc-[a-z0-9-]{1,27}$/.test(j.id) && ['ok', 'failed', 'late', 'never'].includes(j.state)).slice(0, 20)
+    .map((j) => ({ id: j.id, state: j.state, last_at: t(j.last_at), ok_at: t(j.ok_at), ms: null, n: null,
+      every_h: Number.isFinite(j.every_h) && j.every_h > 0 ? j.every_h : null, error: ['tidsfrist', 'feil'].includes(j.error) ? j.error : null }));
+}
+
+export async function snapshot(db, { version = null, at = nowS(), owner = '', fc = [] } = {}) {
   const s = await status(db, at);
   const jobs = Object.fromEntries(s.jobs.map((j) => [j.id, j.state]));
   const api = s.traffic.filter((d) => d.day >= dayOf(at - DAY));
@@ -434,7 +450,7 @@ export async function snapshot(db, { version = null, at = nowS(), owner = '' } =
     errors: { api: s.errors.api },
     backup: s.backup ? { state: s.backup.state, age_h: Math.round((at - s.backup.started) / 3600) } : null,
     size: d ? { db_bytes: d.dbBytes ?? null, rows: d.obs ?? null } : null,
-    detail: { ...(await detail(db, s, { at, owner })),
+    detail: { ...(await detailWithFc(db, s, { at, owner }, fc)),
       backfill: await backfillProgress(db, { at, bytesPerRow: d?.dbBytes && d?.obs ? d.dbBytes / d.obs : null }).catch(() => []) },
   };
 }
@@ -445,7 +461,13 @@ export async function snapshot(db, { version = null, at = nowS(), owner = '' } =
  */
 export async function sendStatus(env, { version = null, at = nowS(), timeoutMs = 10e3 } = {}) {
   if (!env.STATUS?.report) return { skipped: 'ingen binding' };
-  const snap = await snapshot(env.WX_DB, { version, at, owner: env.OWNER_EMAIL });
+  // Jobbene i varselmodulen, med kort frist: svarer den ikke, sendes rapporten uten dem
+  let fc = [];
+  if (env.FC?.jobs) {
+    let t;
+    fc = await Promise.race([env.FC.jobs(), new Promise((ok) => { t = setTimeout(() => ok([]), 3000); })]).catch(() => []).finally(() => clearTimeout(t));
+  }
+  const snap = await snapshot(env.WX_DB, { version, at, owner: env.OWNER_EMAIL, fc });
   let timer, r;
   try {
     r = await Promise.race([env.STATUS.report(snap), new Promise((_, no) => { timer = setTimeout(() => no(new Error('tidsavbrudd')), timeoutMs); })]);
