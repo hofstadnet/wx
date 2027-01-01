@@ -129,7 +129,8 @@ export async function assess(env, conf, image, type, { fetcher = fetch, specs } 
   const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   let result;
   try { result = JSON.parse(text); } catch { throw new Error('ugyldig svar'); }
-  return { result: clean(result), tokens: (j.usage?.input_tokens || 0) + (j.usage?.output_tokens || 0) };
+  const inTok = j.usage?.input_tokens || 0, outTok = j.usage?.output_tokens || 0;
+  return { result: clean(result), tokens: inTok + outTok, in: inTok, out: outTok };
 }
 
 const ENUMS = Object.fromEntries(Object.entries(VISION_SCHEMA.properties).filter(([, p]) => p.enum).map(([k, p]) => [k, p.enum]));
@@ -177,9 +178,11 @@ export async function reserve(db, conf, now) {
   const r = await db.prepare('UPDATE vision_usage SET reserved = reserved + 1 WHERE month = ?1 AND reserved < ?2').bind(m, conf.max_month).run();
   return (r.meta?.changes || 0) === 1;
 }
-async function settle(db, now, ok, tokens = 0) {
-  await db.prepare(`UPDATE vision_usage SET ${ok ? 'done = done + 1, tokens = tokens + ?2' : 'failed = failed + 1'} WHERE month = ?1`)
-    .bind(...(ok ? [monthOf(now), tokens] : [monthOf(now)])).run();
+/** Fører ett kall. u er { in, out } med tokens fra svaret; summen føres også i tokens. */
+async function settle(db, now, ok, u = {}) {
+  const i = u.in || 0, o = u.out || 0;
+  await db.prepare(`UPDATE vision_usage SET ${ok ? 'done = done + 1, tokens = tokens + ?2 + ?3, in_tok = in_tok + ?2, out_tok = out_tok + ?3' : 'failed = failed + 1'} WHERE month = ?1`)
+    .bind(...(ok ? [monthOf(now), i, o] : [monthOf(now)])).run();
 }
 /** Forbruket i måneden: { month, reserved, done, failed, tokens }. */
 export async function usage(db, now = Date.now()) {
@@ -200,7 +203,7 @@ export async function assessShot(env, conf, c, at, reason, { fetcher = fetch, sp
   if (!await reserve(env.WX_DB, conf, now)) return 'cap';
   let got;
   try { got = await assess(env, conf, image, o.httpMetadata?.contentType || 'image/jpeg', { fetcher, specs }); } catch (e) { await settle(env.WX_DB, now, false); throw e; }
-  await settle(env.WX_DB, now, true, got.tokens);
+  await settle(env.WX_DB, now, true, got);
   await env.WX_DB.prepare(`INSERT INTO vision_obs (camera, at, reason, model, data, tokens, checked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
     ON CONFLICT(camera, at) DO UPDATE SET reason = excluded.reason, model = excluded.model, data = excluded.data, tokens = excluded.tokens, checked = excluded.checked`)
     .bind(c.id, at, reason, conf.model, JSON.stringify(got.result), got.tokens, now).run();

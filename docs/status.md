@@ -61,6 +61,10 @@ adresser eller feiltekst.
   alle (gitt opp etter 5 forsøk regnes som ferdig), `per_day` målt mot en telling i `app_kv` `status:backfill` som byttes
   hvert døgn, og omtrent rader og byte per periode (dager × 24 timeverdier, byte per rad fra databasen). Status bruker
   det i prognosen for størrelse og kostnad. Ingen stasjoner eller kilder.
+- `detail.ai` er bruken av språkmodellen i «Dagen forklart» (`daytext`) og bildevurderingen (`vision`) denne og forrige
+  måned: kall, feilede, tokens inn og ut (`in_tok`, `out_tok` i `daytext_usage` og `vision_usage`), tokens som ikke er
+  delt (fra før kolonnene kom), modellen i oppsettet nå og taket (`max_month`). Status regner KI-kostnaden av det
+  (`worker/src/aicost.js` i status). Ingen tekster, bilder eller steder (`src/aiusage.js`).
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations
   (`contracts.json`) melder fra når de ikke er like. Eksemplene i skjemaet sjekkes her og mot mottaket i statussiden.

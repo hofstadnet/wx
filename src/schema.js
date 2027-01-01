@@ -106,6 +106,12 @@ const TABLES = [
 
 // Kolonner som er lagt til etter at tabellene ble laget: [tabell, kolonne, definisjon]
 const COLUMNS = [
+  // Tokens inn og ut hver for seg i forbruket av språkmodellene, så Status kan regne KI-kostnaden (ut koster mer enn inn).
+  // tokens er fortsatt summen; det som ikke er delt, er fra før kolonnene kom
+  ['vision_usage', 'in_tok', 'INTEGER NOT NULL DEFAULT 0'],
+  ['vision_usage', 'out_tok', 'INTEGER NOT NULL DEFAULT 0'],
+  ['daytext_usage', 'in_tok', 'INTEGER NOT NULL DEFAULT 0'],
+  ['daytext_usage', 'out_tok', 'INTEGER NOT NULL DEFAULT 0'],
   // Henting bakover: tidsoppløsningen som gir målinger (PT1H, ellers PT10M), og forrang (høyest først)
   ['backfill', 'res', 'TEXT'],
   ['backfill', 'prio', 'INTEGER NOT NULL DEFAULT 0'],
