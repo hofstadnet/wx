@@ -18,6 +18,7 @@ import { overlayInfo, overlayTile } from './overlay.js';
 import { fieldsInfo, fieldTile } from './fields.js';
 import { gridModels, gridStep } from './gridmaps.js';
 import { airspace, bboxOf } from './airspace.js';
+import { contacts } from './contacts.js';
 import { notams } from './notams.js';
 import { basemapInfo, basemapTile } from './basemap.js';
 import { publicSources } from './sources.js';
@@ -283,6 +284,11 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     // Luftrommet i et område fra den felles luftromstjenesten (src/airspace.js, schema/v1/airspace.json)
     if (req.method === 'GET' && path === '/api/v1/airspace') {
       const r = await airspace(env, url.searchParams.get('bbox'));
+      return json(r.body, r.status);
+    }
+    // Hvem man ringer i en kontrollsone eller TIZ, fra telefonlista i luftromstjenesten (src/contacts.js, schema/v1/contacts.json)
+    if (req.method === 'GET' && path === '/api/v1/contacts') {
+      const r = await contacts(env, url.searchParams);
       return json(r.body, r.status);
     }
     // NOTAM i et område fra den felles luftromstjenesten (src/notams.js, schema/v1/notams.json)

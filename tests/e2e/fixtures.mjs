@@ -151,6 +151,11 @@ export const AIRSPACE = {
   ],
 };
 
+/** Oppdiktet telefonliste (GET /api/v1/contacts): tårnet for en TIZ, med et nummer som ikke står i AIP. */
+export const CONTACTS = { missing: false, edition: '2026-11-26', notice: 'Numrene er fra AIP.',
+  contacts: [{ zone: { name: 'PRØVEBY TIZ', type: 'TIZ', cls: 'G' }, inside: true, km: 0,
+    unit: { name: 'Prøveby', type: 'AFIS', icao: 'XXPR', phones: [{ text: '+47 00 00 00 01', tel: '+4700000001' }], extra: [{ text: '+47 00 00 00 09', tel: '+4700000009', label: 'Oppgitt til klubben' }] } }] };
+
 /** Oppdiktede værmodeller (GET /api/v1/models). */
 const MODELS = { models: [['modell-a', 'Modell A', true], ['modell-b', 'Modell B', true], ['modell-c', 'Modell C', true], ['modell-d', 'Modell D', true], ['modell-e', 'Modell E', false]]
   .map(([id, label, thermal], color) => ({ id, label, color, thermal })), credit: 'Kilde A', credit_url: 'https://example.invalid/', thermal_default: 'modell-a' };
@@ -182,7 +187,7 @@ export const test = base.extend({
     // avhenger av tid: PW_THROTTLE=4 npx playwright test -g <navn> --repeat-each 20
     if (process.env.PW_THROTTLE) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PW_THROTTLE) }); }
     // logins: hvor mange ganger siden gikk til /api/login. loginGives: det /api/me svarer etter en innlogging (som Access)
-    const state = { accAsked: [], prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], airspaceDown: false, fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
+    const state = { accAsked: [], prefs: null, prefsPut: [], pushSent: [], outlookAsked: [], areas: null, me: 200, offline: false, fail: [], list: stations(), logins: 0, loginGives: null, built: 0, sources: SOURCES, datasets: [{ credit: 'Teststeder, testlisens', credit_url: 'https://steder.example.invalid/', description: 'Stedsnavn og grenser (oppdiktet)' }], tiles: [], airspace: AIRSPACE, airspaceAsked: [], contacts: CONTACTS, contactsAsked: [], airspaceDown: false, fcAsked: [], fieldTiles: [], gridAsked: [], notams: NOTAMS, camImages: [], camShots: [], daytext: null, daytextAsked: [], shotFail: false, longShots: false,
       cameraMap: { enabled: true, url: 'https://kamerakart.example.invalid/?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kamerakartet', credit_url: null } };
     await page.route('**/api/**', (r) => {
       const u = new URL(r.request().url());
@@ -254,6 +259,7 @@ export const test = base.extend({
       }
       if (u.pathname.startsWith('/api/v1/basemap/')) { state.tiles.push(u.pathname); return r.fulfill({ contentType: 'image/png', body: PNG }); }
       if (u.pathname === '/api/v1/notams') return r.fulfill({ json: state.notams });
+      if (u.pathname === '/api/v1/contacts') { state.contactsAsked.push(u.search); return r.fulfill({ json: state.contacts }); }
       if (u.pathname === '/api/v1/airspace') {
         state.airspaceAsked.push(u.searchParams.get('bbox'));
         const down = typeof state.airspaceDown === 'function' ? state.airspaceDown(state.airspaceAsked) : state.airspaceDown;

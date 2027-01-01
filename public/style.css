@@ -1108,3 +1108,10 @@ a.learn::before { content: ''; width: 14px; height: 14px; flex: none; background
   .ol-grid .ol-cell { min-height: 60px; font-size: 13.5px; padding: 9px 10px; }
 }
 .outlook-page .ol-grid[hidden] { display: none; }
+/* Hvem man ringer, i boksen når man trykker på en kontrollsone eller TIZ (map.js callList) */
+.as-call { margin: 6px 0; padding: 8px; border-radius: 8px; background: rgba(127, 127, 127, 0.12); display: grid; gap: 6px; }
+.as-call-row { display: grid; gap: 2px; }
+.as-tels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.as-tel { display: inline-flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.5); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; color: inherit; white-space: nowrap; }
+.as-tel small { font-weight: 500; font-size: 11px; opacity: 0.8; }
+.as-nonum { font-weight: 600; color: var(--warn, #c77a00); }

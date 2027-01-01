@@ -1,5 +1,5 @@
 // Feil som er funnet i drift eller i vurderingene, så de ikke kommer tilbake. Bare oppdiktede data (fixtures.mjs).
-import { test, expect, stations, thermal } from './fixtures.mjs';
+import { test, expect, stations, thermal, AIRSPACE } from './fixtures.mjs';
 
 /** Zoomer inn til luftrommet er tegnet, og venter til det står stille. Kartet tegner sonene på nytt 250 ms etter at det
  *  har stoppet (moveend), og kan hente igjen, så et omriss målt for tidlig kan være byttet ut når testen trykker. */
@@ -2317,4 +2317,33 @@ test('Flyvær som ikke kan hentes, sier det med «Prøv igjen», og knappen hent
   await status.getByRole('button', { name: 'Prøv igjen' }).click();
   await expect(status).not.toContainText('kunne ikke hentes');
   await expect(page.locator('#ol-list > *').first()).toBeVisible();
+});
+
+test('luftrommet: trykk på en TIZ viser hvem man ringer, med nummeret fra AIP og et som ikke står der', async ({ page, api }) => {
+  api.state.airspace = { ...AIRSPACE, zones: [...AIRSPACE.zones, { id: 'z6', name: 'Prøveby TIZ', type: 'TIZ', typeLabel: 'Trafikkinformasjonssone', cls: 'G', lower: { value: 0, unit: 'FT', ref: 'GND' }, upper: { value: 1500, unit: 'FT', ref: 'MSL' },
+    lo: 0, hi: 457, loGnd: true, hiGnd: false, byNotam: false, onRequest: false, activity: null, unconfirmed: false, check: null, aip: null, poly: [[8.8, 60.7], [9.1, 60.7], [9.1, 60.9], [8.8, 60.9]] }] };
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('#lp-btn').click();
+  await page.locator('#as-btn').click();
+  await page.locator('#lp-close').click();
+  await zoomToZones(page);
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.leaflet-marker-pane, .leaflet-tooltip-pane, [class*="mk"]')) e.style.display = 'none'; });
+  const b = await page.locator('path.as-zone.as-i').boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  const call = page.locator('.as-list .as-call');
+  await expect(call).toContainText('Ring før du flyr inn');
+  await expect(call).toContainText('Prøveby AFIS');
+  await expect(call.locator('a.as-tel').first()).toHaveAttribute('href', 'tel:+4700000001');
+  await expect(call.locator('a.as-tel-x')).toContainText('Oppgitt til klubben');
+  await expect(call).toContainText('utgaven fra 2026-11-26');
+  expect(api.state.contactsAsked[0]).toMatch(/^\?lat=-?\d+\.\d{4}&lon=-?\d+\.\d{4}&km=0$/);
+  // Svarer ikke telefonlista, står det
+  api.state.contacts = { missing: true, edition: null, notice: null, contacts: [] };
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.as-list')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  const b2 = await page.locator('path.as-zone.as-i').boundingBox();
+  await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2);
+  await expect(page.locator('.as-list .as-call')).toContainText('Telefonlista svarer ikke nå');
 });
