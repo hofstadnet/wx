@@ -194,7 +194,7 @@ function pickedCard(outlook, { visible, fav, lim, now, today, picked }) {
 }
 
 /**
- * Kortene til «I dag»: toppkortet «flybart på favoritt nå» (bare når det gjelder), favorittene nå og flyværet.
+ * Kortene til «I dag»: toppkortet «flybart på favoritt nå» (bare når det gjelder), favorittene nå, kartet og flyværet.
  * list: stasjonene brukeren ser. outlook: flyværet fra varselmodulen, eller null.
  */
 /**
@@ -316,9 +316,13 @@ export function cards(user, list, { favs = [], outlook = null, now = Date.now(),
   } else {
     out.push({ id: 'favoritter', title: 'Favoritter nå', priority: 40, kind: 'status', tone: 'calm', href: '#/liste', note: 'Ingen favoritter ennå. Trykk på stjerna ved en stasjon i Været, så kommer vinden der hit.' });
   }
+  // Kartet med favorittene og stasjonene rundt, med vinden nå (public/mapcard.js lager det i skallet)
+  if (mine.length) {
+    out.push({ id: 'kart', title: 'Kart', priority: 70, kind: 'map', href: '#/kart', map: { module: 'mapcard.js', ids: mine.slice(0, 20).map((s) => s.id) } });
+  }
   const ol = outlookCard(outlook, { visible: new Set(byId.keys()), favs, lim: limitsOf(user), now, club, clubKm, picked, countyOf: (id) => byId.get(id)?.county || null });
   if (ol) out.push(ol);
-  return { v: PRODUKT_VERSION, cards: out.slice(0, 3), steps: steps(user, { favs, areaChosen: areaChosen || !!picked, club }) };
+  return { v: PRODUKT_VERSION, cards: out.slice(0, 4), steps: steps(user, { favs, areaChosen: areaChosen || !!picked, club }) };
 }
 
 const SITE = { takeoff: 'Startsted', landing: 'Landing', mountain: 'Fjell', valley: 'Dal', coast: 'Kyst', road: 'Vei' };

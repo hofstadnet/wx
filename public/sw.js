@@ -8,7 +8,7 @@
 const PREFIX = 'wx-shell-';
 const CACHE = `${PREFIX}v28`;
 const BASE = new URL('./', self.registration?.scope || self.location.href).pathname;
-const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'accuracy.js', 'learn.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'shell.js', 'style.css', 'camera.css', 'icon.svg',
+const SHELL = ['', 'app.js', 'card.js', 'camera.js', 'detail.js', 'accuracy.js', 'learn.js', 'lib.js', 'trace.js', 'wind.js', 'theme.js', 'sso.js', 'shell.js', 'style.css', 'camera.css', 'map-marks.css', 'icon.svg',
   'vendor/fonts/fonts.css', 'map.js', 'notamtime.js', 'table.js', 'sync.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'].map((p) => BASE + p);
 const TIMEOUT_MS = 6000;
 
