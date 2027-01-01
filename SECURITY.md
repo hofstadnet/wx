@@ -20,6 +20,9 @@ Rapporten kan skrives på norsk eller engelsk.
 - `npm install` velger bare versjoner som har vært ute i minst 7 dager, også for underavhengigheter
   (`min-release-age` i `.npmrc`, fra npm 11.10). Sikkerhetsoppdateringer fra Dependabot venter ikke. Haster en
   rettelse som legges inn for hånd, unntas bare den pakken, med `--min-release-age-exclude=<pakke>` (fra npm 11.17).
+- `overrides` i `package.json` løfter `ws` i `miniflare` (via `wrangler`), som selv krever en eldre versjon. Den
+  står som minsteversjon (`^`), så låsefilen kan løftes videre uten at den endres. Overstyringen fjernes når
+  `miniflare` selv krever minst den versjonen.
 - Arbeidsflyter har bare lesetilgang som standard, og jobber ber om mer bare når de trenger det.
   `persist-credentials: false` på hver checkout.
 - Ingen arbeidsflyt bruker `pull_request_target`, som GitHub blokkerer i offentlige repoer. Automatisk merge av
