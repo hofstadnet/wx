@@ -521,3 +521,25 @@ test('et hull der kilden fortsatt feiler, prøves igjen senere og gis opp etter 
   assert.deepEqual(await fillGaps({ WX_DB: db }, { fetcher: () => { throw new Error('ingen kall'); }, at }), []);
   assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:borte'").first(), null);
 });
+
+test('når kilden svarer igjen, prøves de andre hentingene fra samme kilde med en gang', async () => {
+  const { collectFeed } = await import('../../src/harvest.js');
+  const db = await memoryD1();
+  await ensureSchema(db);
+  await db.prepare("INSERT INTO sources (id, label) VALUES ('k', 'Kilde')").run();
+  await putStation(db, 'st-a', { name: 'A', kind: 'official', source_ref: 'elements:ST90001' });
+  for (const id of ['f1', 'f2', 'f3', 'f4']) {
+    await putFeed(db, id, { station: '*', format: 'elements', source: 'k', url: `https://kilde-a.example.invalid/observations/v0.jsonld?sources=ST90001&referencetime=latest&x=${id}`, enabled: 1, min_s: 600, keep_raw: 0 }, FORMATS);
+  }
+  const later = at + 5 * 3600;
+  await db.prepare("UPDATE feeds SET fails = 6, last_status = 503, next_at = ?, last_obs = ?").bind(later, at - 1200).run();
+  await db.prepare("UPDATE feeds SET last_status = 429 WHERE id = 'f3'").run();
+  await db.prepare("UPDATE feeds SET last_status = 401 WHERE id = 'f4'").run();
+  await db.prepare("UPDATE feeds SET next_at = ? WHERE id = 'f1'").bind(at).run();
+  const fetcher = async () => Response.json({ data: [{ sourceId: 'ST90001:0', referenceTime: new Date((at - 600) * 1000).toISOString(), observations: [{ elementId: 'wind_speed', value: 4, timeOffset: 'PT0H', timeResolution: 'PT10M' }] }] });
+  const f1 = await db.prepare("SELECT * FROM feeds WHERE id = 'f1'").first();
+  assert.equal((await collectFeed({ WX_DB: db }, f1, { fetcher, at })).kind, 'new');
+  const next = Object.fromEntries((await db.prepare('SELECT id, next_at FROM feeds').all()).results.map((f) => [f.id, f.next_at]));
+  // f2 (503) med en gang, f3 (429, kilden ba oss vente) og f4 (annen feil) som før
+  assert.deepEqual([next.f2, next.f3, next.f4], [at, later, later]);
+});

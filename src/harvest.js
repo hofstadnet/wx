@@ -123,6 +123,14 @@ export async function collectFeed(env, feed, { fetcher = fetch, at = now(), manu
   }
   const next = plan(feed, result, at);
   await noteGap(db, feed, result, at).catch(() => null);
+  // Kilden svarer igjen: de andre hentingene fra samme kilde som venter etter feil fra kilden (5xx eller ingen svar),
+  // prøves med en gang, ikke først når ventetiden (opptil MAX_ERROR_WAIT) er ute. 1.1.2027 ville de ellers ventet i
+  // opptil seks timer etter at kilden var oppe igjen. Retry-After (429) og andre feil rører vi ikke.
+  if (result.kind !== 'error' && feed.fails > 0 && feed.source) {
+    await db.prepare(`UPDATE feeds SET next_at = ?1 WHERE source = ?2 AND id <> ?3 AND enabled = 1 AND fails > 0
+      AND next_at > ?1 AND claim_until <= ?1 AND (last_status = 0 OR last_status BETWEEN 500 AND 599) AND last_status <> 429`)
+      .bind(at, feed.source, feed.id).run().catch(() => null);
+  }
   await db.prepare(`UPDATE feeds SET claim_until = 0, next_at = ?, period_s = ?, last_obs = ?, misses = ?, fails = ?, last_at = ?,
                       last_status = ?, last_error = ?, etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
                     WHERE id = ? AND claim_until = ?`)
