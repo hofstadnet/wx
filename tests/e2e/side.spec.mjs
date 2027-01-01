@@ -450,7 +450,7 @@ test('flyværet: «Dagen forklart» vises merket som KI når den finnes, og ikke
   expect(api.state.daytextAsked.at(-1)).toMatch(/date=\d{4}-\d{2}-\d{2}$/);
   api.state.daytext = { text: { tittel: 'Blandet dag', tekst: 'Kast over grensen.', ai: false, konklusjon: 'blandet' } };
   await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
-  await expect(box.locator('.ol-dt-note')).toHaveText('Laget fra varseltallene over. Vurder selv.');
+  await expect(box.locator('.ol-dt-note')).toHaveText('Laget fra varseltallene for området. Vurder selv.');
 });
 
 test('flyværet: «i dag» regnes ved visning, og en dag som har vært, vises som historikk med dato', async ({ page, api }) => {

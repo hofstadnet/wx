@@ -20,6 +20,11 @@ minimum»). Når koden hadde vurdert hvert tall mot grensene først, var vurderi
 4. **Bare varseltall og stedsnavn sendes ut.** Ingenting om brukeren, klubben eller turene, og ingen posisjon.
 5. **Eget tak og egen nøkkel** (`max_month` i `daytext_usage`, hemmeligheten `AI_TEXT_KEY`), adskilt fra
    bildevurderingen. Modell, tak og hvem som ser teksten (`audience`: av, eieren, alle) står i `app_kv` `daytext`.
+6. **Konklusjonen følger rutenettet** (januar 2027): når flyværet har svaret `fit` (samme regel som «Kan det passe
+   nå?»), er konklusjonen svaret for det beste stedet (kan passe = bra, vanskelig = blandet, trolig ikke = dårlig), så
+   teksten og rutene på Fremover aldri sier noe ulikt. Teksten er åpnet for alle innloggede (`audience` `all`) fra
+   1.1.2027, etter at eieren hadde prøvd den siden desember. Taket (`max_month`) holder kostnaden fast uansett hvor
+   mange som bruker den, fordi samme fakta gir samme lagrede tekst.
 
 ## Konsekvenser
 - Teksten kan aldri bli bedre enn varselet: bommer varselet, bommer teksten.

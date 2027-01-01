@@ -208,15 +208,26 @@ function hoursText(d) {
 export function areaFacts(outlook, date, omrade = 'området') {
   const L = { WIND_MAX: 6, GUST_MAX: 8, ...(outlook?.limits || {}) };
   const rows = (outlook?.sites || []).map((s) => ({ s, d: (s.days || []).find((x) => x.date === date) })).filter((x) => x.d);
-  const rated = rows.filter((x) => x.d.score != null).sort((a, b) => b.d.score - a.d.score || b.d.agree - a.d.agree);
+  // Beste sted først: svaret fra «Kan det passe nå?»-regelen (fit, som rutenettet på Fremover), så flest timer på rad
+  // som kan passe, så andelen. Eldre svar uten fit sorteres bare på andelen.
+  const rank = (d) => ({ yes: 0, maybe: 1, no: 2 }[d.fit?.state] ?? 1);
+  const span = (d) => (d.fit?.from && d.fit?.to ? Date.parse(d.fit.to) - Date.parse(d.fit.from) : 0);
+  const rated = rows.filter((x) => x.d.score != null).sort((a, b) => (a.d.fit && b.d.fit ? rank(a.d) - rank(b.d) || span(b.d) - span(a.d) : 0)
+    || b.d.score - a.d.score || b.d.agree - a.d.agree);
   if (!rated.length) return null;
   const up = [], down = [], other = [];
   const top = rated[0], nm = (x) => x.s.name || 'et startsted';
   const best = top.d.score;
-  // Konklusjonen kommer fra koden: andelen timer innenfor grensene på beste sted og om modellene er enige der
+  // Konklusjonen kommer fra koden. Med fit: samme svar som ruta for stedet på Fremover (kan passe = bra, vanskelig =
+  // blandet, trolig ikke = dårlig), så teksten aldri sier noe annet enn rutenettet. Ellers andelen og enigheten.
   const agreeOk = top.d.models ? top.d.agree * 2 >= top.d.models : false;
-  const konklusjon = best >= 60 && agreeOk ? 'bra' : best >= 30 ? 'blandet' : 'dårlig';
+  const konklusjon = top.d.fit ? { yes: 'bra', maybe: 'blandet', no: 'dårlig' }[top.d.fit.state]
+    : best >= 60 && agreeOk ? 'bra' : best >= 30 ? 'blandet' : 'dårlig';
   const when = hoursText(top.d);
+  if (top.d.fit?.state === 'yes' && top.d.fit.from && top.d.fit.to) {
+    const h = (iso) => pad(+new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
+    up.push(`${nm(top)} kan passe kl. ${h(top.d.fit.from)}–${h(top.d.fit.to)}, minst tre timer på rad`);
+  } else if (top.d.fit?.state === 'maybe') down.push(`ingen steder har tre timer på rad som kan passe, ${nm(top)} er nærmest`);
   (best >= 50 ? up : down).push(best >= 50
     ? `${nm(top)} har ${best} % av timene innenfor grensene${when ? `, best ${when}` : ''}`
     : `beste sted, ${nm(top)}, har bare ${best} % av timene innenfor grensene`);
