@@ -463,3 +463,61 @@ test('dagskopien av oppsettet: hver natt fra kl. 02 UTC, med sjekksum per del, o
   assert.ok(!env.BACKUP.m.has('daily/2026-07-16/manifest.json'));
   assert.ok(env.BACKUP.m.has('daily/2026-08-25/manifest.json'));
 });
+
+test('et opphold lenger enn fire timer blir et hull som hentes etterpå, bit for bit, og fjernes når det er fylt', async () => {
+  const { collectFeed, fillGaps, CATCH_UP_S } = await import('../../src/harvest.js');
+  const db = await memoryD1();
+  await putStation(db, 'st-a', { name: 'A', kind: 'official', source_ref: 'elements:ST90001' });
+  await putFeed(db, 'f', { station: '*', format: 'elements', url: 'https://kilde-a.example.invalid/observations/v0.jsonld?sources=ST90001&referencetime=latest', enabled: 1, min_s: 600, keep_raw: 0 }, FORMATS);
+  const down = at - 9 * 3600;
+  await db.prepare('UPDATE feeds SET last_obs = ?, next_at = ?, fails = 7, last_error = ? WHERE id = ?').bind(down, at, 'svar 503', 'f').run();
+  const asked = [];
+  const fetcher = async (url) => {
+    const [a, b] = new URL(url).searchParams.get('referencetime').split('/').map((x) => Date.parse(x) / 1000);
+    asked.push([a, b]);
+    const data = [];
+    for (let t = Math.ceil(a / 600) * 600; t <= Math.min(b, at); t += 600) {
+      data.push({ sourceId: 'ST90001:0', referenceTime: new Date(t * 1000).toISOString(), observations: [{ elementId: 'wind_speed', value: 4, timeOffset: 'PT0H', timeResolution: 'PT10M' }] });
+    }
+    return data.length ? Response.json({ data }) : new Response('ingen', { status: 404 });
+  };
+  const feed = await db.prepare('SELECT * FROM feeds WHERE id = ?').bind('f').first();
+  const r = await collectFeed({ WX_DB: db }, feed, { fetcher, at });
+  assert.equal(r.kind, 'new');
+  assert.equal(asked[0][0], at - CATCH_UP_S);
+  const gap = JSON.parse((await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first()).v);
+  assert.deepEqual([gap.from, gap.to], [down, at - CATCH_UP_S + 600]);
+  // Vel fem timer igjen: én bit à fire timer per hull i hver kjøring, så resten i neste, så er hullet borte
+  const g1 = await fillGaps({ WX_DB: db }, { fetcher, at });
+  assert.equal(g1.length, 1);
+  assert.ok((await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first()));
+  const g2 = await fillGaps({ WX_DB: db }, { fetcher, at });
+  assert.equal(g2.length, 1);
+  assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first(), null);
+  // Hver tiende minutt fra oppholdet til nå er lagret, og timeverdiene for oppholdet er regnet ut
+  const n = (await db.prepare("SELECT COUNT(*) AS n FROM obs WHERE station = 'st-a' AND time >= ?").bind(down).first()).n;
+  assert.equal(n, (Math.floor(at / 600) * 600 - Math.ceil(down / 600) * 600) / 600 + 1);
+  const h = (await db.prepare("SELECT COUNT(*) AS n FROM obs_hour WHERE station = 'st-a' AND hour >= ? AND hour < ?").bind(down, at - CATCH_UP_S).first()).n;
+  assert.ok(h >= 4, `${h} timer`);
+  // Vanlig drift lager ikke noe hull
+  const f2 = await db.prepare('SELECT * FROM feeds WHERE id = ?').bind('f').first();
+  await collectFeed({ WX_DB: db }, { ...f2, next_at: f2.next_at }, { fetcher, at: f2.next_at });
+  assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first(), null);
+});
+
+test('et hull der kilden fortsatt feiler, prøves igjen senere og gis opp etter mange feil', async () => {
+  const { fillGaps } = await import('../../src/harvest.js');
+  const db = await memoryD1();
+  await putFeed(db, 'f', { station: '*', format: 'elements', url: 'https://kilde-a.example.invalid/observations/v0.jsonld?sources=ST90001&referencetime=latest', enabled: 1, min_s: 600, keep_raw: 0 }, FORMATS);
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('gap:f', ?)").bind(JSON.stringify({ from: at - 9 * 3600, to: at - 4 * 3600, errors: 0 })).run();
+  const fail = async () => new Response('nede', { status: 503 });
+  const r = await fillGaps({ WX_DB: db }, { fetcher: fail, at });
+  assert.equal(r.length, 1);
+  assert.equal(JSON.parse((await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first()).v).errors, 1);
+  for (let i = 0; i < 25; i++) await fillGaps({ WX_DB: db }, { fetcher: fail, at });
+  assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:f'").first(), null);
+  // Et hull for en kilde som ikke finnes lenger, fjernes uten kall
+  await db.prepare("INSERT INTO app_kv (k, v) VALUES ('gap:borte', ?)").bind(JSON.stringify({ from: at - 9 * 3600, to: at - 4 * 3600 })).run();
+  assert.deepEqual(await fillGaps({ WX_DB: db }, { fetcher: () => { throw new Error('ingen kall'); }, at }), []);
+  assert.equal(await db.prepare("SELECT v FROM app_kv WHERE k = 'gap:borte'").first(), null);
+});

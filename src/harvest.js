@@ -11,6 +11,7 @@ import { flagsFor, FLAGS_SQL } from './quality.js';
 import { authHeader, authUrl, authBody, authExtraHeaders, authSpecs } from './auth.js';
 import { kvConf } from './kvconf.js';
 import { registerConfig } from './sources.js';
+import { rollupHours } from './history.js';
 
 export const MAX_PER_RUN = 20;
 // Ny henting startes ikke etter RUN_BUDGET_MS i kjøringen. Reservasjonen varer CLAIM_S, lenger enn en henting kan ta.
@@ -40,6 +41,68 @@ export async function harvest(env, { fetcher = fetch, at = now() } = {}) {
     const result = await collectFeed(env, feed, { fetcher, at });
     if (result) out.push(result);
   }
+  if (Date.now() - started <= RUN_BUDGET_MS) out.push(...await fillGaps(env, { fetcher, at }));
+  return out;
+}
+
+// ---- Hull etter et opphold ----
+//
+// Er en kilde i formatet elements nede lenger enn CATCH_UP_S, tar den vanlige hentingen bare de siste CATCH_UP_S når
+// kilden er tilbake. Resten av oppholdet lagres som et hull i app_kv «gap:<feed>» ({ from, to, errors }) og hentes
+// etterpå, GAP_PER_RUN biter à CATCH_UP_S i hver kjøring, med samme adresse og nøkkel. Hull eldre enn GAP_MAX_S
+// hentes ikke. Bare målingene lagres: stasjonsstatus fra et gammelt svar skrives ikke. 1.1.2027 var den største kilden
+// nede i over sju timer.
+export const GAP_PER_RUN = 2;
+export const GAP_MAX_S = 3 * 86400;
+const GAP_MAX_ERRORS = 20;
+
+/** Lagrer hullet før den vanlige hentingen, når kilden var borte lenger enn den henter bakover. */
+export async function noteGap(db, feed, result, at) {
+  if (result?.kind === 'error' || !Number.isFinite(feed.last_obs) || !feed.last_obs) return null;
+  if (!/[?&]referencetime=latest(&|$)/.test(feed.url || '')) return null;
+  if (at - feed.last_obs <= CATCH_UP_S) return null;
+  const gap = { from: Math.max(feed.last_obs, at - GAP_MAX_S), to: at - CATCH_UP_S + 600, errors: 0 };
+  if (gap.to <= gap.from) return null;
+  await db.prepare('INSERT INTO app_kv (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2').bind(`gap:${feed.id}`, JSON.stringify(gap)).run();
+  return gap;
+}
+
+/** Henter biter av hullene som står igjen. Gir én rad per bit som ble forsøkt. */
+export async function fillGaps(env, { fetcher = fetch, at = now(), max = GAP_PER_RUN } = {}) {
+  const db = env.WX_DB;
+  const { results } = await db.prepare("SELECT k, v FROM app_kv WHERE k LIKE 'gap:%' ORDER BY k LIMIT 20").all();
+  const out = [];
+  for (const { k, v } of results) {
+    if (out.length >= max) break;
+    const id = k.slice(4);
+    let gap;
+    try { gap = JSON.parse(v); } catch { gap = null; }
+    const feed = await db.prepare(`SELECT f.*, s.tz FROM feeds f LEFT JOIN stations s ON s.id = f.station
+      WHERE f.id = ?1 AND f.enabled = 1 AND f.pause_until BETWEEN 0 AND ?2 AND ${STATION_ON('f', '?2')}`).bind(id, at).first();
+    if (!gap || !feed || !(gap.to > gap.from) || at - gap.to > GAP_MAX_S || (gap.errors || 0) >= GAP_MAX_ERRORS) {
+      await db.prepare('DELETE FROM app_kv WHERE k = ?').bind(k).run();
+      continue;
+    }
+    const from = Math.max(gap.from, at - GAP_MAX_S), to = Math.min(gap.to, from + CATCH_UP_S);
+    let r;
+    try {
+      r = await harvestOne(env, { ...feed, etag: null, last_modified: null, last_obs: null, keep_raw: 0 }, fetcher, at, { window: [from - 600, to] });
+    } catch (e) {
+      r = { kind: 'error', status: 0, error: e?.message || 'feil' };
+    }
+    const error = r.kind === 'error' && r.status !== 404;
+    if (error) {
+      await db.prepare('UPDATE app_kv SET v = ? WHERE k = ?').bind(JSON.stringify({ ...gap, errors: (gap.errors || 0) + 1 }), k).run();
+    } else {
+      if (r.rows) await rollupHours(db, from - 600, to);
+      if (to >= gap.to) await db.prepare('DELETE FROM app_kv WHERE k = ?').bind(k).run();
+      else await db.prepare('UPDATE app_kv SET v = ? WHERE k = ?').bind(JSON.stringify({ ...gap, from: to }), k).run();
+    }
+    console.log(JSON.stringify({ job: 'gap', feed: id, kind: r.kind, status: r.status ?? null, rows: r.rows ?? 0 }));
+    out.push({ feed: id, gap: true, kind: r.kind, status: r.status ?? null, rows: r.rows ?? 0 });
+    // En kilde som fortsatt feiler, får ikke flere forsøk i samme kjøring
+    if (error) break;
+  }
   return out;
 }
 
@@ -59,6 +122,7 @@ export async function collectFeed(env, feed, { fetcher = fetch, at = now(), manu
     result = { kind: 'error', status: 0, error: e?.message || 'feil' };
   }
   const next = plan(feed, result, at);
+  await noteGap(db, feed, result, at).catch(() => null);
   await db.prepare(`UPDATE feeds SET claim_until = 0, next_at = ?, period_s = ?, last_obs = ?, misses = ?, fails = ?, last_at = ?,
                       last_status = ?, last_error = ?, etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified)
                     WHERE id = ? AND claim_until = ?`)
@@ -101,10 +165,16 @@ export const CATCH_UP_S = 4 * 3600;
  * med når kilden er oppe igjen (1.1.2027 var den største kilden nede i over sju timer). Ble svaret for stort sist,
  * brukes det vanlige vinduet.
  */
-export function requestUrl(feed, at, id = feed.format) {
+export function requestUrl(feed, at, id = feed.format, window = null) {
   if (id !== 'elements' || !/[?&]referencetime=latest(&|$)/.test(feed.url)) return feed.url;
   const u = new URL(feed.url);
   const iso = (t) => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
+  // Et hull som hentes etterpå (fillGaps): akkurat det tidsrommet
+  if (window) {
+    u.searchParams.set('referencetime', `${iso(window[0])}/${iso(window[1])}`);
+    u.searchParams.delete('maxage');
+    return u.href;
+  }
   // 40 minutter dekker sene 10-minuttersverdier. Timeverdier trenger to timer.
   let back = (feed.min_s || 0) >= 3600 ? 7200 : 2400;
   if (Number.isFinite(feed.last_obs) && feed.last_obs > 0 && feed.last_error !== 'for stor') {
@@ -136,7 +206,7 @@ export async function readLimited(res, max) {
   return out.buffer;
 }
 
-export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}) {
+export async function harvestOne(env, feed, fetcher, at, { dryRun = false, window = null } = {}) {
   // feed.format kan være en eldre id mens databasen byttes over. source_ref bruker alltid id-en som står på kilden.
   const id = formatId(feed.format, await formatAlias(env.WX_DB));
   const format = id && FORMATS[id];
@@ -150,7 +220,7 @@ export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}
   if (auth) headers.Authorization = auth;
   Object.assign(headers, authExtraHeaders(env, feed, specs));
 
-  let target = authUrl(env, { ...feed, url: requestUrl(feed, at, id) }, specs);
+  let target = authUrl(env, { ...feed, url: requestUrl(feed, at, id, window) }, specs);
   const init = { headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) };
   if (format.request) {
     // Formater som spør med POST: nøkkelen havner bare i kroppen til kallet, aldri i adressen, databasen eller loggene
@@ -188,7 +258,7 @@ export async function harvestOne(env, feed, fetcher, at, { dryRun = false } = {}
   if (parsed.stations && feed.station === ALL_STATIONS && !dryRun) await registerStations(env.WX_DB, feed.format, parsed.stations, feed.source);
   if (format.multi && feed.station === ALL_STATIONS) {
     rows = await mapRefs(env.WX_DB, feed.format, rows, at);
-    if (!dryRun) await storeStatus(env.WX_DB, feed.format, parsed, rows);
+    if (!dryRun && !window) await storeStatus(env.WX_DB, feed.format, parsed, rows);
   } else if (format.multi) {
     // Egen kilde for én stasjon: bare målingene som hører til stasjonen (source_ref), så et svar med flere stasjoner
     // aldri havner på feil stasjon. Uten source_ref godtas bare svar med én stasjon.

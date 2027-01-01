@@ -86,6 +86,9 @@ så en kilde kan alltid se hvilket domene hentingen kommer fra. Mange åpne kild
 
 ## Drift
 
+- **Opphold hos en kilde** (`src/harvest.js`): kilder i formatet `elements` spør fra siste måling, høyst fire timer
+  bakover (`CATCH_UP_S`). Var kilden borte lenger, lagres resten som et hull i `app_kv` `gap:<feed>`, og innsamleren
+  henter det etterpå, fire timer om gangen (`fillGaps`, høyst to biter per minutt, hull eldre enn tre døgn hentes ikke).
 - **Jobbene** (`scheduled` i `src/index.js`): innsamleren hvert minutt, timeverdiene 2 over hver time, kontrollen 13
   over, nye åpne stasjoner hvert femte minutt, historikk bakover (`backfill` hvert andre minutt og `backfill-archive` hvert femte, etter `app_kv` `backfill`), tynning én gang i døgnet og
   sikkerhetskopien ukentlig, og med en gang når tabellene som kopieres (`PLAN` i `src/backup.js`) er endret.
