@@ -17,6 +17,9 @@ Rapporten kan skrives på norsk eller engelsk.
 - Actions er låst til commit-SHA (påkrevd i organisasjonen) og oppdateres månedlig av Dependabot, med en ventetid på
   7 dager (30 for hovedversjoner). Patch- og minor-oppdateringer av Actions merges automatisk når alle påkrevde
   sjekker er grønne (`dependabot-automerge.yml`). Andre oppdateringer merges for hånd.
+- `npm install` velger bare versjoner som har vært ute i minst 7 dager, også for underavhengigheter
+  (`min-release-age` i `.npmrc`, fra npm 11.10). Sikkerhetsoppdateringer fra Dependabot venter ikke. Haster en
+  rettelse som legges inn for hånd, unntas bare den pakken, med `--min-release-age-exclude=<pakke>` (fra npm 11.17).
 - Arbeidsflyter har bare lesetilgang som standard, og jobber ber om mer bare når de trenger det.
   `persist-credentials: false` på hver checkout.
 - Ingen arbeidsflyt bruker `pull_request_target`, som GitHub blokkerer i offentlige repoer. Automatisk merge av
