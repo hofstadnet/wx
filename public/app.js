@@ -1525,8 +1525,8 @@ async function main() {
     for (const a of [$('#home-link'), $('#login-home'), $('#foot-home')]) { a.href = `https://${location.hostname.replace(/^wx\./, '')}/`; a.hidden = false; }
     // Den felles statussiden for alle sidene
     const sl = $('#hub-status-link'); sl.href = `https://${location.hostname.replace(/^wx\./, 'status.')}/`; sl.hidden = false;
-    // Den felles personvernsiden på hovedsiden, avsnittet om Været
-    for (const a of [$('#privacy-link'), $('#foot-privacy'), $('#app-privacy')]) { a.href = `https://${location.hostname.replace(/^wx\./, '')}/personvern/#vaeret`; a.hidden = false; }
+    // Personvernsiden til appen (app.hofstad.net/personvern/), avsnittet om Været. Den gjelder også wx.hofstad.net.
+    for (const a of [$('#privacy-link'), $('#foot-privacy'), $('#app-privacy')]) { a.href = `https://${location.hostname.replace(/^(wx|app)\./, 'app.')}/personvern/#vaeret`; a.hidden = false; }
   }
   let out = false;
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.
