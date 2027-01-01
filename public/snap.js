@@ -227,59 +227,107 @@ export function wrapText(g, text, w) {
 }
 
 /**
- * Bildet som deles: en linje med tittel over, så innholdet (lerret), og under det tegnforklaringen
- * ([{ color, label }]), en merknad og krediteringen, og adressen til siden. Bredden er innholdets.
+ * Bildet som deles. Innholdet får plassen: ingen adresse, og bare det som ikke står i bildet fra før.
+ * over (standard, for kart, foto og 3D): bildet er like stort som innholdet, og tittel og undertittel står lite oppå
+ * øverst til venstre, tegnforklaringen ([{ color, label }]) nederst til venstre og krediteringen nederst til høyre,
+ * på en halvgjennomsiktig flate. Uten tittel står undertittelen sammen med krediteringen.
+ * over: false (for grafer og tegninger, der tekst oppå ville dekke tall): én smal linje under innholdet med
+ * tegnforklaringen, tittel og undertittel til venstre og krediteringen til høyre.
+ * Alle bildene i en GIF får samme høyde når de har like mye tekst, så tegningen står stille.
  */
-export function framed(content, { title = '', sub = '', legend = [], note = '', credit = '', scale = 1 } = {}) {
+export function framed(content, { title = '', sub = '', legend = [], credit = '', scale = 1, over = true } = {}) {
   const p = palette();
-  const W = content.width, pad = 14 * scale, inner = W - 2 * pad;
+  const W = content.width, H = content.height, s = scale, pad = 8 * s, gap = 6 * s;
   const probe = document.createElement('canvas').getContext('2d');
-  const lines = [];
-  const add = (text, font, color) => {
-    if (!text) return;
-    probe.font = font;
-    for (const t of wrapText(probe, text, inner)) lines.push({ t, font, color, h: parseFloat(font.split(' ')[1]) * 1.35 });
-  };
-  const head = [];
-  probe.font = fontOf(700, 17 * scale, 'display');
-  for (const t of wrapText(probe, title, inner)) head.push({ t, font: probe.font, color: p.ink, h: 17 * scale * 1.35 });
-  probe.font = fontOf(500, 13 * scale);
-  for (const t of wrapText(probe, sub, inner)) head.push({ t, font: probe.font, color: p.soft, h: 13 * scale * 1.35 });
-  add(note, fontOf(500, 12 * scale), p.ink);
-  add(credit, fontOf(400, 11 * scale), p.soft);
-  // Tegnforklaringen: fargefelt med tekst, brutt i rader
-  const sw = 14 * scale, lgFont = fontOf(500, 12 * scale), rows = [];
-  probe.font = lgFont;
-  let row = [], x = 0;
-  for (const it of legend) {
-    const w = sw + 4 * scale + probe.measureText(it.label).width + 12 * scale;
-    if (row.length && x + w > inner) { rows.push(row); row = []; x = 0; }
-    row.push({ ...it, x }); x += w;
-  }
-  if (row.length) rows.push(row);
-  const rowH = 20 * scale;
-  const headH = head.reduce((a, l) => a + l.h, 0) + (head.length ? pad * 1.2 : 0);
-  const footH = pad + rows.length * rowH + lines.reduce((a, l) => a + l.h, 0) + 16 * scale + pad * 0.8;
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = Math.round(headH + content.height + footH);
-  const g = cv.getContext('2d');
-  g.fillStyle = p.bg; g.fillRect(0, 0, cv.width, cv.height);
-  g.textBaseline = 'middle';
-  let y = head.length ? pad * 0.7 : 0;
-  for (const l of head) { g.font = l.font; g.fillStyle = l.color; g.fillText(l.t, pad, y + l.h / 2); y += l.h; }
-  y = headH;
-  g.drawImage(content, 0, y);
-  y += content.height + pad;
-  for (const r of rows) {
-    for (const it of r) {
-      g.fillStyle = it.color; g.fillRect(pad + it.x, y + (rowH - sw) / 2, sw, sw);
-      g.font = lgFont; g.fillStyle = p.ink; g.fillText(it.label, pad + it.x + sw + 4 * scale, y + rowH / 2);
+  const head = [title, sub].filter(Boolean).join(' · ');
+  const font = { head: fontOf(600, 11 * s, 'display'), lg: fontOf(500, 10 * s), cr: fontOf(400, 9 * s) };
+  const lh = { head: 11 * s * 1.3, lg: 14 * s, cr: 9 * s * 1.3 };
+  const sw = 9 * s;
+  // Tegnforklaringen brutt i rader innenfor bredden w
+  const legendRows = (w) => {
+    probe.font = font.lg;
+    const rows = [];
+    let row = [], x = 0, width = 0;
+    for (const it of legend) {
+      const iw = sw + 3 * s + probe.measureText(it.label).width;
+      if (row.length && x + iw > w) { rows.push(row); width = Math.max(width, x - 8 * s); row = []; x = 0; }
+      row.push({ ...it, x }); x += iw + 8 * s;
     }
-    y += rowH;
+    if (row.length) { rows.push(row); width = Math.max(width, x - 8 * s); }
+    return { rows, width: Math.min(w, width) };
+  };
+  const lines = (t, f, w) => { if (!t) return []; probe.font = f; return wrapText(probe, t, w); };
+  const drawLegend = (g, rows, x, y) => {
+    for (const r of rows) {
+      for (const it of r) {
+        g.fillStyle = it.color; g.fillRect(x + it.x, y + (lh.lg - sw) / 2, sw, sw);
+        g.font = font.lg; g.fillStyle = p.ink; g.textAlign = 'left'; g.fillText(it.label, x + it.x + sw + 3 * s, y + lh.lg / 2);
+      }
+      y += lh.lg;
+    }
+  };
+  const cv = document.createElement('canvas');
+  const g0 = () => { const g = cv.getContext('2d'); g.textBaseline = 'middle'; return g; };
+
+  if (!over) {
+    // Én smal linje under: tegnforklaring og tittel til venstre, kreditering til høyre (brytes bare når det ikke får plass)
+    const inner = W - 2 * pad;
+    const crLines = lines(credit, font.cr, inner * 0.45);
+    probe.font = font.cr;
+    const crW = Math.max(0, ...crLines.map((t) => probe.measureText(t).width));
+    const left = inner - (crW ? crW + 12 * s : 0);
+    const lg = legendRows(left);
+    const hd = lines(head, font.head, left);
+    const hL = Math.max(lg.rows.length * lh.lg + hd.length * lh.head, crLines.length * lh.cr);
+    const footH = hL ? Math.round(hL + 2 * gap) : 0;
+    cv.width = W; cv.height = H + footH;
+    const g = g0();
+    g.fillStyle = p.bg; g.fillRect(0, 0, W, cv.height);
+    g.drawImage(content, 0, 0);
+    let y = H + gap;
+    drawLegend(g, lg.rows, pad, y); y += lg.rows.length * lh.lg;
+    for (const t of hd) { g.font = font.head; g.fillStyle = p.ink; g.textAlign = 'left'; g.fillText(t, pad, y + lh.head / 2); y += lh.head; }
+    let cy = H + footH - gap - crLines.length * lh.cr;
+    for (const t of crLines) { g.font = font.cr; g.fillStyle = p.soft; g.textAlign = 'right'; g.fillText(t, W - pad, cy + lh.cr / 2); cy += lh.cr; }
+    return cv;
   }
-  for (const l of lines) { g.font = l.font; g.fillStyle = l.color; g.fillText(l.t, pad, y + l.h / 2); y += l.h; }
-  g.font = fontOf(700, 12 * scale, 'display'); g.fillStyle = p.soft; g.textAlign = 'right';
-  g.fillText(location.host, W - pad, y + 8 * scale);
+
+  // Oppå bildet: små flater i hjørnene
+  cv.width = W; cv.height = H;
+  const g = g0();
+  g.drawImage(content, 0, 0);
+  const box = (x, y, w, h) => {
+    g.save(); g.globalAlpha = 0.78; g.fillStyle = p.bg;
+    g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, 4 * s); else g.rect(x, y, w, h); g.fill();
+    g.restore();
+  };
+  const bp = 5 * s; // luft inne i flatene
+  const maxW = W - 2 * pad - 2 * bp;
+  const topText = title ? head : '';
+  const hd = lines(topText, font.head, maxW).slice(0, 2);
+  if (hd.length) {
+    probe.font = font.head;
+    const w = Math.max(...hd.map((t) => probe.measureText(t).width));
+    box(pad, pad, w + 2 * bp, hd.length * lh.head + 2 * bp * 0.6);
+    let y = pad + bp * 0.6;
+    for (const t of hd) { g.font = font.head; g.fillStyle = p.ink; g.textAlign = 'left'; g.fillText(t, pad + bp, y + lh.head / 2); y += lh.head; }
+  }
+  const crText = [title ? '' : sub, credit].filter(Boolean).join(' · ');
+  const crLines = lines(crText, font.cr, legend.length ? maxW * 0.5 : maxW);
+  probe.font = font.cr;
+  const crW = Math.max(0, ...crLines.map((t) => probe.measureText(t).width));
+  if (crLines.length) {
+    const h = crLines.length * lh.cr + 2 * bp * 0.5;
+    box(W - pad - crW - 2 * bp, H - pad - h, crW + 2 * bp, h);
+    let y = H - pad - h + bp * 0.5;
+    for (const t of crLines) { g.font = font.cr; g.fillStyle = p.ink; g.textAlign = 'right'; g.fillText(t, W - pad - bp, y + lh.cr / 2); y += lh.cr; }
+  }
+  if (legend.length) {
+    const lg = legendRows(maxW - (crW ? crW + 2 * bp + gap : 0));
+    const h = lg.rows.length * lh.lg + bp;
+    box(pad, H - pad - h, lg.width + 2 * bp, h);
+    drawLegend(g, lg.rows, pad + bp, H - pad - h + bp / 2);
+  }
   return cv;
 }
 

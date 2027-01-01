@@ -450,9 +450,9 @@ async function snapHour(h, scale) {
       title: $('#snd-title').textContent,
       sub: `${dayName(t.date, today)} kl. ${pad2(t.hour)} · ${modelLabel(d.model)}`,
       legend,
-      note: `Kl. ${pad2(t.hour - 1 < 0 ? 23 : t.hour - 1)}–${pad2(t.hour)}: ${summary(h)} ${layersText(h)} Modell, ikke måling: se på målingene og vurder selv.`,
-      credit: $('#snd-foot').textContent,
+      credit: modelInfo().credit || '',
       scale,
+      over: false,
     });
   } finally { stage.remove(); }
 }

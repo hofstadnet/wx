@@ -1185,7 +1185,7 @@ function toggleLegend(open = $('#lg-box').hidden) {
   if (open) renderLegend().then(() => $('#lg-close').focus()); else $('#lg-btn').focus();
 }
 // --- Del kartet som bilde eller GIF (public/snap.js) ---
-// Bildet er det kartet viser nå, med tittel, tid, tegnforklaring og kreditering, så det kan sendes til folk uten
+// Bildet er det kartet viser nå, med tittel, tid, tegnforklaring og kreditering lite oppå, så det kan sendes til folk uten
 // innlogging. Stasjoner som ikke alle med tilgang ser, er ikke med (map.js merker dem). GIF-en går gjennom timene i
 // termikk- eller varselpanelet.
 const hh = (h) => String(h).padStart(2, '0');
@@ -1231,10 +1231,8 @@ async function snapFrame(scale) {
   const title = mode === 'thermal' ? `${overlay.info?.title || 'Termikk'} · ${pressedText('#ov-days')} kl. ${hh(overlay.hour)}`
     : mode === 'fc' ? `Varsel ${modelLabel(fcModel())}${fcView.field ? ` · ${pressedText('#fc-fields')}` : ''} · ${pressedText('#fc-days')} kl. ${hh(fcView.hour)}`
       : `${mode === 'temp' ? 'Temperatur' : 'Vind'} målt ${now}`;
-  const note = [mode === 'thermal' || mode === 'fc' ? 'Modell, ikke måling: se på målingene og vurder selv.' : 'Snitt (kast) i m/s ved stasjonene.',
-    m.snapSkipped() ? 'Private stasjoner er ikke med.' : ''].filter(Boolean).join(' ');
   const { framed } = await import('./snap.js');
-  return framed(cv, { title, sub: `Været ${await snapPlace()}${mode === 'thermal' || mode === 'fc' ? ` · laget ${now}` : ''}`, legend: snapLegend(mode), note, credit: m.snapCredit(), scale });
+  return framed(cv, { title, sub: `${await snapPlace()}${mode === 'thermal' || mode === 'fc' ? ` · laget ${now}` : ''}`, legend: snapLegend(mode), credit: m.snapCredit(), scale });
 }
 /** Timene i panelet for termikk eller varsel, eller null når kartet ikke har noe tidsforløp. */
 function snapHours() {
