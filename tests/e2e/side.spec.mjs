@@ -351,6 +351,8 @@ test('fremover: sammendrag, rutenett og timene for stedet som velges', async ({ 
   await expect(on.locator('.ol-h')).toHaveCount(9);
   await expect(on.locator('.ol-h.h-yes')).toHaveCount(3);
   await expect(on.locator('.ol-h.h-yes').first()).toHaveAttribute('title', /11–12: kan passe, 3,0 m\/s fra SV/);
+  // Rutenettet får plass uten sideveis rulling på mobil (i drift ga en negativ marg en rullefelt under rutene)
+  expect(await page.locator('.ol-grid-wrap').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   // Områdevalget og varselet er lukket til de trengs
   await expect(page.locator('#ol-area-box')).toBeHidden();
   await expect(page.locator('#ol-alert')).toBeHidden();
