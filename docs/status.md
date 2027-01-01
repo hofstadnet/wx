@@ -60,7 +60,10 @@ adresser eller feiltekst.
 - `detail.backfill` (wx) er hentingen bakover per del (`series` og `archive`, fra backfill-tabellen): perioder ferdige av
   alle (gitt opp etter 5 forsøk regnes som ferdig), `per_day` målt mot en telling i `app_kv` `status:backfill` som byttes
   hvert døgn, og omtrent rader og byte per periode (dager × 24 timeverdier, byte per rad fra databasen). Status bruker
-  det i prognosen for størrelse og kostnad. Ingen stasjoner eller kilder.
+  det i prognosen for størrelse og kostnad. Ingen stasjoner eller kilder. `job` (valgfri) er id-en på den faste jobben
+  som gjør hentingen (`backfill`, `backfill-archive`).
+- «Henter nå» på statussiden: jobbene som henter data, har `fetch: true` og et kort navn i `label` (høyst 40 tegn,
+  `FETCH_JOBS` i `src/status.js`). Navnet sier hva som hentes (Målinger, Værvarsler, Webkamerabilder), aldri fra hvem.
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations
   (`contracts.json`) melder fra når de ikke er like. Eksemplene i skjemaet sjekkes her og mot mottaket i statussiden.

@@ -371,17 +371,24 @@ export async function detail(db, s, { at = nowS(), owner = '' } = {}) {
     size_days: s.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, db_bytes: int0(d.dbBytes), rows: int0(d.obs) })),
     harvest_days: s.harvest.days.filter((d) => d.day >= from).slice(-31).map((d) => ({ day: d.day, runs: d.n || 0, new: d.new || 0, errors: d.errors || 0 })),
     // every_h: grensen i JOBS, så Status selv ser når en jobb har stoppet (Alarmer i Status)
-    jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), every_h: j.hours <= 26 ? j.hours : null, error: j.error ? cleanError(j.error) : null })),
+    jobs: s.jobs.slice(0, 40).map((j) => ({ id: j.id, state: j.state, last_at: iso(j.at), ok_at: iso(j.ok), ms: ms0(j.ms), n: int0(j.info?.n), every_h: j.hours <= 26 ? j.hours : null, error: j.error ? cleanError(j.error) : null, ...fetchOf(j.id) })),
     events,
   };
 }
+
+// Jobbene som henter data, med et kort navn til «Henter nå» på statussiden. Navnene sier hva som hentes, aldri fra hvem.
+export const FETCH_JOBS = {
+  harvest: 'Målinger', model: 'Modellvær', discover: 'Nye stasjoner', backfill: 'Timeverdier bakover', 'backfill-archive': 'Målinger bakover',
+  cameras: 'Kameralister', 'camera-archive': 'Webkamerabilder', 'fc-collect': 'Værvarsler', 'fc-grid': 'Varselkart',
+};
+const fetchOf = (id) => (FETCH_JOBS[id] ? { fetch: true, label: FETCH_JOBS[id] } : {});
 
 // Henting bakover per del (backfill-tabellen): hvor mange perioder som er ferdige av alle, hvor mange som blir ferdige
 // per døgn, og omtrent hvor mye hver periode legger til, så Status kan regne prognosen for størrelse og kostnad. En
 // periode som er gitt opp (tries >= 5), regnes som ferdig fordi den ikke hentes mer. Ingen kilder eller stasjoner ut.
 const BACKFILL_PARTS = [
-  { id: 'series', label: 'Timeverdier bakover', from: 'elements:', to: 'elements;' },
-  { id: 'archive', label: 'Målinger bakover', from: 'measurements:', to: 'measurements;' },
+  { id: 'series', label: 'Timeverdier bakover', from: 'elements:', to: 'elements;', job: 'backfill' },
+  { id: 'archive', label: 'Målinger bakover', from: 'measurements:', to: 'measurements;', job: 'backfill-archive' },
 ];
 const BACKFILL_KV = 'status:backfill';
 /** Tempoet måles mot en lagret telling som byttes ut når den er minst et døgn gammel; før 6 timer brukes forrige tempo. */
@@ -409,7 +416,7 @@ export async function backfillProgress(db, { at = nowS(), bytesPerRow = null } =
   return parts.map((p) => {
     // Hver periode fylles som timeverdier (én rad per time og stasjon)
     const rowsPer = Number.isFinite(p.days) ? Math.round(p.days * 24) : null;
-    return { id: p.id, label: p.label, done: p.done, total: p.total, per_day: per_day[p.id] ?? null,
+    return { id: p.id, label: p.label, job: p.job, done: p.done, total: p.total, per_day: per_day[p.id] ?? null,
       rows_per_unit: rowsPer, bytes_per_unit: rowsPer != null && bytesPerRow ? Math.round(rowsPer * bytesPerRow) : null, store: 'd1' };
   });
 }
@@ -427,7 +434,7 @@ export function fcJobs(list) {
   const t = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null);
   return list.filter((j) => j && /^fc-[a-z0-9-]{1,27}$/.test(j.id) && ['ok', 'failed', 'late', 'never'].includes(j.state)).slice(0, 20)
     .map((j) => ({ id: j.id, state: j.state, last_at: t(j.last_at), ok_at: t(j.ok_at), ms: null, n: null,
-      every_h: Number.isFinite(j.every_h) && j.every_h > 0 ? j.every_h : null, error: ['tidsfrist', 'feil'].includes(j.error) ? j.error : null }));
+      every_h: Number.isFinite(j.every_h) && j.every_h > 0 ? j.every_h : null, error: ['tidsfrist', 'feil'].includes(j.error) ? j.error : null, ...fetchOf(j.id) }));
 }
 
 export async function snapshot(db, { version = null, at = nowS(), owner = '', fc = [] } = {}) {
