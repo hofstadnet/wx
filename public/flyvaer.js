@@ -10,7 +10,7 @@ import { setupAlert, alertChanged } from './push.js';
 import { setCanLearn } from './learn.js';
 import { accuracySection } from './accuracy.js';
 
-const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørketid: for lite lys til å fly', past: 'timene med dagslys har vært' };
+const REASON = { wind: 'for mye vind', gust: 'kast', rain: 'nedbør', base: 'lav skybase', dir: 'vind utenfor sektoren', unknown: 'varselet mangler kast, nedbør eller skybase', dark: 'mørkt: sola står mer enn 6° under horisonten hele dagen', past: 'timene med dagslys har vært' };
 const dayName = (date, today) => {
   const d = new Date(`${date}T12:00:00Z`);
   if (today === date) return 'I dag';
@@ -270,7 +270,7 @@ function render() {
   title.hidden = !rows.length;
   $('#ol-list').replaceChildren(...rows.map((x) => { const li = siteRow(x.s, x.d); if (x.s.station === focus) li.classList.add('on'); return li; }));
   const l = data.limits || {};
-  $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys, vind fra en flybar sektor (gul teller halvt${l.LIGHT_MS ? `, og svak vind til og med ${String(l.LIGHT_MS).replace('.', ',')} m/s fra en annen kant teller også halvt` : ''}), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s (opp til ${l.GUST_HARD ?? 10} teller halvt) og høyst ${l.GUST_SPREAD ?? 6} over snittet, under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
+  $('#ol-foot').textContent = `Innenfor grensene: hele timen i dagslys (sola høyst 6° under horisonten, som grensen for «natt» i lufttrafikkreglene: paraglidere flyr ikke om natta uten at sikkerhetssystemet åpner for det, BSL D 4-7 § 7 a), vind fra en flybar sektor (gul teller halvt${l.LIGHT_MS ? `, og svak vind til og med ${String(l.LIGHT_MS).replace('.', ',')} m/s fra en annen kant teller også halvt` : ''}), høyst ${l.WIND_MAX} m/s, kast høyst ${l.GUST_MAX} m/s (opp til ${l.GUST_HARD ?? 10} teller halvt) og høyst ${l.GUST_SPREAD ?? 6} over snittet, under ${String(l.RAIN_MM ?? 0.2).replace('.', ',')} mm nedbør i timen, og skybase minst ${l.BASE_MARGIN} m over startstedet. Mangler varselet noe av dette, teller timen som utenfor. Tallet er snittet av andelen slike timer i hver modell. Vind i høyden, byger, ustabilitet og ising er ikke med. Regnet ut ${new Date(data.generated).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} ${fromText()}.`;
   $('#ol-status').textContent = !rows.length ? 'Ingen startsteder med sektorer har varsel for denne dagen.' : staleText(data, chosen, today);
   showDaytext(chosen, today, rows.length);
 }
