@@ -85,7 +85,7 @@ test('viewerFrom tar bare eier eller rettighetene, og ugyldige kall stoppes', as
 
 test('kamerabildet via RPC følger den samme tilgangen', async () => {
   const db = await setup();
-  const fetcher = async () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]), { headers: { 'Content-Type': 'image/jpeg' } });
+  const fetcher = async () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9]), { headers: { 'Content-Type': 'image/jpeg' } });
   const env = { WX_DB: db, USER_AGENT: 'wx-test' };
   assert.equal(await cameraImage(env, 'kam-1', { owner: viewerFrom({ rights: [] }), fetcher }), null);
   assert.equal((await cameraImage(env, 'kam-1', { owner: viewerFrom({ rights: ['private'] }), fetcher })).status, 200);

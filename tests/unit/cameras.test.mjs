@@ -9,7 +9,11 @@ import { cameraImage, toCamera, cameraArchiveJob, cameraShots, cameraShot, canSh
 import { memoryD1 } from './helpers.mjs';
 import { updateCollection } from '../../src/collection.js';
 
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
+// Den minste JPEG-en vasken godtar (src/metaclean.js): start, JFIF, ett skann og slutt. jpegWith legger bytene inn i
+// bildedataene, så bildene blir ulike også etter vasken (bytes etter slutten tas bort).
+const jpegWith = (...data) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
+  0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, ...data, 0xff, 0xd9]);
+const JPEG = jpegWith();
 
 async function setup() {
   const db = await memoryD1();
@@ -130,6 +134,17 @@ test('kamerakartet: bare https med {lat} og {lon}, ellers av', async () => {
     assert.equal(m.enabled, on, JSON.stringify(conf));
     if (on) assert.deepEqual(m, { enabled: true, url: 'https://kart.example.invalid/k?{lat},{lon},11', label: 'Webkameraer i nærheten', credit: 'Kartkilden', credit_url: null });
   }
+});
+
+test('kamerabildet vises uten metadata fra kameraet (produsent, modell, serienummer, tidspunkt, posisjon)', async () => {
+  const db = await setup();
+  await db.prepare("UPDATE cameras SET mode = 'image', no_cache = 1 WHERE id = 'kam-1'").run();
+  const src = readFileSync(new URL('../fixtures/metaclean/test.jpg', import.meta.url));
+  const r = await cameraImage({ WX_DB: db }, 'kam-1', { owner: true, fetcher: async () => new Response(src, { headers: { 'Content-Type': 'image/jpeg' } }) });
+  assert.equal(r.status, 200);
+  const b = Buffer.from(await r.arrayBuffer());
+  assert.ok(src.includes('SERIE12345'));
+  for (const x of ['SERIE12345', 'Testkamera', 'Testprodusent', 'Test Fotograf', '2026:06:01']) assert.ok(!b.includes(x), x);
 });
 
 test('no_cache: bildet går rett gjennom uten hurtiglager', async () => {
@@ -347,7 +362,7 @@ test('tidslinja: lagrer nye bilder, hopper over like, sletter gamle og følger s
   const fetcher = async (url) => {
     n++;
     const lm = new Date(t0 - 60e3).toUTCString();
-    return new Response(new Uint8Array([...JPEG, url.length % 7]), { headers: { 'Content-Type': 'image/jpeg', 'Last-Modified': lm } });
+    return new Response(jpegWith(url.length % 7), { headers: { 'Content-Type': 'image/jpeg', 'Last-Modified': lm } });
   };
   const env = { WX_DB: db, RAW };
   assert.deepEqual(await cameraArchiveJob(env, { fetcher, now: t0 }), { saved: 2, removed: 0 });
@@ -411,7 +426,7 @@ test('tidslinja tåler mange kameraer og objekter: 31 kameraer på tur, feiing f
   assert.equal((await cameraShots(env, 'syn-0', { now: t0 })).shots.length, 0);
   assert.equal(await cameraShot(env, 'syn-0', String(t0 - 25 * 3600e3), { now: t0 }), null);
   let n = 0;
-  const fetcher = async (u) => { n++; return new Response(new Uint8Array([...JPEG, n % 251, (n >> 8) % 251]), { headers: { 'Content-Type': 'image/jpeg' } }); };
+  const fetcher = async (u) => { n++; return new Response(jpegWith(n % 251, (n >> 8) % 251), { headers: { 'Content-Type': 'image/jpeg' } }); };
   const r1 = await cameraArchiveJob(env, { fetcher, now: t0 });
   assert.equal(r1.saved, 30, 'høyst 30 per kjøring');
   // Neste kjøring tar kameraet som ventet

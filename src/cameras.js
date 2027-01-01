@@ -26,6 +26,7 @@
 import { VISIBLE, viewerOf, visArgs, shareOk } from './viewer.js';
 import { ensureSchema } from './schema.js';
 import { CAMERA_READY, paused, plan, retryAfter } from './schedule.js';
+import { cleanImage } from './metaclean.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WEB = (u) => typeof u === 'string' && /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/|$)/i.test(u);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -243,12 +244,15 @@ async function readImage(r) {
   if (!r.ok || !(TYPES.test(type) || LOOSE.test(type)) || len > MAX_BYTES) { await r.body?.cancel(); return null; }
   const body = await r.arrayBuffer();
   if (body.byteLength > MAX_BYTES || !body.byteLength) return null;
-  const real = sniff(body);
-  if (!real) return null;
+  // Vasket for metadata før bildet lagres, vises eller vurderes: kamera, serienummer, tidspunkt, posisjon og
+  // kommentarer fra kameraet følger ikke med (src/metaclean.js)
+  const clean = sniff(body) ? cleanImage(body) : null;
+  if (!clean) return null;
+  const real = clean.type;
   const lm = Date.parse(r.headers.get('Last-Modified') || '');
   const tag = r.headers.get('ETag');
   const etag = tag && /^(?:W\/)?"[!#-~]{0,250}"$/.test(tag) ? tag : null;
-  return { body, type: real, lm: Number.isFinite(lm) ? lm : null, etag };
+  return { body: clean.bytes, type: real, lm: Number.isFinite(lm) ? lm : null, etag };
 }
 
 // Tidslinja. Bildene ligger i R2 under cam/<kamera>/<tidspunkt i ms>, med tidspunktet fra kilden (Last-Modified) eller
