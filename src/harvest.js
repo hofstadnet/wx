@@ -90,16 +90,26 @@ export async function testFeed(env, feed, fetcher = fetch, at = now()) {
   }
 }
 
+/** Hvor langt bakover et kall i formatet elements kan gå etter et opphold. 24 tidspunkt à 10 min for 40 stasjoner med
+ *  alle elementene er rundt 3,4 MB, under MAX_BYTES_MULTI (se testen av størrelsen i tests/unit/drift.test.mjs). */
+export const CATCH_UP_S = 4 * 3600;
+
 /**
  * Adressen for kallet. Kilder i formatet elements med referencetime=latest gir bare nyeste måling per stasjon, og
- * mister de andre når kallet kommer sent. De spør i stedet om de siste to timene.
+ * mister de andre når kallet kommer sent. De spør i stedet om de siste 40 minuttene (timeverdier: to timer). Etter et
+ * opphold, når kilden har vært nede, spør de fra siste måling, høyst CATCH_UP_S bakover, så timene i oppholdet kommer
+ * med når kilden er oppe igjen (1.1.2027 var den største kilden nede i over sju timer). Ble svaret for stort sist,
+ * brukes det vanlige vinduet.
  */
 export function requestUrl(feed, at, id = feed.format) {
   if (id !== 'elements' || !/[?&]referencetime=latest(&|$)/.test(feed.url)) return feed.url;
   const u = new URL(feed.url);
   const iso = (t) => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
   // 40 minutter dekker sene 10-minuttersverdier. Timeverdier trenger to timer.
-  const back = (feed.min_s || 0) >= 3600 ? 7200 : 2400;
+  let back = (feed.min_s || 0) >= 3600 ? 7200 : 2400;
+  if (Number.isFinite(feed.last_obs) && feed.last_obs > 0 && feed.last_error !== 'for stor') {
+    back = Math.max(back, Math.min(CATCH_UP_S, at - feed.last_obs + 600));
+  }
   u.searchParams.set('referencetime', `${iso(at - back)}/${iso(at + 60)}`);
   u.searchParams.delete('maxage');
   return u.href;
