@@ -6,7 +6,7 @@ import { $, el, clock, get, HttpError, LOGIN_TEXT, mergeRows, sinceLast, credit 
 import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
-import { loadMeasurements, loadForecast, loadTakeoffs, setCanThermal } from './detail.js';
+import { loadMeasurements, loadForecast, loadTakeoffs, setCanThermal, prefetchMeasurements } from './detail.js';
 import { setCanLearn } from './learn.js';
 import { loadModels as loadModelInfo, modelLabel, modelInfo } from './models.js';
 import { startSync, prefChanged } from './sync.js';
@@ -397,6 +397,28 @@ function renderStatus() {
   }
 }
 
+// Store grupper tegnes ROW_STEP rader om gangen, med «Vis flere» (W-07: 2 500 rader i én gruppe tok 2,4 s på PC).
+// Hvor mange som er vist per gruppe, huskes til siden lastes på nytt, så oppdateringen hvert minutt ikke lukker dem.
+const ROW_STEP = 200;
+const rowLimit = new Map();
+function rowsStep(key, list, opts) {
+  const limit = rowLimit.get(key) || ROW_STEP;
+  if (list.length <= limit) return rows(list, opts);
+  const items = filter.groupPlaces ? keepPlacesTogether(list) : list;
+  // Ikke del et sted med flere målere mellom to bolker
+  let end = limit;
+  while (filter.groupPlaces && end < items.length && items[end].place && items[end].place === items[end - 1].place) end++;
+  const more = el('button', 'pill more-btn', `Vis flere (${items.length - end} til)`);
+  more.type = 'button';
+  const box = el('div', null, null, rows(items.slice(0, end), opts), el('p', 'more-row', null, more));
+  more.addEventListener('click', () => {
+    rowLimit.set(key, end + ROW_STEP);
+    const next = rowsStep(key, list, opts);
+    box.replaceWith(next);
+    next.querySelector?.('.more-btn')?.focus();
+  });
+  return box;
+}
 const section = (title, ...children) => el('section', 'group', null, el('h2', null, title), ...children);
 const cards = (list) => el('div', 'cards', null, ...list.map((s) => card(withMates(s), ctx)));
 /**
@@ -536,7 +558,7 @@ function renderOverview({ tick = false } = {}) {
       let nearOpen = 0;
       const open = new Set(store.get(LS.open, []));
       keys.forEach((k, i) => {
-        const make = () => rows(groups.get(k).sort(sort), { area: true });
+        const make = () => rowsStep(`g:${k}`, groups.get(k).sort(sort), { area: true });
         if (keys.length === 1) { out.push(section(favs.length || near.length ? 'Andre stasjoner' : 'Stasjonene', make())); return; }
         if (!fold) { out.push(section(k, make())); return; }
         // Første gruppe er åpen med posisjon (de nærmeste); ellers husker siden hvilke som er åpne
@@ -549,7 +571,7 @@ function renderOverview({ tick = false } = {}) {
       const d = el('details', 'group old-group');
       d.append(el('summary', null, `Uten ferske målinger (${old.length})`));
       // Radene lages først når gruppen åpnes (den gjenåpnes under hvis den var åpen)
-      d.addEventListener('toggle', () => { if (d.open && d.children.length < 2) d.append(rows(old, { area: true })); });
+      d.addEventListener('toggle', () => { if (d.open && d.children.length < 2) d.append(rowsStep('old', old, { area: true })); });
       out.push(d);
     }
   }
@@ -752,23 +774,43 @@ const mapMode = () => { const m = store.get(LS.mapMode, 'wind'); return m === 't
 
 // Kartlaget med termikk fra en ekstern kilde: dagene og timene hentes høyst hvert 10. minutt
 // Et kall som er i gang, deles (overlay.p): en ny tegning mens det første venter, får samme svar, ikke null.
-const overlay = { info: null, at: 0, p: null, day: 0, hour: 14 };
+// overlay.down: laget finnes, men kilden svarer ikke nå (ingen dager, eller feil som ikke er tilgang). Knappen står da,
+// med «ikke tilgjengelig nå», så laget ikke bare forsvinner. Uten laget i oppsettet, eller uten tilgang, er den borte.
+// Mens kilden er nede, spørres det igjen etter ett minutt i stedet for ti.
+const overlay = { info: null, at: 0, p: null, day: 0, hour: 14, down: false };
 function loadOverlay() {
-  if (Date.now() - overlay.at < 10 * 60e3 && overlay.p) return overlay.p;
+  if (Date.now() - overlay.at < (overlay.down ? 60e3 : 10 * 60e3) && overlay.p) return overlay.p;
   overlay.at = Date.now();
-  overlay.p = get('api/v1/overlay').then((i) => (overlay.info = i && i.enabled ? i : null), () => (overlay.info = null));
+  overlay.p = get('api/v1/overlay').then((i) => {
+    overlay.info = i && i.enabled ? i : null;
+    overlay.down = !!(i?.enabled && !i.days?.length);
+  }, (e) => {
+    overlay.info = null;
+    overlay.down = !(e instanceof HttpError && [401, 403, 404].includes(e.status));
+  });
   return overlay.p;
 }
 // Kildene for lagene på kartet, til panelet «Kilder» (mapSrc i map.js)
 const mapSrcSet = (k, v) => { import('./map.js').then((m) => { m.mapSrc[k] = v; }).catch(() => {}); };
 function renderOverlayBar() {
-  const i = overlay.info, on = mapMode() === 'thermal';
-  $('#map-mode button[data-mode="thermal"]').hidden = !i?.days?.length;
+  const i = overlay.info, on = mapMode() === 'thermal', has = !!i?.days?.length;
   // Navnet på knappen kommer fra oppsettet (laget heter etter kilden). Hjelpeteksten sier alltid at det er termikk.
   const tb = $('#map-mode button[data-mode="thermal"]');
+  tb.hidden = !has && !overlay.down;
   tb.textContent = i?.label || 'Termikk';
-  tb.title = i?.label ? `Termikkvarsel fra ${i.label}` : 'Termikkvarsel';
-  $('#map-ov').hidden = !on;
+  tb.title = has ? (i?.label ? `Termikkvarsel fra ${i.label}` : 'Termikkvarsel') : 'Termikkvarselet er ikke tilgjengelig nå';
+  // Ikke aria-disabled: et trykk viser beskjeden og spør kilden på nytt
+  tb.classList.toggle('na', !has);
+  // Valgt, men kilden er nede: panelet sier det, i stedet for at kartet stille viser vind
+  const downNote = !has && overlay.down && store.get(LS.mapMode, 'wind') === 'thermal';
+  $('#map-ov').hidden = !on && !downNote;
+  $('#map-ov').classList.toggle('ov-down', downNote);
+  if (downNote) {
+    $('#ov-title').textContent = 'Termikk';
+    $('#ov-days').replaceChildren();
+    $('#ov-legend').hidden = true;
+    $('#ov-time').textContent = 'Termikkvarselet er ikke tilgjengelig nå. Vinden vises i stedet. Prøv igjen om litt.';
+  }
   if (!on) { mapSrcSet('overlay', null); return null; }
   if (!i.days.some((d) => d.day === overlay.day)) overlay.day = i.days[0].day;
   const day = i.days.find((d) => d.day === overlay.day);
@@ -1059,7 +1101,11 @@ $('#ov-play').addEventListener('click', () => {
   }, 1500);
 });
 for (const b of document.querySelectorAll('#map-mode button')) {
-  b.addEventListener('click', () => { store.set(LS.mapMode, b.dataset.mode); renderMap().catch(() => {}); });
+  b.addEventListener('click', () => {
+    // Termikk mens kilden er nede: spør på nytt med en gang (et nytt trykk er «Prøv igjen»)
+    if (b.dataset.mode === 'thermal' && overlay.down) overlay.at = 0;
+    store.set(LS.mapMode, b.dataset.mode); renderMap().catch(() => {});
+  });
 }
 
 // Luftrommet på kartet (av som standard, valget huskes). Merknaden under kartet sier hvor det kommer fra, når det er
@@ -1488,8 +1534,13 @@ async function main() {
   // Kildene (navn, merker og grupper) fra API-et. Uten dekning brukes de som sist ble hentet.
   const useSources = (list, sets) => { setSources(list); setDatasets(sets); renderSourceNote(); if (route().view === 'sources') renderSources(); };
   useSources(store.get(LS.sources, []), store.get(LS.datasets, []));
+  // listed: stasjonslista er tegnet. Kommer kildene etter den, tegnes siden på nytt med navnene.
+  let listed = false;
   const srcP = get('api/v1/sources').then((r) => {
-    if (Array.isArray(r?.sources)) { useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []); }
+    if (Array.isArray(r?.sources)) {
+      useSources(r.sources, r.datasets); store.set(LS.sources, r.sources); store.set(LS.datasets, Array.isArray(r.datasets) ? r.datasets : []);
+      if (listed) render();
+    }
   }).catch(() => {});
   const meP = get('api/me').then((m) => {
     me = m; $('#manage').hidden = !m.owner; $('#status-link').hidden = !m.owner; setCanThermal(m.thermal); setCanLearn(m);
@@ -1518,8 +1569,9 @@ async function main() {
   if (out) return;
   // Favorittene følger personen mellom enheter (sync.js). Kopien her gjelder til Konto har svart, og uten Konto.
   startSync((keys) => { if (keys.includes('favorites')) { render(); loadSparks(); } });
-  await srcP;
-  await refresh();
+  // Kildene, lista og (på stasjonssiden uten lagret liste) målingene hentes samtidig, ikke etter hverandre (W-04)
+  { const r0 = route(); if (r0.view === 'detail' && !stations.length && detailRange.from == null) prefetchMeasurements(r0.id, r0.hours); }
+  await Promise.all([srcP, refresh().then(() => { listed = true; })]);
   if (me && fetchedAt) saveLast();
   const r = route();
   if (r.view === 'detail') renderDetail(r.id);

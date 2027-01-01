@@ -814,6 +814,8 @@ body.split #map { height: 100%; }
 .ov-play svg { width: 18px; height: 18px; fill: currentColor; }
 .ov-play .i-pause, .ov-play[aria-pressed="true"] .i-play { display: none; }
 .ov-play[aria-pressed="true"] .i-pause { display: inline; }
+.map-ov.ov-down .ov-hour, .map-ov.ov-down .ov-play { display: none; }
+#map-mode button.na { opacity: .6; }
 .ov-hour { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 10px; font-weight: 600; margin-top: 2px; }
 .ov-clock { white-space: nowrap; font-size: 13px; color: var(--soft); }
 .ov-hour output { font: 700 16px var(--mono); color: var(--ink); }

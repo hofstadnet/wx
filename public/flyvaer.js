@@ -248,11 +248,15 @@ function askPosition(auto = false) {
   }, { maximumAge: 600e3, timeout: 15e3 });
 }
 
-async function load() {
+// Spørringen som sist ble hentet (eller hentes nå). Synkroniseringen fra Konto henter bare på nytt når den endrer den.
+let asked = null;
+async function load({ ifChanged = false } = {}) {
   try {
     const choice = picked ? { kind: 'near', km: Number($('#ol-km').value) || 50 } : store.get();
     if (choice?.kind === 'near' && !here && !picked) { askPosition(true); return; }
     const q = areaQuery(choice, picked || here, favs());
+    if (ifChanged && q === asked) return;
+    asked = q;
     query = q.slice(q.indexOf('?') + 1);
     [data] = await Promise.all([get(q), loadModels()]);
     if (!data || !Array.isArray(data.sites)) { $('#ol-status').textContent = 'Flyværet er ikke regnet ut ennå. Det gjøres hver sjette time.'; return; }
@@ -322,7 +326,7 @@ if (typeof document !== 'undefined' && document.querySelector('#ol-list')) {
     });
     load();
     setupAlert({ onMe: setCanLearn });
-    startSync((keys) => { if (keys.includes('fitAlert')) alertChanged(); if (keys.includes('flyvaerArea')) here = null; load(); });
+    startSync((keys) => { if (keys.includes('fitAlert')) alertChanged(); if (keys.includes('flyvaerArea')) here = null; if (keys.some((k) => k !== 'fitAlert')) load({ ifChanged: true }); });
     // «I dag» og dataene regnes på nytt når fanen blir aktiv igjen, f.eks. etter midnatt
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load(); });
   }

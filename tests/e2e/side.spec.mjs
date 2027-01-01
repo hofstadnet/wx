@@ -203,6 +203,21 @@ test('mange stasjoner: tabellen viser 200 rader med «Vis flere», og lukkede gr
   await expect(page.locator('#groups')).toContainText('Viser 60 av 450 treff');
 });
 
+// Fra testen før produksjon (W-07): én stor gruppe tegnet alle radene (2 500 rader tok 2,4 s på PC)
+test('mange stasjoner i én gruppe: 200 rader om gangen med «Vis flere», og valget står seg ved oppdatering', async ({ page, api }) => {
+  const base = stations()[0];
+  api.set({ list: Array.from({ length: 450 }, (_, i) => ({ ...base, id: `t-${i}`, name: `Teststasjon ${i}`, latest: { ...base.latest, station: `t-${i}` } })) });
+  await page.goto('/');
+  const rows = page.locator('#groups .row');
+  await expect(rows).toHaveCount(200);
+  await page.getByRole('button', { name: 'Vis flere (250 til)' }).click();
+  await expect(rows).toHaveCount(400);
+  await expect(page.getByRole('button', { name: 'Vis flere (50 til)' })).toBeFocused();
+  await page.locator('#refresh').click();
+  await expect(page.locator('#refresh')).toBeEnabled();
+  await expect(rows).toHaveCount(400);
+});
+
 test('flyværet står i menyen', async ({ page, api }) => {
   await page.goto('/');
   await expect(page.locator('a[href="flyvaer.html"]')).toHaveCount(1);
@@ -268,6 +283,23 @@ test('menyen: statussiden og «Status og drift» har hver sin lenke', async ({ p
   await expect(page.locator('[id="status-link"]')).toHaveCount(1);
 });
 
+// Fra testen før produksjon (W-04): fra en lenke uten lagret liste ventet målingene på hele stasjonslista (og kildene)
+test('stasjonssiden fra en lenke: målingene hentes samtidig med stasjonslista', async ({ page, api }) => {
+  const at = {};
+  page.on('request', (r) => {
+    const p = new URL(r.url()).pathname;
+    if (p === '/api/v1/stations') at.list ??= Date.now();
+    if (p === '/api/v1/stations/testfjell/observations') at.obs ??= Date.now();
+  });
+  // Lista svarer tregt (2 s): målingene skal være spurt etter før den er kommet
+  await page.route('**/api/v1/stations?*', async (r) => { await new Promise((ok) => setTimeout(ok, 2000)); await r.fallback(); });
+  await page.goto('/#/stasjon/testfjell');
+  await expect(page.locator('#detail-status')).toContainText('målinger fra');
+  expect(at.obs).toBeDefined();
+  expect(at.obs - at.list).toBeLessThan(1000);
+  await expect(page.locator('#detail .detail-card')).toContainText('Testfjellet');
+});
+
 test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng uten dagslys', async ({ page, api }) => {
   await page.goto('/flyvaer.html');
   const rows = page.locator('#ol-list .ol-row');
@@ -288,6 +320,17 @@ test('flyværet: andel timer, nøytral farge, hvilke modeller, og ingen poeng ut
   await page.locator('.ol-days button', { hasText: 'I morgen' }).click();
   await expect(rows.first()).toContainText('Feilfjellet');
   await expect(rows.first()).toContainText('innenfor grensene kl. 09–12 og 14–18 (timer utenfor grensene mellom)');
+});
+
+// Fra testen før produksjon (W-08): første besøk med Konto skrev en tom favorittliste, og flyværet ble hentet to ganger
+test('flyværet: hentes én gang ved åpning, også når Konto svarer', async ({ page, api }) => {
+  api.state.prefs = {};
+  await page.goto('/flyvaer.html');
+  await expect(page.locator('#ol-list .ol-row')).toHaveCount(3);
+  await expect.poll(() => api.state.prefsPut.length, { timeout: 1500 }).toBe(0).catch(() => {});
+  await page.waitForLoadState('networkidle');
+  expect(api.state.outlookAsked).toEqual(['?area=auto']);
+  expect(api.state.prefsPut).toEqual([]);
 });
 
 test('flyværet: hvor godt modellene har truffet, hentet først når det åpnes', async ({ page, api }) => {
@@ -681,6 +724,32 @@ test('termikkartet: knappen heter som i oppsettet, ellers Termikk, og hjelpeteks
   await expect(b).toHaveAttribute('title', 'Termikkvarsel fra Testlag');
   await b.click();
   await expect(page.locator('#ov-title')).toHaveText('Teststyrke');
+});
+
+// Fra testen før produksjon (W-05): var kilden til termikklaget nede, forsvant knappen uten beskjed
+test('termikkartet: kilden nede gir knappen «ikke tilgjengelig nå» og en beskjed, og et nytt trykk prøver igjen', async ({ page, api }) => {
+  const b = page.locator('#map-mode button[data-mode="thermal"]');
+  for (const down of ['days', 'error']) {
+    api.state.overlayDown = down;
+    await page.goto('/#/kart');
+    await expect(page.locator('.mk').first()).toBeVisible();
+    await expect(b).toBeVisible({ timeout: 3000 });
+    await expect(b).toHaveClass(/\bna\b/);
+    await expect(b).toHaveAttribute('title', 'Termikkvarselet er ikke tilgjengelig nå');
+    await b.click();
+    await expect(page.locator('#map-ov')).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('#ov-time')).toHaveText('Termikkvarselet er ikke tilgjengelig nå. Vinden vises i stedet. Prøv igjen om litt.');
+    await expect(page.locator('#ov-hour')).toBeHidden();
+    await expect(page.locator('.leaflet-container')).not.toHaveClass(/fc-on/);
+    await page.locator('#map-mode button[data-mode="wind"]').click();
+    await expect(page.locator('#map-ov')).toBeHidden({ timeout: 3000 });
+  }
+  // Kilden er tilbake: et nytt trykk på Termikk henter laget med en gang
+  api.state.overlayDown = null;
+  await b.click();
+  await expect(b).not.toHaveClass(/\bna\b/, { timeout: 3000 });
+  await expect(page.locator('#ov-title')).toHaveText('Teststyrke');
+  await expect(page.locator('#ov-hour')).toBeVisible();
 });
 
 test('tegnforklaringen på kartet åpnes, følger vind eller temperatur, og lukkes med Escape', async ({ page, api }) => {
