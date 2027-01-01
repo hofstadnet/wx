@@ -56,8 +56,15 @@ function outlook(now = Date.now()) {
   };
   const date = (i) => new Date(now + i * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/Oslo' });
   const day = (i, score, o = {}) => ({ date: date(i), lead_d: i, today: i === 0, score, agree: score > 50 ? 4 : 1, yes: score > 50 ? ['modell-d', 'modell-b', 'modell-a', 'modell-e'] : ['modell-c'], models: 5, hours_n: 4, best: score > 50 ? [12, 14] : null, periods: score > 50 ? [period(i, 11, 14)] : [],
-    wind_ms: [2, 3.5, 5], gust_max_ms: 7, dir_deg: 230, reason: score > 50 ? null : 'wind', corrected: true, ...o });
-  const dark = (i) => day(i, null, { agree: 0, yes: [], hours_n: 0, best: null, periods: [], wind_ms: null, gust_max_ms: null, dir_deg: null, reason: 'dark', corrected: false });
+    wind_ms: [2, 3.5, 5], gust_max_ms: 7, dir_deg: 230, reason: score > 50 ? null : 'wind', corrected: true, ...fit(i, score), ...o });
+  // Svaret og timene med samme regel som «Kan det passe nå?»: kan passe kl. 11–14 når score > 50, ellers vanskelig (vind)
+  const fit = (i, score) => {
+    const ok = score > 50;
+    const hours = [10, 11, 12, 13, 14, 15, 16].map((h) => ({ hour: h, state: ok && h >= 12 && h <= 14 ? 'yes' : h === 11 || h === 15 ? 'maybe' : 'no',
+      wind_ms: ok ? 3 : 7, gust_ms: ok ? 5 : 10, dir_deg: 230, why: ok && h >= 12 && h <= 14 ? null : 'wind' }));
+    return { fit: { state: ok ? 'yes' : 'maybe', ...(ok ? period(i, 11, 14) : period(i, 10, 11)), reason: ok ? 'wind' : 'wind' }, fit_hours: hours };
+  };
+  const dark = (i) => day(i, null, { agree: 0, yes: [], hours_n: 0, best: null, periods: [], wind_ms: null, gust_max_ms: null, dir_deg: null, reason: 'dark', corrected: false, fit: undefined, fit_hours: undefined });
   const th = { ceiling_m: 1650, top_m: 1650, base_m: 1900, at: 15, wstar_ms: 1.8, hours_up: 5, cu_hours: 0, cape_max: 40, wind_ms: 3, dir_deg: 240, model: 'modell-a' };
   const site = (station, name, ...days) => ({ station, name, lat: 61.2, lon: 9.5, elevation_m: 800, sectors: [{ from: 200, to: 280, quality: 'good' }], days });
   return { generated: new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z'), limits: { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200 }, hours: [10, 18],

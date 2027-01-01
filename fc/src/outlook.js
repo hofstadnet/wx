@@ -17,6 +17,8 @@
 //   vinden, like mye som andre dager. 6 holder de fleste dagene med målt sterk vind ute uten å stoppe flydagene.
 // - Rettingen for kjent feil gjør bare varselet strengere: har modellen varslet for lite vind eller kast ved stedet
 //   (snitt over minst MIN_N timer siste år, samme ledetid), legges det til. Varslet den for mye, trekkes ingenting fra.
+// - fit og fit_hours per dag er svaret og timene med regelen fra «Kan det passe nå?» (fc/src/sitefit.js addFit), til
+//   rutenettet på Fremover.
 // - score er snittet av andelen timer innenfor grensene i hver modell (0–100). agree er hvor mange modeller som har minst
 //   MIN_HOURS slike timer. Det som oftest stopper, står i reason.
 
@@ -24,6 +26,8 @@ import { ahead } from './ahead.js';
 import { sounding, OUTLOOK_S } from './sounding.js';
 import { thermalDay } from './thermal.js';
 import { modelName as contractName, defaultThermal, loadModels } from './models.js';
+// Sirkulær import: sitefit bruker regelen herfra, og bare inne i funksjonene, så rekkefølgen ved lasting spiller ingen rolle
+import { addFit } from './sitefit.js';
 
 export const LIMITS = { WIND_MAX: 6, GUST_MAX: 8, GUST_HARD: 10, GUST_SPREAD: 6, RAIN_MM: 0.2, BASE_MARGIN: 200, LIGHT_MS: 3 };
 export const DAY_HOURS = [10, 18]; // norsk tid, begge med
@@ -272,6 +276,7 @@ export async function buildOutlook(env, { now = Date.now(), fetcher } = {}) {
     const raw = biasOf(v), bias = {};
     for (const [m, x] of Object.entries(raw)) bias[contractName(m)] = x;
     const days = rateSite({ ...p, sectors }, hours, bias, now);
+    addFit({ ...p, sectors }, hours, bias, days, now);
     await addThermal(env, p, days, { now, fetcher });
     if (!days.length) continue;
     const site = { station: p.id, name: p.takeoff_name || placeName(p.name) || p.name, lat: p.lat, lon: p.lon, elevation_m: p.elevation_m, sectors, days };

@@ -509,6 +509,11 @@ test('flyværet regnes for startsteder med sektorer og følger kontrakten', asyn
   assert.equal(r.sites, 4);
   const o = await readOutlook(e.FC_DB);
   assert.ok(outlookSchema(o), JSON.stringify(outlookSchema.errors));
+  // Timene og svaret per dag for rutenettet i Flyvær, med samme regel som «Kan det passe nå?»: rolig vind fra sektoren
+  // hele dagen kan passe, med timene i DAY_HOURS
+  const day = o.sites.find((x) => x.station === 'test-start').days[0];
+  assert.equal(day.fit.state, 'yes');
+  assert.ok(day.fit_hours.length >= 3 && day.fit_hours.every((h) => h.state === 'yes' && h.hour >= 10 && h.hour <= 18));
   assert.deepEqual(o.sites.map((x) => x.name).sort(), ['Teststart', 'Testfjell', 'Prøvestart', 'Ensom start'].sort());
   const ensom = o.sites.find((x) => x.station === 'to-ensom');
   assert.equal(ensom.kind, 'takeoff');

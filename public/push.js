@@ -101,12 +101,14 @@ export function deviceText({ on, supported, permission, subscribed, owner }) {
   return `Denne enheten får ikke varsler ennå.${mail}`;
 }
 
+let stateCb = () => {};
 async function show() {
   fillLimits();
   const on = readOn(), supported = pushSupported(), sub = on && supported ? await current().catch(() => null) : null;
   $('#ol-alert-on').checked = on;
   $('#ol-alert-note').textContent = deviceText({ on, supported, permission: supported ? Notification.permission : null, subscribed: !!sub, owner: !!me?.owner });
   $('#ol-alert-here').hidden = !(on && supported && !sub && Notification.permission !== 'denied');
+  stateCb(on);
   return sub;
 }
 
@@ -126,14 +128,18 @@ export async function alertChanged() {
   if (!readOn()) await unsubscribe();
 }
 
-/** onMe får svaret fra api/me, så siden slipper å hente det to ganger. */
-export function setupAlert({ onMe = () => {} } = {}) {
+/**
+ * onMe får svaret fra api/me, så siden slipper å hente det to ganger. onReady kalles når varselet kan brukes (standard:
+ * boksen vises). Flyvær viser i stedet bjella, som åpner boksen, og får vite om varselet er på.
+ */
+export function setupAlert({ onMe = () => {}, onReady = (box) => { box.hidden = false; }, onState = () => {} } = {}) {
   const box = $('#ol-alert');
   get('api/me').then(async (m) => {
     onMe(m);
     if (!box) return;
     me = m;
-    box.hidden = false;
+    stateCb = onState;
+    onReady(box);
     $('#ol-alert-on').addEventListener('change', async (e) => {
       if (e.target.checked) await turnOn();
       else { writeOn(false); await unsubscribe(); await show(); }

@@ -94,7 +94,7 @@ export function menu(user) {
   const items = [
     { id: 'stasjoner', label: 'Stasjoner', href: '#/liste', icon: 'liste', group: 'Nå' },
     { id: 'kart', label: 'Kart', href: '#/kart', icon: 'kart', group: 'Nå' },
-    { id: 'flyvaer', label: 'Flyvær', href: 'flyvaer', icon: 'sol', group: 'Varsel' },
+    { id: 'flyvaer', label: 'Fremover', href: 'flyvaer', icon: 'sol', group: 'Varsel' },
   ];
   if (hasRight(user, 'thermal')) items.push({ id: 'termikk', label: 'Termikk', href: 'termikk', icon: 'graf', group: 'Varsel' });
   if (user.owner) items.push({ id: 'klaff', label: 'Dager som kan klaffe', href: 'klaff', icon: 'tid', group: 'Varsel' });
@@ -111,7 +111,20 @@ const dayLabel = (date, today) => {
   if (Math.round((d - t) / 864e5) === 1) return 'I morgen';
   return new Date(d).toLocaleDateString('nb-NO', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
 };
-const scoreTone = (p) => (p >= 60 ? 'ok' : p >= 30 ? 'warn' : 'calm');
+// Samme ord og regel som rutenettet på Fremover (public/flyvaer.js dayState): svaret fit fra varselmodulen, ellers andelen
+const dayState = (d) => d.fit?.state || (d.score == null ? 'dark' : d.score >= 60 ? 'yes' : d.score >= 30 ? 'maybe' : 'no');
+const STATE_WORD = { yes: 'kan passe', maybe: 'vanskelig', no: 'trolig ikke', dark: 'mørkt' };
+const TONE = { yes: 'ok', maybe: 'warn', no: 'calm', dark: 'calm' };
+const RANK = { yes: 0, maybe: 1, no: 2, dark: 3 };
+const spanOf = (d) => {
+  if (!d.fit?.from || !d.fit?.to || d.fit.state !== 'yes') return '';
+  const h = (iso) => String(osloHour(Date.parse(iso))).padStart(2, '0');
+  return ` ${h(d.fit.from)}–${h(d.fit.to)}`;
+};
+/** «I morgen kan passe 11–15» til kortet på I dag. */
+const dayValue = (day, today) => `${dayLabel(day.date, today)} ${STATE_WORD[dayState(day)]}${spanOf(day)}`;
+/** Sorteringen av dager: negativ når a er bedre (kan passe før vanskelig, så høyest andel). */
+const better = (a, b) => RANK[dayState(a)] - RANK[dayState(b)] || (b.score ?? 0) - (a.score ?? 0);
 
 /** Mørketid: dagene framover har ingen timer med lys nok til å fly (eller de har vært i dag). */
 const isDark = (days) => days.length > 0 && days.every((d) => d.score == null && (d.reason === 'dark' || d.reason === 'past'));
@@ -143,10 +156,10 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
     if (isDark(ahead)) dark += 1;
     const days = ahead.filter((d) => d.score != null);
     if (!days.length) continue;
-    const top = days.reduce((a, b) => (b.score > a.score ? b : a));
+    const top = days.reduce((a, b) => (better(b, a) < 0 ? b : a));
     best.push({ site, day: top, fav: fav.has(site.station) });
   }
-  best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
+  best.sort((a, b) => (b.fav - a.fav) || better(a.day, b.day) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
   const base = { id: 'flyvaer', title: club ? `Flyvær rundt ${club.name || 'klubben'}` : `Flyvær i ${county}`, priority: 60, href: 'flyvaer' };
   const rows = best.filter((b) => b.day.score > 0).slice(0, 5);
   const where = club ? `innen ${clubKm} km fra ${club.name || 'hovedstarten til klubben'}` : `i ${county}`;
@@ -158,7 +171,7 @@ export function outlookCard(outlook, { visible, favs, lim, now = Date.now(), clu
   if (!rows.length) return status(`Ingen dager innenfor grensene de neste dagene ved ${sites}.`);
   return {
     ...base, kind: 'list',
-    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
+    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: dayValue(day, today), tone: TONE[dayState(day)], href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
   };
 }
 
@@ -168,9 +181,9 @@ const bestDays = (outlook, { visible, fav, lim, now, today }) => {
     if (!visible.has(site.station) && site.kind !== 'takeoff') continue;
     const days = (site.days || []).filter((d) => d.score != null && d.date >= today && dateAllowed(lim, d.date, now));
     if (!days.length) continue;
-    best.push({ site, day: days.reduce((a, b) => (b.score > a.score ? b : a)), fav: fav.has(site.station) });
+    best.push({ site, day: days.reduce((a, b) => (better(b, a) < 0 ? b : a)), fav: fav.has(site.station) });
   }
-  return best.sort((a, b) => (b.fav - a.fav) || (b.day.score - a.day.score) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
+  return best.sort((a, b) => (b.fav - a.fav) || better(a.day, b.day) || String(a.site.name).localeCompare(String(b.site.name), 'nb'));
 };
 
 /**
@@ -189,7 +202,7 @@ function pickedCard(outlook, { visible, fav, lim, now, today, picked }) {
   if (!rows.length) return { ...base, kind: 'status', tone: 'calm', note: `Ingen dager innenfor grensene ${where} de neste dagene.` };
   return {
     ...base, kind: 'list',
-    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: `${dayLabel(day.date, today)} ${day.score} %`, tone: scoreTone(day.score), href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
+    rows: rows.map(({ site, day }) => ({ label: site.name || site.station, value: dayValue(day, today), tone: TONE[dayState(day)], href: site.kind === 'takeoff' ? 'flyvaer' : href(site.station) })),
   };
 }
 
