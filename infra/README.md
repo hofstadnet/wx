@@ -46,13 +46,13 @@ dag), se `docs/drift.md` i token-rotator. `setup.ps1` her lager ingen tokens
 | Token | Rettigheter | Hemmelighet | Miljø |
 |---|---|---|---|
 | `wx-tofu-read` | Access: Apps and Policies, D1, Workers R2 Storage (Read) | `CLOUDFLARE_API_TOKEN_READ` | tofu-plan, production |
-| `wx-tofu` | Access: Apps and Policies Write, D1 Read, Workers R2 Storage Write | `CLOUDFLARE_API_TOKEN` | cloudflare |
+| `wx-tofu` | Access: Apps and Policies Write, D1 og Workers R2 Storage Read | `CLOUDFLARE_API_TOKEN` | cloudflare |
 | `wx-tofu-state-read` | Workers R2 Storage Bucket Item Read, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | tofu-plan |
 | `wx-tofu-state` | Workers R2 Storage Bucket Item Write, bare bøtta for state | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `wx-deploy` | Individual Workers Editor bare for Workerne `wx` og `wx-fc` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
 `wx-tofu` har
-bare D1 Read: en ny database lages fra PC-en. Publiseringen oppdaterer ikke adressen (custom domain), som er satt opp
+bare Read for D1 og R2: en ny database eller bøtte, og endret livssyklus eller lås, gjøres fra PC-en. Publiseringen oppdaterer ikke adressen (custom domain), som er satt opp
 fra før. Ny eller endret adresse: `npx wrangler deploy` fra PC-en med et token som har Workers Scripts Write for kontoen
 og Workers Routes Write for sonen, og som slettes etterpå.
 
