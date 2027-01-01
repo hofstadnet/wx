@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wx:schema:v1:contacts",
+  "title": "Hvem man ringer",
+  "description": "Kontrollsonene og TIZ i eller nær et punkt, med tårnet eller AFIS og numrene (GET /api/v1/contacts?lat=&lon=&km=), fra telefonlista i den felles luftromstjenesten. Numrene er fra AIP (edition er utgaven). unit: null betyr at nummeret mangler i AIP, aldri at man ikke skal ringe. missing: tjenesten svarte ikke. notice skal vises sammen med numrene.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["missing", "edition", "notice", "contacts"],
+  "properties": {
+    "missing": { "type": "boolean" },
+    "edition": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Datoen for AIP-utgaven numrene er fra" },
+    "notice": { "type": ["string", "null"] },
+    "contacts": { "type": "array", "maxItems": 20, "items": {
+      "type": "object", "additionalProperties": false, "required": ["zone", "inside", "km", "unit"],
+      "properties": {
+        "zone": { "type": "object", "additionalProperties": false, "required": ["name", "type", "cls"],
+          "properties": { "name": { "type": "string" }, "type": { "type": ["string", "null"] }, "cls": { "type": ["string", "null"] } } },
+        "inside": { "type": "boolean", "description": "Punktet ligger i sonen" },
+        "km": { "type": ["number", "null"], "description": "Avstand fra punktet til sonen, 0 når punktet er inni" },
+        "unit": { "type": ["object", "null"], "additionalProperties": false, "required": ["name", "type", "icao", "phones", "extra"],
+          "properties": {
+            "name": { "type": "string" },
+            "type": { "type": ["string", "null"], "description": "TWR, AFIS eller APP" },
+            "icao": { "type": ["string", "null"], "pattern": "^[A-Z]{4}$" },
+            "phones": { "type": "array", "maxItems": 4, "description": "Fra AIP", "items": { "$ref": "#/$defs/phone" } },
+            "extra": { "type": "array", "maxItems": 4, "description": "Numre som ikke står i AIP, med merkelapp", "items": {
+              "type": "object", "additionalProperties": false, "required": ["text", "tel", "label"],
+              "properties": { "text": { "type": "string" }, "tel": { "type": "string", "pattern": "^\\+?[0-9]{5,15}$" }, "label": { "type": "string" } } } }
+          } }
+      } } }
+  },
+  "$defs": {
+    "phone": { "type": "object", "additionalProperties": false, "required": ["text", "tel"],
+      "properties": { "text": { "type": "string" }, "tel": { "type": "string", "pattern": "^\\+?[0-9]{5,15}$" } } }
+  }
+}

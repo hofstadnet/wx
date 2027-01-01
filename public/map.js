@@ -1033,7 +1033,45 @@ function asPick(e) {
   const win = notamWindow(ntWhen);
   const all = (asLast?.notam?.available ? asLast.notam.notams || [] : []).filter((x) => notamIn(x, win));
   hidePeek();
-  L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(asList(here, asMark, { notams: nHere, all })).openOn(map);
+  const box = asList(here, asMark, { notams: nHere, all });
+  const pop = L.popup({ closeButton: false, autoPan: true, maxWidth: 320, className: 'as-pop' }).setLatLng(e.latlng).setContent(box).openOn(map);
+  // Kontrollsone eller TIZ i punktet: hvem man ringer, fra telefonlista i luftromstjenesten, hentet først nå
+  const call = here.filter((z) => AS_CALL.has(z.type));
+  if (call.length) asCall(box, call, lat, lng).then(() => pop.isOpen() && pop.update());
+}
+// Sonene der man ringer tårnet eller AFIS før man flyr inn (GET /api/v1/contacts, schema/v1/contacts.json)
+export const AS_CALL = new Set(['CTR', 'TIZ', 'TIA', 'ATZ', 'MCTR', 'MATZ']);
+const callWords = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9æøå]+/g, ' ').trim();
+async function asCall(box, zones, lat, lon) {
+  const sec = el('div', 'as-call', null, el('div', 'quiet', 'Henter tårnet …'));
+  box.insertBefore(sec, box.lastChild);
+  let r;
+  try { r = await get(`api/v1/contacts?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&km=0`); } catch { r = { missing: true, contacts: [] }; }
+  sec.replaceChildren(callList(zones, r));
+}
+/** Hvem man ringer for sonene i punktet. Mangler nummeret, står det. Tekst settes som tekst, numrene som tel:-lenker. */
+export function callList(zones, r) {
+  const out = el('div', null, null, el('b', null, 'Ring før du flyr inn'));
+  if (!r || r.missing) { out.append(el('div', 'quiet', 'Telefonlista svarer ikke nå. Sjekk AIP.')); return out; }
+  const seen = new Set();
+  for (const z of zones) {
+    const c = (r.contacts || []).find((x) => callWords(x.zone.name) === callWords(z.name)) || (r.contacts || []).find((x) => x.zone.type === z.type);
+    const key = c?.unit ? c.unit.name + c.unit.type : z.name;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const row = el('div', 'as-call-row', null, el('div', 'quiet', z.name));
+    if (c?.unit) {
+      row.append(el('div', null, `${c.unit.name} ${({ TWR: 'tårn', AFIS: 'AFIS', APP: 'innflyging' })[c.unit.type] || c.unit.type || ''}`.trim()));
+      const tels = el('div', 'as-tels');
+      for (const p of c.unit.phones) { const a = el('a', 'as-tel', p.text); a.href = 'tel:' + p.tel; a.title = 'Fra AIP'; tels.append(a); }
+      for (const p of c.unit.extra || []) { const a = el('a', 'as-tel as-tel-x', p.text, el('small', null, p.label)); a.href = 'tel:' + p.tel; a.title = `${p.label}, står ikke i AIP`; tels.append(a); }
+      if (!c.unit.phones.length && !(c.unit.extra || []).length) tels.append(el('span', 'as-nonum', 'Nummer mangler i AIP'));
+      row.append(tels);
+    } else row.append(el('span', 'as-nonum', 'Nummer mangler i AIP'));
+    out.append(row);
+  }
+  out.append(el('div', 'quiet', `Fra AIP${r.edition ? `, utgaven fra ${r.edition}` : ''}.`));
+  return out;
 }
 /** Velger tidsrommet for NOTAM: { kind, date }. Tegner på nytt uten å hente. */
 export function setNotamWhen(w) {
