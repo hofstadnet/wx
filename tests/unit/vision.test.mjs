@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { putStation } from '../../src/api.js';
 import { resetKvConf } from '../../src/kvconf.js';
 import { resetAuthSpecs } from '../../src/auth.js';
-import { checkVisionConf, dueReason, sunElevation, clean, visionJob, visionTrial, visionResults, usage, assessShot } from '../../src/vision.js';
+import { checkVisionConf, dueReason, sunElevation, clean, visionJob, visionTrial, visionResults, usage, assessShot, capFor, halfHourOn, daylightShare, paceOk } from '../../src/vision.js';
 import { memoryD1 } from './helpers.mjs';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0xff, 0xd9]);
@@ -164,4 +164,54 @@ test('taket holder ved gjentatte og samtidige kall, og kall som feiler, teller m
   assert.equal(r.failed, 1);
   assert.equal((await visionJob(env2, { fetcher: fakeApi().fetcher, now: s2.now })).capped, true);
   assert.deepEqual(await usage(s2.db, s2.now), { month: '2026-06', reserved: 1, done: 0, failed: 1, tokens: 0 });
+});
+
+test('boost: høyere tak og halvtimebilder bare i måneden den gjelder, så taket går tilbake av seg selv', () => {
+  const conf = checkVisionConf({ ...CONF, max_month: 600, boost: { month: '2027-01', max_month: 1500, every_min: 30 } });
+  const jan = Date.parse('2027-01-15T10:00:00Z'), feb = Date.parse('2027-02-01T00:00:00Z'), dec = Date.parse('2026-12-31T23:59:00Z');
+  assert.equal(capFor(conf, jan), 1500);
+  assert.equal(capFor(conf, feb), 600, '1. februar gjelder max_month igjen');
+  assert.equal(capFor(conf, dec), 600);
+  assert.equal(halfHourOn(conf, jan), true);
+  assert.equal(halfHourOn(conf, feb), false);
+  assert.equal(checkVisionConf({ ...CONF, boost: { month: '2027-13', max_month: 5 } }).boost, null, 'ugyldig måned');
+  assert.equal(checkVisionConf({ ...CONF, boost: { month: '2027-01', max_month: 'mye' } }).boost, null);
+  assert.equal(checkVisionConf({ ...CONF, boost: { month: '2027-01', max_month: 9 } }).boost.every_min, 60, 'bare hel time uten every_min 30');
+});
+
+test('boost: halvtimebildene fordeles etter dagslyset i måneden', () => {
+  // Mørketid: lite lys i starten av januar, mer mot slutten, så andelen som er gått, ligger under andelen av dagene
+  const mid = daylightShare(68.8, 16.4, -6, Date.parse('2027-01-16T12:00:00Z'));
+  assert.ok(mid > 0.35 && mid < 0.5, `halvveis i januar er under halvparten av lyset gått (${mid})`);
+  assert.equal(daylightShare(68.8, 16.4, -6, Date.parse('2027-01-31T23:59:00Z')), 1);
+  const conf = checkVisionConf({ ...CONF, boost: { month: '2027-01', max_month: 1000, every_min: 30 } });
+  const now = Date.parse('2027-01-16T12:00:00Z');
+  assert.equal(paceOk(conf, 300, 0.4, now), true);
+  assert.equal(paceOk(conf, 450, 0.4, now), false, 'foran dagslyset: venter');
+});
+
+test('boost: kjøringen ved halvtimen vurderer bildet i dagslys, og gjør ingenting uten boost', async () => {
+  const { db, RAW, now } = await setup({ conf: { ...CONF, max_month: 50, boost: { month: '2026-06', max_month: 100, every_min: 30 } } });
+  const { calls, fetcher } = fakeApi();
+  const env = { WX_DB: db, RAW, VISION_KEY: 'k' };
+  const r = await visionJob(env, { fetcher, now, half: true });
+  assert.equal(r.assessed, 1);
+  assert.equal((await visionResults(db, 'kam-1', 0, now))[0].reason, 'half');
+  const s = await setup({ conf: { ...CONF, boost: { month: '2026-05', max_month: 100, every_min: 30 } } });
+  assert.deepEqual(await visionJob({ WX_DB: s.db, RAW: s.RAW, VISION_KEY: 'k' }, { fetcher, now: s.now, half: true }), { assessed: 0, half: 'av' });
+  assert.equal(calls.length, 1);
+});
+
+test('boost: taket i måneden gjelder også reservasjonen, og prøven med sun hopper over mørke bilder', async () => {
+  const { db, RAW } = await setup({ conf: { ...CONF, sun_min_deg: -6, max_month: 1, boost: { month: '2026-12', max_month: 3, every_min: 30 } } });
+  const { calls, fetcher } = fakeApi();
+  const env = { WX_DB: db, RAW, VISION_KEY: 'k' };
+  const day = Date.parse('2026-12-20T00:00:00Z');
+  for (let h = 0; h < 24; h++) await RAW.put(`cam/kam-1/${String(day + h * 3600e3).padStart(13, '0')}`, JPEG, { httpMetadata: { contentType: 'image/jpeg' } });
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const t = await visionTrial(env, { camera: 'kam-1', from: day - 1, to: day + 24 * 3600e3, every_h: 1, limit: 24, sun: true, fetcher, now });
+  const hours = t.results.map((x) => new Date(x.at).getUTCHours());
+  assert.ok(hours.every((h) => h >= 8 && h <= 13), `bare tussmørke og lys i mørketida (${hours})`);
+  assert.equal(t.results.filter((x) => !x.error).length, 3, 'taket i boost-måneden (3), ikke max_month (1)');
+  assert.equal(calls.length, 3);
 });

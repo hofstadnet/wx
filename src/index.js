@@ -383,7 +383,7 @@ async function handleApi(req, env, trace = traceFrom(null)) {
     if (req.method === 'POST' && path === '/api/admin/vision/trial') {
       let b = {};
       try { b = await req.json(); } catch { b = {}; }
-      const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, force: b.force === true });
+      const r = await visionTrial(env, { camera: b.camera, from: b.from, to: b.to, every_h: b.every_h, limit: b.limit, force: b.force === true, sun: b.sun === true });
       return json(r, r.error ? 400 : 200);
     }
     // «Dagen forklart» (src/daytext.js), en prøve: tekster for fakta som sendes med, og forbruket. Bare eieren.
@@ -649,8 +649,10 @@ export default {
     if (min === 23) ctx.waitUntil(runJob(env, 'cameras', () => cameraJob(env)));
     // Tidslinja for webkameraene: hvert femte minutt, nye bilder lagres og gamle slettes (src/cameras.js)
     if (min % 5 === 2) ctx.waitUntil(runJob(env, 'camera-archive', () => cameraArchiveJob(env)));
-    // Bildevurderingen én gang i timen, rett etter at bildene er lagret (av uten oppsett og nøkkel)
+    // Bildevurderingen én gang i timen, rett etter at bildene er lagret (av uten oppsett og nøkkel), og ved halvtimen
+    // bare i en måned med boost (app_kv 'vision')
     if (min === 8) ctx.waitUntil(runJob(env, 'vision', () => visionJob(env)));
+    if (min === 38) ctx.waitUntil(runJob(env, 'vision', () => visionJob(env, { half: true })));
     // «Dagen forklart»: bare en bestilt prøve (app_kv 'daytext_trial'), ellers ingenting (src/daytext.js)
     if (min === 33) ctx.waitUntil(runJob(env, 'daytext', () => daytextJob(env), { quiet: true }));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
