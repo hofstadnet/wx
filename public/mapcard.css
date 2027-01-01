@@ -1,0 +1,14 @@
+/* Kartkortet på «I dag» på den samlede siden (public/mapcard.js). Merkene, zoom og krediteringen står i map-marks.css. */
+.wxmc-wrap { position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden; background: var(--surface-3); }
+.wxmc-map { height: clamp(260px, 42vh, 460px); background: var(--surface-3); }
+:root[data-theme="dark"] .wxmc-map { background: #1E2D38; }
+.wxmc-wrap .map-zoom { top: 10px; right: 10px; }
+.wxmc-wrap .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; cursor: pointer; }
+.wxmc-wrap .map-credit { font-size: 10.5px; }
+.wxmc-wrap .map-credit a { color: inherit; }
+/* Favorittene med en lys ring, så de skiller seg fra stasjonene rundt */
+.mk.wxmc-fav .mk-bg { stroke-width: 3.5; }
+.mk.wxmc-fav .mk-v { outline: 1.5px solid var(--accent, #C8F238); }
+/* Fullskjerm (fullscreenButton i map.js setter map-full på boksen) */
+.wxmc-wrap.map-full { position: fixed; inset: 0; z-index: 2000; margin: 0; border-radius: 0; }
+.wxmc-wrap.map-full .wxmc-map { height: 100vh; height: 100dvh; }

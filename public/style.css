@@ -2,6 +2,7 @@
    marineblått toppfelt og limegrønn aksent. Lyst tema for sollys, mørkt med dyp bakgrunn. Nivåene har farge,
    symbol og ord, så fargen aldri er eneste signal. Trykkflater på minst 44 px. */
 @import url("camera.css");
+@import url("map-marks.css");
 
 /* Fargene og skriftene kommer fra fellespakken i Konto (konto/shell/v1/tokens.css). Variablene her er bare reserve når
    Konto ikke svarer og fila er tom: :where() gir dem ingen vekt, så tokens.css alltid vinner når den er lastet. */
@@ -290,58 +291,18 @@ a.card-title::after { content: ''; position: absolute; inset: 0; z-index: 0; }
 body[data-view="map"] main { max-width: none; padding: 0; }
 #map-view { position: relative; }
 #map { height: calc(100vh - 72px - var(--banner-h, 0px)); height: calc(100dvh - 72px - var(--banner-h, 0px)); background: var(--surface-3); }
-.map-credit { position: absolute; right: 6px; bottom: 4px; z-index: 500; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 12px); margin: 0; padding: 2px 8px; border-radius: 6px; background: var(--surface); font-size: 11px; line-height: 16px; white-space: nowrap; opacity: .9; }
-.map-credit .credit { display: inline; font-size: inherit; }
 /* Mørk visning: bakgrunnskartet snus til mørke farger (lys tekst, mørkt vann), som i Flylogg. Termikklaget, soner og
    markører ligger i egne lag og beholder fargene. */
 :root[data-theme="dark"] #map { background: #1E2D38; }
-:root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
 /* Flyfoto (valgfritt i «Lag og filtre») beholder fargene, bare litt dempet i mørk visning, og grått under prognosen */
 :root[data-theme="dark"] .leaflet-tile-pane > .photo-tiles { filter: brightness(.85); }
 .fc-on .leaflet-tile-pane > .photo-tiles { filter: grayscale(1) brightness(.8); }
-:root:not([data-theme="dark"]) .mc-dark { display: none; }
-body:not(:has(.fc-on)) .mc-fc { display: none; }
-.mc-btn { min-height: 20px; padding: 0 4px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
-.mc-list { overflow: hidden; text-overflow: ellipsis; }
-.mc-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(320px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); white-space: normal; font-size: 12px; line-height: 1.45; }
-.mc-head { margin: 0 0 4px; font-weight: 600; }
-.mc-src { margin: 0 0 6px; padding: 0; list-style: none; }
-.mc-src li { margin: 2px 0; }
-.mc-what { color: var(--soft); }
-@media (max-width: 700px) {
-  .map-credit { padding: 0 6px; }
-  .map-credit .mc-list, .map-credit .mc-sep { display: none; }
-}
-.map-zoom { position: absolute; right: 12px; top: 12px; z-index: 500; display: grid; gap: 6px; }
-.map-zoom .map-fs svg { width: 20px; height: 20px; }
 /* Fullskjerm (map.js fullscreenButton): nettleserens fullskjerm, eller hele vinduet der den mangler (iPhone) */
 #map-view.map-full { position: fixed; inset: 0; z-index: 2000; width: auto; height: 100vh; height: 100dvh; margin: 0; border-radius: 0; border: 0; background: var(--bg, #0b1620); }
 #map-view.map-full #map { height: 100% !important; border-radius: 0; }
 #map-view.map-full .map-zoom { top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); }
 body.map-full-on { overflow: hidden; }
 body.hn-shell.split #map-view.map-full, body.split #map-view.map-full { position: fixed; top: 0; height: 100dvh; grid-column: auto; grid-row: auto; }
-.map-zoom .icon-btn { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 22px; font-weight: 700; }
-.mk-wrap { background: none; border: 0; }
-/* Kartmerkene: skiva er mørk (lokale og egne stasjoner) eller grå (offisielle og vei) i begge temaene, så
-   vindfargene er de lyse i begge. Sen måling: hul og stiplet uten farge, aldri grå fyll. */
-.mk { --mk-c: #DDE5EA; --mk-fill: #1C2B33; --mk-ink: #fff; position: relative; width: 40px; height: 40px; }
-.mk-off { --mk-fill: #56636B; }
-.mk svg { position: relative; z-index: 1; width: 40px; height: 40px; display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .45)); }
-.mk-bg { fill: var(--mk-fill); stroke: var(--mk-c); stroke-width: 2.5; }
-.mk-off .mk-bg { stroke-width: 2; }
-.mk-notch { fill: var(--mk-c); stroke: #0B141B; stroke-width: .8; stroke-linejoin: round; }
-.mk-n { fill: var(--mk-ink); font: 800 13px var(--display); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
-.mk-off .mk-n { font-size: 11.5px; }
-.mk.lvl-calm { --mk-c: #9AABB6; } .mk.lvl-ok { --mk-c: #6BDB9A; } .mk.lvl-warn { --mk-c: #F7C66B; } .mk.lvl-bad { --mk-c: #FF8F85; }
-.mk.stale { --mk-c: var(--soft); --mk-fill: var(--surface); --mk-ink: var(--soft); }
-.mk.stale .mk-bg { stroke-dasharray: 4 3; fill-opacity: .9; }
-.mk.stale .mk-notch { display: none; }
-.mk.mk-dot svg { transform: scale(.45); }
-.mk.mk-dot .mk-v { display: none; }
-.mk-v { position: absolute; left: 35px; top: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface); color: var(--ink); font: 800 13px/18px var(--display); box-shadow: 0 1px 3px rgb(0 0 0 / .3); white-space: nowrap; }
-.mk-off .mk-v { left: 32px; }
-.mk.stale .mk-v { color: var(--soft); }
-.mk-tag { margin-right: 4px; font: 700 9.5px/1 var(--display); letter-spacing: .06em; color: var(--soft); }
 .sheet { position: absolute; left: 10px; right: 10px; bottom: 26px; z-index: 600; max-width: 460px; margin: 0 auto; }
 .sheet .card { box-shadow: var(--shadow-hi); }
 .card.compact { gap: 6px; padding-top: 10px; padding-bottom: 10px; }

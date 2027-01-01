@@ -108,8 +108,11 @@ test('kortene følger kontrakten, med toppkortet bare når en favoritt er flybar
   const list = await listFor(db, basic);
   const out = cards(basic, list, { favs: ['st-start', 'st-dal'], outlook: outlookFor(), now: NOW });
   valid('produkt-kort', out);
-  assert.deepEqual(out.cards.map((c) => c.id), ['flybart', 'favoritter', 'flyvaer']);
-  const [hero, fav] = out.cards;
+  assert.deepEqual(out.cards.map((c) => c.id), ['flybart', 'favoritter', 'kart', 'flyvaer']);
+  const [hero, fav, kart] = out.cards;
+  // Kartet med favorittene (public/mapcard.js i skallet), bare id-er brukeren ser
+  assert.deepEqual(kart.map, { module: 'mapcard.js', ids: ['st-start', 'st-dal'] });
+  assert.equal(kart.kind, 'map');
   assert.equal(hero.hero, true);
   assert.equal(hero.value, 'Testtoppen');
   assert.equal(hero.action.href, '#/stasjon/st-start');

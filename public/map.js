@@ -7,6 +7,10 @@ import { windLevel, freshness, siteRank, doubtful, compareSensors, isLocal, mapT
 import { notamState, notamInWindow, nextStart } from './notamtime.js';
 
 let L = null;
+// Mappen modulen ligger i: '' på egen adresse (som før), /vaeret/ når kartet vises på den samlede siden (mapcard.js).
+// Bare bakgrunnskartet bruker den, fordi bare det lastes av kortet på «I dag».
+const HERE = new URL('./', import.meta.url).pathname;
+const BASE = HERE === '/' ? '' : HERE;
 let map = null;
 let layer = null;
 let fitted = false;
@@ -72,7 +76,8 @@ function labelText(s) {
 /** Omtrent hvor bred markøren med etiketten er, i piksler til høyre for punktet (tall ~7,5 px, kilden ~30 px). */
 const labelWidth = (s) => 22 + 7.5 * labelText(s).length + (!isClub(s) && mapTag(s) ? 32 : 0);
 
-function markerEl(s) {
+/** Vindmerket for en stasjon, som på kartet (også kartkortet på «I dag», mapcard.js). */
+export function markerEl(s) {
   if (mode === 'temp') return tempMarker(s);
   const o = s.latest;
   const fr = freshness(s);
@@ -113,7 +118,7 @@ export const background = () => (bgKind === 'photo' && photo ? 'photo' : 'map');
 const shownLayers = () => (background() === 'photo' ? [{ credit: photo.credit, credit_url: photo.credit_url }] : (basemap || []));
 async function loadBasemap() {
   try {
-    const b = await get('api/v1/basemap');
+    const b = await get(`${BASE}api/v1/basemap`);
     const p = b?.photo;
     photo = p && typeof p === 'object' ? { credit: typeof p.credit === 'string' ? p.credit : '',
       credit_url: typeof p.credit_url === 'string' ? p.credit_url : null, max: Number.isFinite(p.max_zoom) ? p.max_zoom : 18 } : null;
@@ -131,7 +136,7 @@ function setBackground(kind, m = map) {
   try { localStorage.setItem(BG_KEY, bgKind); } catch { /* lagring av */ }
   if (m && topoL) {
     if (background() === 'photo') {
-      photoL ??= L.tileLayer('api/v1/basemap/photo/{z}/{x}/{y}.png', { maxZoom: Math.max(17, photo.max), maxNativeZoom: photo.max, className: 'photo-tiles' });
+      photoL ??= L.tileLayer(`${BASE}api/v1/basemap/photo/{z}/{x}/{y}.png`, { maxZoom: Math.max(17, photo.max), maxNativeZoom: photo.max, className: 'photo-tiles' });
       if (!m.hasLayer(photoL)) photoL.addTo(m).bringToBack();
       if (m.hasLayer(topoL)) m.removeLayer(topoL);
     } else {
@@ -257,7 +262,7 @@ function topoLayer(layers) {
         const got = [];
         for (const x of usable) {
           let img = null;
-          try { img = await loadImg(`api/v1/basemap/${x.i}/${c.z}/${c.x}/${c.y}.png`); } catch { /* prøv neste lag */ }
+          try { img = await loadImg(`${BASE}api/v1/basemap/${x.i}/${c.z}/${c.x}/${c.y}.png`); } catch { /* prøv neste lag */ }
           if (img) got.push(img);
           if (img && !hasHoles(img)) break;
         }

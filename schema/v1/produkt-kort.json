@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:wx:schema:v1:produkt-kort",
   "title": "Kortene til «I dag»",
-  "description": "GET /api/produkt/v1/kort?fav=id1,id2 (hofstadnet/app docs/produkt.md). Høyst tre kort, høyst ett med hero",
+  "description": "GET /api/produkt/v1/kort?fav=id1,id2 (hofstadnet/app docs/produkt.md). Høyst fire kort, høyst ett med hero",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
     },
     "cards": {
       "type": "array",
-      "maxItems": 3,
+      "maxItems": 4,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -44,7 +44,8 @@
             "enum": [
               "list",
               "stat",
-              "status"
+              "status",
+              "map"
             ]
           },
           "href": {
@@ -292,6 +293,29 @@
                 "maxLength": 200,
                 "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)",
                 "description": "Relativ til delens prefiks (/vaeret/ på den samlede siden). Aldri fra roten eller til en annen vert"
+              }
+            }
+          },
+          "map": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "module",
+              "ids"
+            ],
+            "description": "Kartet (kind map): modulen i delen som lager det (mount(boks, { ids })), og favorittene",
+            "properties": {
+              "module": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,40}\\.js$"
+              },
+              "ids": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+                }
               }
             }
           }

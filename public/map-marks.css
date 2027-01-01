@@ -1,0 +1,43 @@
+/* Kartet og vindmerkene (public/map.js): kreditering, zoom, mørkt bakgrunnskart og merkene. Egen fil, så kartkortet
+   på «I dag» på den samlede siden (public/mapcard.css) bruker de samme stilene. Lastes av style.css. */
+.map-credit { position: absolute; right: 6px; bottom: 4px; z-index: 500; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 12px); margin: 0; padding: 2px 8px; border-radius: 6px; background: var(--surface); font-size: 11px; line-height: 16px; white-space: nowrap; opacity: .9; }
+.map-credit .credit { display: inline; font-size: inherit; }
+:root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
+.map-zoom { position: absolute; right: 12px; top: 12px; z-index: 500; display: grid; gap: 6px; }
+.map-zoom .map-fs svg { width: 20px; height: 20px; }
+.map-zoom .icon-btn { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 22px; font-weight: 700; }
+.mk-wrap { background: none; border: 0; }
+/* Kartmerkene: skiva er mørk (lokale og egne stasjoner) eller grå (offisielle og vei) i begge temaene, så
+   vindfargene er de lyse i begge. Sen måling: hul og stiplet uten farge, aldri grå fyll. */
+.mk { --mk-c: #DDE5EA; --mk-fill: #1C2B33; --mk-ink: #fff; position: relative; width: 40px; height: 40px; }
+.mk-off { --mk-fill: #56636B; }
+.mk svg { position: relative; z-index: 1; width: 40px; height: 40px; display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .45)); }
+.mk-bg { fill: var(--mk-fill); stroke: var(--mk-c); stroke-width: 2.5; }
+.mk-off .mk-bg { stroke-width: 2; }
+.mk-notch { fill: var(--mk-c); stroke: #0B141B; stroke-width: .8; stroke-linejoin: round; }
+.mk-n { fill: var(--mk-ink); font: 800 13px var(--display); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.mk-off .mk-n { font-size: 11.5px; }
+.mk.lvl-calm { --mk-c: #9AABB6; } .mk.lvl-ok { --mk-c: #6BDB9A; } .mk.lvl-warn { --mk-c: #F7C66B; } .mk.lvl-bad { --mk-c: #FF8F85; }
+.mk.stale { --mk-c: var(--soft); --mk-fill: var(--surface); --mk-ink: var(--soft); }
+.mk.stale .mk-bg { stroke-dasharray: 4 3; fill-opacity: .9; }
+.mk.stale .mk-notch { display: none; }
+.mk.mk-dot svg { transform: scale(.45); }
+.mk.mk-dot .mk-v { display: none; }
+.mk-v { position: absolute; left: 35px; top: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface); color: var(--ink); font: 800 13px/18px var(--display); box-shadow: 0 1px 3px rgb(0 0 0 / .3); white-space: nowrap; }
+.mk-off .mk-v { left: 32px; }
+.mk.stale .mk-v { color: var(--soft); }
+.mk-tag { margin-right: 4px; font: 700 9.5px/1 var(--display); letter-spacing: .06em; color: var(--soft); }
+/* Krediteringen med «Kilder» (sourcesPanel i map.js) */
+:root:not([data-theme="dark"]) .mc-dark { display: none; }
+body:not(:has(.fc-on)) .mc-fc { display: none; }
+.mc-btn { min-height: 20px; padding: 0 4px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
+.mc-list { overflow: hidden; text-overflow: ellipsis; }
+.mc-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(320px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); white-space: normal; font-size: 12px; line-height: 1.45; }
+.mc-head { margin: 0 0 4px; font-weight: 600; }
+.mc-src { margin: 0 0 6px; padding: 0; list-style: none; }
+.mc-src li { margin: 2px 0; }
+.mc-what { color: var(--soft); }
+@media (max-width: 700px) {
+  .map-credit { padding: 0 6px; }
+  .map-credit .mc-list, .map-credit .mc-sep { display: none; }
+}
