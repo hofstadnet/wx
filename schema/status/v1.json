@@ -49,7 +49,13 @@
         "fetch": { "type": "boolean" }, "label": { "type": ["string", "null"], "maxLength": 40 } } } },
       "events": { "type": "array", "maxItems": 100, "items": { "type": "object", "required": ["at", "kind", "action", "by"], "additionalProperties": false, "properties": {
         "at": { "type": "string", "format": "date-time" }, "kind": { "enum": ["audit", "error"] },
-        "action": { "type": "string", "pattern": "^[a-z][a-z0-9._/-]{0,40}$" }, "by": { "enum": ["owner", "user", "system", null] } } } }
+        "action": { "type": "string", "pattern": "^[a-z][a-z0-9._/-]{0,40}$" }, "by": { "enum": ["owner", "user", "system", null] } } } },
+      "ai": { "type": "array", "maxItems": 12, "$comment": "Bruk av språkmodeller per funksjon og måned, til KI-kostnaden i Status. Bare antall og tokens, aldri innhold. tokens er det som ikke er delt i inn og ut.",
+        "items": { "type": "object", "required": ["id", "month", "model", "calls", "failed", "in_tok", "out_tok", "tokens", "cap"], "additionalProperties": false, "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "month": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "model": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9.-]{1,59}$" },
+        "calls": { "$ref": "#/$defs/count" }, "failed": { "$ref": "#/$defs/count" }, "in_tok": { "$ref": "#/$defs/count" },
+        "out_tok": { "$ref": "#/$defs/count" }, "tokens": { "$ref": "#/$defs/count" }, "cap": { "type": ["integer", "null"], "minimum": 0 } } } }
     } }
   },
   "additionalProperties": false,
@@ -75,7 +81,8 @@
         "jobs": [{ "id": "harvest", "state": "ok", "last_at": "2026-07-15T11:55:00.000Z", "ok_at": "2026-07-15T11:55:00.000Z", "ms": 4200, "error": null },
           { "id": "model", "state": "failed", "last_at": "2026-07-15T11:00:00.000Z", "ok_at": "2026-07-15T09:00:00.000Z", "ms": 900, "error": "TypeError: [adresse] svarte 503" }],
         "events": [{ "at": "2026-07-15T10:00:00.000Z", "kind": "audit", "action": "token.create", "by": "owner" },
-          { "at": "2026-07-15T11:00:00.000Z", "kind": "error", "action": "job.model", "by": "system" }]
+          { "at": "2026-07-15T11:00:00.000Z", "kind": "error", "action": "job.model", "by": "system" }],
+        "ai": [{ "id": "daytext", "month": "2026-07", "model": "model-a-1", "calls": 40, "failed": 1, "in_tok": 42000, "out_tok": 9800, "tokens": 0, "cap": 1000 }]
       } },
     { "schema": "hofstadnet-status/1", "service": "flights", "version": null, "at": "2026-07-15T12:00:00.000Z", "ok": false, "state": "down",
       "jobs": { "backup": "late", "sites": "failed", "move": "never" }, "sources": null,

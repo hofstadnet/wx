@@ -64,6 +64,10 @@ adresser eller feiltekst.
   som gjør hentingen (`backfill`, `backfill-archive`).
 - «Henter nå» på statussiden: jobbene som henter data, har `fetch: true` og et kort navn i `label` (høyst 40 tegn,
   `FETCH_JOBS` i `src/status.js`). Navnet sier hva som hentes (Målinger, Værvarsler, Webkamerabilder), aldri fra hvem.
+- `detail.ai` er bruken av språkmodellen i «Dagen forklart» (`daytext`) og bildevurderingen (`vision`) denne og forrige
+  måned: kall, feilede, tokens inn og ut (`in_tok`, `out_tok` i `daytext_usage` og `vision_usage`), tokens som ikke er
+  delt (fra før kolonnene kom), modellen i oppsettet nå og taket (`max_month`). Status regner KI-kostnaden av det
+  (`worker/src/aicost.js` i status). Ingen tekster, bilder eller steder (`src/aiusage.js`).
 - Skjemaet står i `schema/status/v1.json`. Nye felt kan legges til; endringer som bryter, får `hofstadnet-status/2`.
   Skjemaet eies av wx. Flylogg og statussiden har kopier, og den daglige kontrollen i hofstadnet/operations
   (`contracts.json`) melder fra når de ikke er like. Eksemplene i skjemaet sjekkes her og mot mottaket i statussiden.

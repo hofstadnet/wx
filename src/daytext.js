@@ -99,9 +99,11 @@ export async function reserve(db, conf, now) {
   const r = await db.prepare('UPDATE daytext_usage SET reserved = reserved + 1 WHERE month = ?1 AND reserved < ?2').bind(m, conf.max_month).run();
   return (r.meta?.changes || 0) === 1;
 }
-async function settle(db, now, ok, tokens = 0) {
-  await db.prepare(`UPDATE daytext_usage SET ${ok ? 'done = done + 1, tokens = tokens + ?2' : 'failed = failed + 1'} WHERE month = ?1`)
-    .bind(...(ok ? [monthOf(now), tokens] : [monthOf(now)])).run();
+/** Fører ett kall. u er { in, out } med tokens fra svaret; summen føres også i tokens. */
+async function settle(db, now, ok, u = {}) {
+  const i = u.in || 0, o = u.out || 0;
+  await db.prepare(`UPDATE daytext_usage SET ${ok ? 'done = done + 1, tokens = tokens + ?2 + ?3, in_tok = in_tok + ?2, out_tok = out_tok + ?3' : 'failed = failed + 1'} WHERE month = ?1`)
+    .bind(...(ok ? [monthOf(now), i, o] : [monthOf(now)])).run();
 }
 /** Forbruket i måneden: { month, reserved, done, failed, tokens }. */
 export async function usage(db, now = Date.now()) {
@@ -152,7 +154,7 @@ export async function daytextTrial(env, { model, items, fetcher = fetch, now = D
     if (!await reserve(env.WX_DB, conf, now)) { results.push({ id, error: 'Taket for måneden er nådd' }); break; }
     try {
       const t = await write(env, conf, m, facts, { fetcher, specs });
-      await settle(env.WX_DB, now, true, t.input_tokens + t.output_tokens);
+      await settle(env.WX_DB, now, true, { in: t.input_tokens, out: t.output_tokens });
       results.push({ id, ...t, issues: checkText(facts, t) });
     } catch (e) {
       await settle(env.WX_DB, now, false);
@@ -296,7 +298,7 @@ export async function daytextFor(env, facts, { conf, fetcher = fetch, now = Date
   if (!await reserve(db, conf, now)) { await db.prepare('DELETE FROM daytext_cache WHERE hash = ?').bind(key).run(); return tmpl; }
   try {
     const t = await write(env, conf, model, f, { fetcher });
-    await settle(db, now, true, t.input_tokens + t.output_tokens);
+    await settle(db, now, true, { in: t.input_tokens, out: t.output_tokens });
     const ok = !checkText(f, t).length;
     const out = ok ? { tittel: t.tittel, tekst: t.tekst } : { tittel: tmpl.tittel, tekst: tmpl.tekst };
     await db.prepare('UPDATE daytext_cache SET tittel = ?2, tekst = ?3, ai = ?4 WHERE hash = ?1').bind(key, out.tittel, out.tekst, ok ? 1 : 0).run();

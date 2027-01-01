@@ -12,6 +12,7 @@
 import { stoppedFeeds } from './health.js';
 import { STATION_ON } from './schedule.js';
 import { OBS_SINCE } from './history.js';
+import { aiUsage } from './aiusage.js';
 
 const DAY = 86400, KEEP_DAYS = 90;
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -458,7 +459,9 @@ export async function snapshot(db, { version = null, at = nowS(), owner = '', fc
     backup: s.backup ? { state: s.backup.state, age_h: Math.round((at - s.backup.started) / 3600) } : null,
     size: d ? { db_bytes: d.dbBytes ?? null, rows: d.obs ?? null } : null,
     detail: { ...(await detailWithFc(db, s, { at, owner }, fc)),
-      backfill: await backfillProgress(db, { at, bytesPerRow: d?.dbBytes && d?.obs ? d.dbBytes / d.obs : null }).catch(() => []) },
+      backfill: await backfillProgress(db, { at, bytesPerRow: d?.dbBytes && d?.obs ? d.dbBytes / d.obs : null }).catch(() => []),
+      // Kall og tokens i «Dagen forklart» og bildevurderingen, til KI-kostnaden i Status
+      ai: await aiUsage(db, at * 1000).catch(() => []) },
   };
 }
 
