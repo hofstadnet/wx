@@ -8,10 +8,14 @@
 //   launchesNear: innen 500 m og høyst 150 m i høyde).
 // - Hvem som spør (viewer: { owner, rights, deny } fra Konto, via Flylogg) avgjør hva som er med, med de samme reglene
 //   som i Været (src/viewer.js): private stasjoner og kameraene deres bare for dem som har lov. Ingen eiernavn går ut.
+// - Retningsringen og fargen regnes her, med samme regel som stasjonskortet og «Favoritter nå» på I dag (stationOut i
+//   src/produkt.js): sektorene til stasjonen, tone (ok, warn, bad, calm), fit («Rett inn», «Grenseretning», «Utenfor»)
+//   og flag når målingen er usikker. Flylogg tegner bare, så ringen ser lik ut på alle sidene.
 
 import { stationsNear } from './api.js';
 import { camerasFor, visibleCamera, toCamera } from './cameras.js';
 import { viewerOf } from './viewer.js';
+import { stationOut, windNow } from './produkt.js';
 
 export const NEAR_KM = 15;
 export const ON_START_KM = 0.5;
@@ -45,14 +49,15 @@ export async function takeoffNow(db, takeoff, pos, who) {
   const near = await stationsNear(db, lat, lon, NEAR_KM, { owner: v });
   const onStart = (s) => s.distance_km <= ON_START_KM && (ele == null || s.elevation_m == null || Math.abs(s.elevation_m - ele) <= ON_START_DZ);
 
-  const stations = near.slice(0, MAX_STATIONS).map((s) => ({
+  const stations = near.slice(0, MAX_STATIONS).map((s) => { const c = stationOut(s, windNow(s)); return {
     id: s.id, number: s.number ?? null, name: s.name, kind: s.kind, distance_km: s.distance_km, elevation_m: s.elevation_m ?? null,
     on_start: onStart(s),
     // Krediteringen bare for åpne kilder. Private stasjoner vises uten navn på eieren.
     credit: s.kind === 'private' ? null : text(s.credit, 120),
     latest: s.latest ? { time: s.latest.time, wind_ms: num(s.latest.wind_ms), gust_ms: num(s.latest.gust_ms), dir_deg: num(s.latest.dir_deg),
       temp_c: num(s.latest.temp_c), quality: Array.isArray(s.latest.quality) ? s.latest.quality : [] } : null,
-  }));
+    sectors: c.sectors || [], tone: c.tone, fit: c.fit ?? null, flag: c.flag ?? null,
+  }; });
 
   // Kameraene koblet for hånd, i rekkefølgen i tabellen, og bare de brukeren ser
   const cameras = [], seen = new Set();

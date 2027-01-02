@@ -29,6 +29,20 @@
           "elevation_m": { "$ref": "#/$defs/n" },
           "on_start": { "type": "boolean" },
           "credit": { "$ref": "#/$defs/text" },
+          "sectors": {
+            "description": "Sektorene til stasjonen, som på stasjonskortet: fra og til i grader med klokka, q good eller marginal. Tom når stasjonen ikke har noen.",
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "to", "q"],
+              "properties": { "from": { "type": "number", "minimum": 0, "maximum": 360 }, "to": { "type": "number", "minimum": 0, "maximum": 360 }, "q": { "enum": ["good", "marginal"] } }
+            }
+          },
+          "tone": { "description": "Fargen som på stasjonskortet: ok (grønn pil og tall), warn, bad eller calm (nøytral, også når målingen er usikker eller gammel).", "enum": ["ok", "warn", "bad", "calm"] },
+          "fit": { "description": "Hvordan retningen passer sektorene, som på stasjonskortet. null uten sektorer, retning eller når det er stille.", "enum": ["Rett inn", "Grenseretning", "Utenfor", null] },
+          "flag": { "description": "Hvorfor målingen er usikker eller gammel, kort. null ellers.", "type": ["string", "null"], "maxLength": 80 },
           "latest": {
             "oneOf": [
               { "type": "null" },
