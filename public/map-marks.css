@@ -4,7 +4,7 @@
 .map-credit .credit { display: inline; font-size: inherit; }
 :root[data-theme="dark"] .leaflet-tile-pane > .topo-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.75); }
 .map-zoom { position: absolute; right: 12px; top: 12px; z-index: 500; display: grid; gap: 6px; }
-.map-zoom .map-fs svg { width: 20px; height: 20px; }
+.map-zoom .map-fs svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .map-zoom .icon-btn { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); font-size: 22px; font-weight: 700; }
 .mk-wrap { background: none; border: 0; }
 /* Kartmerkene: skiva er mørk (lokale og egne stasjoner) eller grå (offisielle og vei) i begge temaene, så

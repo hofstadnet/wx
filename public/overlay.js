@@ -8,10 +8,10 @@
 //   kameraene. På PC vises oversikten ved peking (peek), og et klikk åpner vinduet. Stasjonssiden er én lenke unna.
 // - Stilene står i overlay.css, som lastes første gang, så vinduet aldri vises uten stiler.
 
-import { el, num } from './lib.js';
-import { openBig, cameraStrip } from './camera.js';
-import { dirDial, dirState, peek as peekBox, sparkline } from './card.js';
-import { sectorMatch, windLevel, freshness, doubtful, setSources, placeName, sensorName } from './wind.js';
+import { el, num, ageText } from './lib.js';
+import { openBig, cameraStrip, camIcon } from './camera.js';
+import { dirDial, dirState, peek as peekBox, sparkline, stationMeta, quickFacts } from './card.js';
+import { sectorMatch, windLevel, freshness, doubtful, setSources, placeName, sensorName, LEVELS, compass } from './wind.js';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const KEEP_MS = 60e3;
@@ -88,7 +88,9 @@ function tabbed(items, base, onSelect = () => {}) {
     items.forEach((x, j) => { x.pane.inert = i !== j; });
     onSelect(i);
   };
-  const go = (i, behavior = 'instant') => row.scrollTo({ left: i * row.clientWidth, behavior });
+  // Rutene står med et mellomrom, så kanten av neste rute ikke skimtes; plassen regnes fra rutene selv
+  const at = (i) => items[i].pane.offsetLeft - items[0].pane.offsetLeft;
+  const go = (i, behavior = 'instant') => row.scrollTo({ left: at(i), behavior });
   if (items.length < 2) { select(0); return { tabs: null, row, select, go }; }
   const list = el('div', 'wxo-tabs');
   list.setAttribute('role', 'tablist');
@@ -113,36 +115,72 @@ function tabbed(items, base, onSelect = () => {}) {
   let t = 0;
   row.addEventListener('scroll', () => {
     clearTimeout(t);
-    t = setTimeout(() => { const i = Math.round(row.scrollLeft / Math.max(1, row.clientWidth)); if (items[i] && i !== cur) select(i); }, 80);
+    t = setTimeout(() => { let i = 0; items.forEach((_, j) => { if (Math.abs(at(j) - row.scrollLeft) < Math.abs(at(i) - row.scrollLeft)) i = j; }); if (i !== cur) select(i); }, 80);
   }, { passive: true });
   select(0);
   return { tabs: list, row, select, go };
 }
 
+/** Innholdet for én måler i det lille kortet: som stasjonskortet i Været, uten grafen og lista over målerne. */
+function miniPane(s) {
+  const o = s.latest;
+  const fr = freshness(s);
+  const stale = fr !== 'fresh';
+  const doubt = doubtful(s);
+  const level = o && !stale && !doubt ? windLevel(o.wind_ms, o.gust_ms) : null;
+  const pane = el('div', `wxo-mpane${stale || doubt ? ' stale' : ''}`);
+  const a = o ? ageText(o.time) : null;
+  pane.append(el('p', `wxo-age${stale ? ' old' : ''}`, !o ? 'Ingen målinger ennå' : stale ? `⚠ Gammel måling, ${a}` : a === 'nå' ? 'Målt nå nettopp' : `Målt for ${a} siden`));
+  for (const t of [s.status, s.alert !== s.status ? s.alert : null]) if (t) pane.append(el('p', 'wxo-warn', `⚠ ${t}`));
+  if (!o) return pane;
+  const calm = o.wind_ms === 0 && o.gust_ms === 0;
+  const wind = el('div', 'wxo-wind', null,
+    el('p', 'wxo-now', null, el('span', 'v', num(o.wind_ms)), el('span', 'u', 'm/s')),
+    el('p', 'wxo-gust', null, 'Kast ', el('strong', null, o.gust_ms == null ? '–' : num(o.gust_ms)), ' m/s'),
+    level ? el('p', `lvl lvl-${level}`, `${LEVELS[level].symbol} ${LEVELS[level].label}`) : null);
+  const dir = el('div', 'wxo-dir', null, dialOf(s),
+    el('p', 'wxo-dirt', o.dir_deg == null || calm ? (o.wind_ms === 0 ? 'Stille' : 'Retning –') : `Fra ${compass(o.dir_deg)} ${Math.round(o.dir_deg)}°`));
+  pane.append(el('div', 'wxo-mbody', null, wind, dir));
+  const facts = quickFacts(s);
+  if (facts.length) pane.append(el('div', 'wxo-facts', null, ...facts));
+  return pane;
+}
+
 /**
- * Det lille kortet over kartet på «I dag» (mapcard.js), som kortet over kartet i Været: retningsringen og vinden nå for
- * hver måler på stedet, med faner og sveip når de er flere, og kartet synlig rundt. «Mer» åpner det store vinduet
- * (onMore(i) med måleren som vises), krysset lukker (onClose). members er stasjonene fra lista kartet alt har.
+ * Det lille kortet over kartet på «I dag» (mapcard.js), i samme uttrykk som stasjonskortet i Været: stedet med merket og
+ * høyden, kameraknappen, og for hver måler vinden stort med kast, nivået, retningsringen og merkene for temperatur og
+ * varsel. Faner og sveip når stedet har flere målere, og kartet synlig rundt. «Graf, kamera og mer» åpner det store
+ * vinduet (onMore(i) med måleren som vises), krysset lukker (onClose). members er stasjonene fra lista kartet alt har.
  */
 export async function mini(members, { onMore, onClose } = {}) {
   await styles();
-  const base = members.length > 1 ? placeName(members) : members[0]?.name;
-  const box = el('div', 'wxo-mini');
+  const many = members.length > 1;
+  const base = many ? placeName(members) : members[0]?.name;
+  const box = el('div', 'wxo-mini hn-glow');
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', `Stasjonen ${base}`);
   let cur = 0;
-  const items = members.map((s) => {
-    const more = el('button', 'wxo-more', 'Graf, kamera og mer ›');
-    more.type = 'button';
-    more.addEventListener('click', (e) => { e.stopPropagation(); onMore?.(cur); });
-    return { s, pane: el('div', 'wxo-mpane', null, el('div', 'wxo-top', null, el('div', 'wxo-dial', null, dialOf(s)), peekBox(s, null)), more) };
-  });
+  const items = members.map((s) => ({ s, pane: miniPane(s) }));
   const { tabs, row, go } = tabbed(items, base, (i) => { cur = i; });
+  // Kameraene på stedet (alle målerne), som kameraknappen på kortet i Været; trykk viser bildene stort
+  const cams = [];
+  for (const s of members) for (const c of s.cameras || []) if (c?.id && !cams.some((x) => x.id === c.id)) cams.push({ id: c.id, station: s.id, name: c.name, label: c.name, timeline: !!c.shots });
+  let cam = null;
+  if (cams.length) {
+    cam = el('button', 'cam-btn wxo-cam', null, camIcon(), cams.length > 1 ? el('span', 'cam-n', String(cams.length)) : null);
+    cam.type = 'button';
+    cam.setAttribute('aria-label', cams.length > 1 ? `Webkameraer ved ${base} (${cams.length})` : `Webkamera ved ${base}`);
+    cam.addEventListener('click', (e) => { e.stopPropagation(); openCameras({ title: base, items: cams, index: 0 }); });
+  }
   const close = el('button', 'wxo-x', '×');
   close.type = 'button';
   close.setAttribute('aria-label', 'Lukk kortet');
   close.addEventListener('click', (e) => { e.stopPropagation(); onClose?.(); });
-  box.append(el('div', 'wxo-mbar', null, tabs || el('span', 'wxo-mname', base), close), row);
+  const head = el('div', 'wxo-mhead', null, el('div', 'wxo-mtitle', null, el('p', 'wxo-mname', base), stationMeta(members[0], { area: true })), cam, close);
+  const more = el('button', 'wxo-more', 'Graf, kamera og mer ›');
+  more.type = 'button';
+  more.addEventListener('click', (e) => { e.stopPropagation(); onMore?.(cur); });
+  box.append(...[head, tabs, row, more].filter(Boolean));
   for (const ev of ['click', 'dblclick', 'mousedown', 'touchstart', 'wheel', 'pointerdown']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
   requestAnimationFrame(() => go(0));
   return box;
