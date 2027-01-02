@@ -34,7 +34,7 @@ function sectorsText(sectors) {
 function fillStation(s) {
   const f = $('#station-form');
   f.closest('details').open = true;
-  const v = { id: s.id, name: s.name, lat: s.lat, lon: s.lon, masl: s.elevation_m, area: s.area, site: s.site_auto ? '' : (s.site || ''), sectors: sectorsText(s.sectors),
+  const v = { id: s.id, name: s.name, lat: s.lat, lon: s.lon, masl: s.elevation_m, area: s.area, site: s.site_auto ? '' : (s.site || ''), sectors: s.sectors_auto ? '' : sectorsText(s.sectors),
     credit: s.credit, kind: s.kind, visibility: s.visibility, credit_url: s.credit_url, owner_name: s.owner?.name, owner_url: s.owner?.url };
   for (const [k, val] of Object.entries(v)) if (f.elements[k]) f.elements[k].value = val ?? '';
   f.elements.notify.checked = !!s.notify;

@@ -13,8 +13,10 @@ Skjemaene ligger i [schema/v1/](../schema/v1/), og testene sjekker både API-et 
 - **Kilden er en nøytral id** (`station`, `id`). Hvor og hvordan en stasjon hentes, er aldri med. `credit` og
   `credit_url` er krediteringen og lenken eieren har lagt inn for visning.
 - **Sektorer:** `sectors` er de flybare vindretningene, `{ from, to, quality }` i grader med klokka. En sektor kan gå over
-  nord (`from` 330, `to` 20). `quality` er `good` eller `marginal`. `null` betyr at de ikke er satt. `area` er et fritt
-  navn på området.
+  nord (`from` 330, `to` 20). `quality` er `good` eller `marginal`. `null` betyr at de ikke er satt. Står stasjonen på et
+  startsted i Flylogg (innen 500 m og 150 m i høyde) uten egne sektorer, er `sectors` startretningene derfra, med
+  `sectors_auto: true` (jobben `sectors` hver time, `src/takeoffsectors.js`; målerne på samme sted får de samme). Egne
+  sektorer går alltid foran. `area` er et fritt navn på området.
 - **Nummer:** `number` er stasjonens faste nummer hos oss, fra 10001. Det deles ut én gang og endres eller gjenbrukes
   aldri, og kan være `null` de første minuttene etter at stasjonen er lagt inn. `id` er fortsatt nøkkelen.
   `source_station_id` er kildens egen id for stasjonen, og alltid `null` for private stasjoner.

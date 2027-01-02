@@ -234,6 +234,10 @@
       ],
       "description": "Hvor stasjonen står. null når det ikke er kjent"
     },
+    "sectors_auto": {
+      "type": "boolean",
+      "description": "Bare med (true) når sectors er startretningene fra startstedet i Flylogg som stasjonen står på, ikke lagt inn for stasjonen"
+    },
     "site_auto": {
       "type": "boolean",
       "description": "true når site er foreslått ut fra data, false når eieren har satt den"

@@ -69,7 +69,8 @@ Formatene er oppkalt etter formen på svaret. Hvilken kilde som bruker hvilket f
 
 Høyden over havet for stasjoner der kilden ikke oppgir den, hentes én gang i timen fra en høydemodell (`src/elevation.js`, adressen i `app_kv` `elevation`), høyst 100 stasjoner per kall. Slike høyder er merket `stations.masl_src = 'dem'` og er anslått fra terrenget, ikke målt. Høyder fra kilden eller eieren røres aldri.
 
-Stasjonene har også `area` (område), `sectors` (flybare retninger, «200-280, 180-200:marginal») og `status`, en fast
+Stasjonene har også `area` (område), `sectors` (flybare retninger, «200-280, 180-200:marginal», ellers
+startretningene fra startstedet i Flylogg når stasjonen står på en start) og `status`, en fast
 tekst når kilden sier at stasjonen ikke gir tall, for eksempel «Lavt batteri: stasjonen sender ikke». `site` (beliggenhet) foreslås av
 `src/classify.js` og kan settes på styringssiden. Flere sensorer på samme sted får samme `place`, med `sensor` for typen.
 
