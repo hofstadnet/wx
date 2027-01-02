@@ -10,7 +10,7 @@
 
 import { el, get } from './lib.js';
 import { baseMap, markerEl, rank, thinMarks } from './map.js';
-import { setSources } from './wind.js';
+import { setSources, mergePlaces } from './wind.js';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const HERE = new URL('./', import.meta.url).pathname;
@@ -45,14 +45,18 @@ export const farFrom = (here, favs) => !!here && favs.length > 0 && favs.every((
 
 /**
  * Stasjonene på kortet: favorittene først, så alle de andre med posisjon, sortert som på kartet i Været (rank i
- * map.js), så tynningen der (thinMarks) beholder de viktigste når det er tett. Gir { favs, rest }.
+ * map.js), så tynningen der (thinMarks) beholder de viktigste når det er tett. Et sted med flere målere er ett merke
+ * med de andre i also, og er favoritt når en av målerne er det. Gir { favs, rest }.
  */
 export function orderStations(list, ids, order = rank) {
   const ok = (s) => Number.isFinite(s?.lat) && Number.isFinite(s?.lon);
-  const byId = new Map(list.filter(ok).map((s) => [s.id, s]));
-  const favs = ids.map((id) => byId.get(id)).filter(Boolean);
+  // Målere på samme sted (place) blir ett merke med de andre i also, som på kartet i Været (mergePlaces)
+  const merged = mergePlaces(list.filter(ok));
+  const byId = new Map();
+  for (const s of merged) for (const o of [s, ...(s.also || [])]) byId.set(o.id, s);
+  const favs = [...new Set(ids.map((id) => byId.get(id)).filter(Boolean))];
   const fav = new Set(favs.map((s) => s.id));
-  const rest = [...byId.values()].filter((s) => !fav.has(s.id)).map((s) => [order(s), s]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+  const rest = merged.filter((s) => !fav.has(s.id)).map((s) => [order(s), s]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
   return { favs, rest };
 }
 
@@ -74,11 +78,27 @@ export async function mount(box, { ids = [] } = {}) {
   let timer = 0;
   const viewer = import('./overlay.js').catch(() => null);
 
-  const openStation = async (s) => {
-    const href = `${BASE}#/stasjon/${encodeURIComponent(s.id)}`;
+  // Et trykk på et merke viser det lille kortet over kartet (mini i overlay.js), med en fane per måler når stedet har
+  // flere, som kortet på kartet i Været. «Graf, kamera og mer» åpner det store vinduet for måleren som vises.
+  const hrefOf = (id) => `${BASE}#/stasjon/${encodeURIComponent(id)}`;
+  let sheet = null;
+  const closeSheet = () => { sheet?.remove(); sheet = null; };
+  const openBig = async (members, i) => {
+    const first = members[i] || members[0];
+    const others = members.filter((o) => o !== first).map((o) => ({ id: o.id, href: hrefOf(o.id) }));
     const mod = await viewer;
-    if (!(await mod?.open({ kind: 'station', id: s.id, href }))) location.href = href;
+    if (!(await mod?.open({ kind: 'station', id: first.id, href: hrefOf(first.id), others }))) location.href = hrefOf(first.id);
   };
+  const openStation = async (s) => {
+    const members = [s, ...(s.also || [])].map(({ also, placeName: _p, ...o }) => o);
+    const mod = await viewer;
+    if (!mod?.mini) { openBig(members, 0); return; }
+    const next = await mod.mini(members, { onMore: (i) => openBig(members, i), onClose: closeSheet });
+    closeSheet();
+    sheet = next;
+    wrap.append(sheet);
+  };
+  map.on('click', closeSheet);
 
   // Ett element per stasjon; markøren lages først når stasjonen vises, og beholdes så lenge målingen er den samme
   let items = [];
@@ -89,7 +109,7 @@ export async function mount(box, { ids = [] } = {}) {
     if (fav) mk.classList.add('wxmc-fav');
     const m = L.marker(x.ll, { icon: L.divIcon({ html: mk, className: 'mk-wrap', iconSize: [40, 40], iconAnchor: [20, 20] }), keyboard: true, riseOnHover: true });
     m.on('click', () => openStation(s));
-    m.on('add', () => { const e = m.getElement(); if (e) { e.setAttribute('aria-label', s.name || 'Stasjon'); e.setAttribute('role', 'button'); } });
+    m.on('add', () => { const e = m.getElement(); if (e) { e.setAttribute('aria-label', s.placeName || s.name || 'Stasjon'); e.setAttribute('role', 'button'); } });
     x.m = m;
     return m;
   };

@@ -8,10 +8,10 @@
 //   kameraene. På PC vises oversikten ved peking (peek), og et klikk åpner vinduet. Stasjonssiden er én lenke unna.
 // - Stilene står i overlay.css, som lastes første gang, så vinduet aldri vises uten stiler.
 
-import { el } from './lib.js';
+import { el, num } from './lib.js';
 import { openBig, cameraStrip } from './camera.js';
 import { dirDial, dirState, peek as peekBox, sparkline } from './card.js';
-import { sectorMatch, windLevel, freshness, doubtful, setSources } from './wind.js';
+import { sectorMatch, windLevel, freshness, doubtful, setSources, placeName, sensorName } from './wind.js';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const KEEP_MS = 60e3;
@@ -73,29 +73,114 @@ function stationBody(s, rows) {
   return out;
 }
 
-/** Stasjonen i et vindu oppå siden. href er stasjonssiden, som skallet har løst ut fra delens prefiks. */
-async function openStation(id, href) {
-  const [, data] = await Promise.all([styles(), stationData(id)]);
-  if (!data) return false;
-  const { s, rows } = data;
+/**
+ * Fanene for målerne på samme sted og raden man sveiper i, som arket på kartet i Været (fillSheet i app.js). items er
+ * [{ s, pane }]. onSelect(i) kalles når en annen måler vises. Gir { tabs (null med én måler), row, select, go }.
+ */
+function tabbed(items, base, onSelect = () => {}) {
+  const row = el('div', 'wxo-cards');
+  row.append(...items.map((x) => x.pane));
+  const tabs = [];
+  let cur = 0;
+  const select = (i) => {
+    cur = i;
+    tabs.forEach((t, j) => { t.setAttribute('aria-selected', String(i === j)); t.tabIndex = i === j ? 0 : -1; });
+    items.forEach((x, j) => { x.pane.inert = i !== j; });
+    onSelect(i);
+  };
+  const go = (i, behavior = 'instant') => row.scrollTo({ left: i * row.clientWidth, behavior });
+  if (items.length < 2) { select(0); return { tabs: null, row, select, go }; }
+  const list = el('div', 'wxo-tabs');
+  list.setAttribute('role', 'tablist');
+  list.setAttribute('aria-label', 'Målerne på stedet');
+  items.forEach(({ s }, i) => {
+    const l = s.latest;
+    const b = el('button', 'wxo-tab', null, el('span', 'wxo-tn', sensorName(s, base)), el('span', 'wxo-tv', l?.wind_ms != null ? `${num(l.wind_ms)} m/s` : '–'));
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', (e) => { e.stopPropagation(); select(i); go(i, 'smooth'); });
+    b.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const j = (i + d + items.length) % items.length;
+      select(j); go(j, 'smooth'); tabs[j].focus();
+    });
+    tabs.push(b);
+    list.append(b);
+  });
+  // Sveip: fanen følger ruta som står i raden når rullingen stopper
+  let t = 0;
+  row.addEventListener('scroll', () => {
+    clearTimeout(t);
+    t = setTimeout(() => { const i = Math.round(row.scrollLeft / Math.max(1, row.clientWidth)); if (items[i] && i !== cur) select(i); }, 80);
+  }, { passive: true });
+  select(0);
+  return { tabs: list, row, select, go };
+}
+
+/**
+ * Det lille kortet over kartet på «I dag» (mapcard.js), som kortet over kartet i Været: retningsringen og vinden nå for
+ * hver måler på stedet, med faner og sveip når de er flere, og kartet synlig rundt. «Mer» åpner det store vinduet
+ * (onMore(i) med måleren som vises), krysset lukker (onClose). members er stasjonene fra lista kartet alt har.
+ */
+export async function mini(members, { onMore, onClose } = {}) {
+  await styles();
+  const base = members.length > 1 ? placeName(members) : members[0]?.name;
+  const box = el('div', 'wxo-mini');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', `Stasjonen ${base}`);
+  let cur = 0;
+  const items = members.map((s) => {
+    const more = el('button', 'wxo-more', 'Graf, kamera og mer ›');
+    more.type = 'button';
+    more.addEventListener('click', (e) => { e.stopPropagation(); onMore?.(cur); });
+    return { s, pane: el('div', 'wxo-mpane', null, el('div', 'wxo-top', null, el('div', 'wxo-dial', null, dialOf(s)), peekBox(s, null)), more) };
+  });
+  const { tabs, row, go } = tabbed(items, base, (i) => { cur = i; });
+  const close = el('button', 'wxo-x', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Lukk kortet');
+  close.addEventListener('click', (e) => { e.stopPropagation(); onClose?.(); });
+  box.append(el('div', 'wxo-mbar', null, tabs || el('span', 'wxo-mname', base), close), row);
+  for (const ev of ['click', 'dblclick', 'mousedown', 'touchstart', 'wheel', 'pointerdown']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+  requestAnimationFrame(() => go(0));
+  return box;
+}
+
+/**
+ * Stasjonen i et vindu oppå siden. href er stasjonssiden, som skallet har løst ut fra delens prefiks. others er de andre
+ * målerne på samme sted ({ id, href }, fra kartkortet): da står målerne som faner øverst, og innholdet ligger side om
+ * side i en rad man sveiper i. Én måler om gangen.
+ */
+async function openStation(id, href, others = []) {
+  const want = [{ id, href }, ...others.filter((o) => ID.test(String(o?.id)) && o.id !== id)].slice(0, 6);
+  const [, ...got] = await Promise.all([styles(), ...want.map((o) => stationData(o.id).catch(() => null))]);
+  if (!got[0]) return false;
+  const members = want.map((o, i) => (got[i] ? { ...got[i], href: o.href } : null)).filter(Boolean);
+  const base = members.length > 1 ? placeName(members.map((m) => m.s)) : members[0].s.name;
   const dlg = el('dialog', 'cam-dialog wxo-dialog');
-  dlg.setAttribute('aria-label', `Stasjonen ${s.name}`);
+  dlg.setAttribute('aria-label', `Stasjonen ${base}`);
   const close = el('button', 'cam-close', '×');
   close.type = 'button'; close.setAttribute('aria-label', 'Lukk');
   close.addEventListener('click', () => dlg.close());
+  const link = el('a', 'wxo-open', 'Åpne stasjonen');
   const foot = el('div', 'wxo-foot');
-  if (typeof href === 'string' && href) {
-    const a = el('a', 'wxo-open', 'Åpne stasjonen');
-    a.href = href;
-    foot.append(a);
-  }
-  dlg.append(el('div', 'cam-head', null, el('h2', null, null, el('span', null, s.name)), close),
-    el('div', 'wxo-body', null, ...stationBody(s, rows)), foot);
+  const items = members.map((m) => ({ s: m.s, pane: el('div', 'wxo-body', null, ...stationBody(m.s, m.rows)) }));
+  const { tabs, row, go } = tabbed(items, base, (i) => {
+    const h = members[i].href;
+    if (typeof h === 'string' && h) { link.href = h; foot.replaceChildren(link); } else foot.replaceChildren();
+  });
+  dlg.append(...[el('div', 'cam-head', null, el('h2', null, null, el('span', null, base)), close), tabs, row, foot].filter(Boolean));
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
-  close.focus();
+  requestAnimationFrame(() => go(0));
+  // Fokus på selve vinduet, ikke krysset: på iPhone fikk krysset en fokusring når vinduet ble åpnet med et trykk.
+  // Tab går videre til krysset og fanene.
+  dlg.tabIndex = -1;
+  dlg.focus();
   return true;
 }
 
@@ -149,13 +234,13 @@ async function openCameras({ title, items, index = 0 }) {
 }
 
 /**
- * Åpner et vindu oppå siden: { kind: 'images', items, index, title } eller { kind: 'station', id, href }. Gir false
+ * Åpner et vindu oppå siden: { kind: 'images', items, index, title } eller { kind: 'station', id, href, others }. Gir false
  * når det ikke gikk (ukjent, skjult eller ingen svar), så skallet kan følge lenken i stedet.
  */
 export async function open(what) {
   try {
     if (what?.kind === 'images') return await openCameras(what);
-    if (what?.kind === 'station' && ID.test(String(what.id))) return await openStation(what.id, what.href);
+    if (what?.kind === 'station' && ID.test(String(what.id))) return await openStation(what.id, what.href, Array.isArray(what.others) ? what.others : []);
   } catch { /* skallet følger lenken */ }
   return false;
 }
