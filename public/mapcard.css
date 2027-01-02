@@ -12,3 +12,7 @@
 /* Fullskjerm (fullscreenButton i map.js setter map-full på boksen) */
 .wxmc-wrap.map-full { position: fixed; inset: 0; z-index: 2000; margin: 0; border-radius: 0; }
 .wxmc-wrap.map-full .wxmc-map { height: 100vh; height: 100dvh; }
+/* «Min posisjon» under zoom og fullskjerm, og beskjeden når posisjonen ikke kom */
+.wxmc-wrap .wxmc-pos span { font-size: 22px; line-height: 1; }
+.wxmc-wrap .wxmc-pos.busy { opacity: 0.6; }
+.wxmc-note { position: absolute; left: 10px; bottom: 26px; right: 60px; z-index: 500; margin: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 13px; box-shadow: var(--shadow-hi); }
