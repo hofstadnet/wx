@@ -172,6 +172,8 @@ const COLUMNS = [
   ['stations', 'source_ref', 'TEXT'],
   // Flybare vindretninger: JSON-liste med { from, to, quality } i grader med klokka (quality good eller marginal)
   ['stations', 'sectors', 'TEXT'],
+  // Startretningene fra startstedet i Flylogg når stasjonen står på starten (src/takeoffsectors.js); sectors går foran
+  ['stations', 'sectors_auto', 'TEXT'],
   // Fritt navn på området, så stasjonene kan grupperes
   ['stations', 'area', 'TEXT'],
   // Kort, fast tekst når kilden sier at stasjonen ikke gir tall nå (src/harvest.js, STATUS)

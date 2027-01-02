@@ -37,7 +37,7 @@ import { rollupHours, thinObs, backfillJob, archiveBackfillJob, precipFixJob } f
 import { healthJob } from './health.js';
 import { elevationJob } from './elevation.js';
 import { geoJob, geoOf } from './geo.js';
-import { takeoffSectors } from './takeoffsectors.js';
+import { takeoffSectors, stationSectorsJob } from './takeoffsectors.js';
 import { takeoffNow, viewerFrom } from './takeoffnow.js';
 import { numberJob } from './numbers.js';
 import { localityJob } from './places.js';
@@ -664,6 +664,8 @@ export default {
     if (min === 33) ctx.waitUntil(runJob(env, 'daytext', () => daytextJob(env), { quiet: true }));
     // Driftsstatus: hvor ferske kildene er (hver time), og størrelsen (én gang i døgnet, etter tynningen)
     if (min === 19) ctx.waitUntil(runJob(env, 'fresh', () => sampleFreshness(env.WX_DB)));
+    // Startretningene fra Flylogg til stasjonene som står på en start, så retningsringen viser dem (src/takeoffsectors.js)
+    if (min === 45) ctx.waitUntil(runJob(env, 'sectors', () => stationSectorsJob(env)));
     // Målingen går 03:51 UTC i sin egen kjøring (MEASURE_CRON), og tas igjen 51 over hver time samme dag hvis den ikke
     // ble lagret (src/status.js)
     // Sammendraget til den felles statussiden hvert femte minutt (bare når bindingen STATUS finnes)

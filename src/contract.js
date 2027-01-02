@@ -68,6 +68,8 @@ export function toStation(row) {
     municipality: row.municipality ?? null,
     locality: row.locality ?? null,
     sectors: sectorsOf(row.sectors),
+    // Startretningene fra startstedet i Flylogg (src/takeoffsectors.js), ikke lagt inn for stasjonen
+    ...(row.sectors_from_takeoff && sectorsOf(row.sectors) ? { sectors_auto: true } : {}),
     status: row.source_status ?? null,
     source: sourceOf(row),
     // Kildens egen id for stasjonen, bare for stasjoner som ikke er private
