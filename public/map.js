@@ -1292,28 +1292,37 @@ function markerFor(x) {
 }
 
 /**
- * Tegner det som er i utsnittet. Markører som ligger oppå hverandre, blir små prikker uten tall; den viktigste i hver
- * klynge beholder pil og tall. Prikker som ville ligget nesten oppå en annen prikk, tegnes ikke, så et tett kart
- * zoomet ut ikke blir tusen elementer.
+ * Tynningen på kartet: hvilke av items (sortert med de viktigste først, hver med ll og s) som vises i utsnittet til m,
+ * og hvilke av dem som bare blir en prikk. Markører som ligger oppå hverandre, blir små prikker uten tall; den
+ * viktigste i hver klynge beholder pil og tall. Prikker som ville ligget nesten oppå en annen prikk, tegnes ikke, så et
+ * tett kart zoomet ut ikke blir tusen elementer. Brukes også av kartkortet på «I dag» (mapcard.js). Gir Map(item → dot).
  */
-function render() {
-  if (!map || !markers) return;
-  const view = map.getBounds().pad(0.25);
+export function thinMarks(items, m = map) {
+  const view = m.getBounds().pad(0.25);
   const kept = []; // { l, r, y }: plassen merket og etiketten tar
   const dots = new Set();
-  for (const x of markers) {
-    let show = false, dot = false;
-    if (view.contains(x.ll)) {
-      const p = map.latLngToLayerPoint(x.ll);
-      // Etiketten står til høyre, så et merke tar plass fra 20 px til venstre til enden av tallet
-      const box = { l: p.x - 22, r: p.x + labelWidth(x.s), y: p.y };
-      const crowded = kept.some((q) => box.l < q.r && q.l < box.r && Math.abs(q.y - box.y) < 30);
-      if (!crowded) { kept.push(box); show = true; } else {
-        const cell = `${Math.round(p.x / 14)},${Math.round(p.y / 14)}`;
-        if (!dots.has(cell)) { dots.add(cell); show = true; dot = true; }
-      }
+  const out = new Map();
+  for (const x of items) {
+    if (!view.contains(x.ll)) continue;
+    const p = m.latLngToLayerPoint(x.ll);
+    // Etiketten står til høyre, så et merke tar plass fra 20 px til venstre til enden av tallet
+    const box = { l: p.x - 22, r: p.x + labelWidth(x.s), y: p.y };
+    const crowded = kept.some((q) => box.l < q.r && q.l < box.r && Math.abs(q.y - box.y) < 30);
+    if (!crowded) { kept.push(box); out.set(x, false); } else {
+      const cell = `${Math.round(p.x / 14)},${Math.round(p.y / 14)}`;
+      if (!dots.has(cell)) { dots.add(cell); out.set(x, true); }
     }
-    if (!show) { if (x.m && layer.hasLayer(x.m)) layer.removeLayer(x.m); continue; }
+  }
+  return out;
+}
+
+/** Tegner det som er i utsnittet, tynnet ut (thinMarks). */
+function render() {
+  if (!map || !markers) return;
+  const shown = thinMarks(markers);
+  for (const x of markers) {
+    if (!shown.has(x)) { if (x.m && layer.hasLayer(x.m)) layer.removeLayer(x.m); continue; }
+    const dot = shown.get(x);
     const m = markerFor(x);
     if (!layer.hasLayer(m)) m.addTo(layer);
     m.getElement()?.firstElementChild?.classList.toggle('mk-dot', dot);
@@ -1322,7 +1331,8 @@ function render() {
 }
 
 // Lavere tall vises først: ferske målinger, så lokale stasjoner (offisielle tynnes ut der det er tett), så startsteder og fjell, så sterkest vind.
-function rank(s) {
+// Også kartkortet på «I dag» (mapcard.js) sorterer med den.
+export function rank(s) {
   const fr = freshness(s);
   const f = fr === 'fresh' ? 0 : fr === 'stale' ? 1 : 2;
   const v = mode === 'temp' ? (s.latest?.temp_c == null ? 5 : 0) : 0;
