@@ -89,6 +89,20 @@ export function onlyYou(s) {
 }
 
 const meta = (s, km, opts) => el('span', 'meta', null, sourceTag(s), onlyYou(s), ...metaLine(s, km, opts));
+/** Linja under navnet på kortet (merket, høyde, beliggenhet), også for det lille kortet på kartet på «I dag» (overlay.js). */
+export const stationMeta = (s, opts) => meta(s, null, opts);
+
+/** De viktigste merkene under tallene: temperatur, kvalitetsflagg og lavt batteri. Samme tekst som på kortet. */
+export function quickFacts(s) {
+  const o = s.latest;
+  if (!o) return [];
+  const out = [];
+  if (o.temp_c != null) out.push(el('span', 'chip', `${num(o.temp_c)} °C`));
+  for (const q of o.quality || []) out.push(el('span', 'chip flag', `⚠ ${QUALITY_TEXT[q] || q}`));
+  const bat = batteryInfo(s);
+  if (bat?.low) out.push(el('span', 'chip flag', `⚠ Batteri ${bat.text} (lavt)`));
+  return out;
+}
 
 /**
  * Alle målerne på samme sted, hver på sin linje med eget navn (fra databasen), vind, kast, retning og alder, og et
