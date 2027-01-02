@@ -180,7 +180,10 @@ export function sourcesPanel(layers = shownLayers(), src = mapSrc) {
   if (src.notam?.label) row('NOTAM', extLink(src.notam.label, src.notam.href));
   const all = el('a', 'mc-all', 'Alle kilder og lisenser');
   all.href = '#/kilder';
-  return [el('p', 'mc-head', 'Kilder'), ul, all];
+  // Bunnteksten er skjult på kartet på mobil (siden skal ikke rulle), så hjelpen nås herfra
+  const help = el('a', 'mc-help', 'Slik leser du siden');
+  help.href = '#/om';
+  return [el('p', 'mc-head', 'Kilder'), ul, all, help];
 }
 
 /**

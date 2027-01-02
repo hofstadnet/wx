@@ -2347,3 +2347,54 @@ test('luftrommet: trykk på en TIZ viser hvem man ringer, med nummeret fra AIP o
   await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2);
   await expect(page.locator('.as-list .as-call')).toContainText('Telefonlista svarer ikke nå');
 });
+
+test('kartet: et sted med to målere viser ett kort om gangen, sveip og faner bytter måler, og krysset lukker', async ({ page, api }) => {
+  const base = { ...api.state.list[0], kind: 'private', source: null, credit: null, credit_url: null, place: 'sted-9', cameras: [] };
+  api.set({ list: [...api.state.list, { ...base, id: 'privat-7', name: 'Toppmast (nord)', sensor: 'ultrasonic', lat: 60.5, lon: 8.5 }, { ...base, id: 'privat-8', name: 'Toppmast (sør)', sensor: 'cup', lat: 60.5, lon: 8.5 }] });
+  await page.goto('/#/kart');
+  const mk = page.locator('.leaflet-marker-icon[aria-label^="Toppmast"]');
+  await expect(mk).toHaveCount(1);
+  await mk.click();
+  const sheet = page.locator('#map-sheet');
+  await expect(sheet).toBeVisible();
+  const row = sheet.locator('.sheet-cards');
+  const cards = row.locator('.card');
+  await expect(cards).toHaveCount(2);
+  // Bare ett kort synes om gangen, og tabellen med den andre måleren står ikke i kortet (den er fanene)
+  const inView = () => cards.evaluateAll((cs) => cs.map((c) => { const r = c.getBoundingClientRect(), p = c.parentElement.getBoundingClientRect(); return r.left >= p.left - 1 && r.right <= p.right + 1; }));
+  await expect.poll(inView).toEqual([true, false]);
+  await expect(cards.locator('.also-line')).toHaveCount(0);
+  const tabs = sheet.getByRole('tab');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await tabs.nth(1).click();
+  await expect.poll(inView).toEqual([false, true]);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  // Sveip tilbake: fanen følger kortet
+  await row.evaluate((r) => r.scrollTo({ left: 0, behavior: 'instant' }));
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // Hver måler har fortsatt egen stjerne
+  await expect(cards.nth(0).getByRole('button', { name: /Toppmast \(nord\)/ })).toHaveCount(1);
+  await expect(cards.nth(1).getByRole('button', { name: /Toppmast \(sør\)/ })).toHaveCount(1);
+  // Arket holder seg innenfor kartet, så siden ikke må rulles
+  const [b, m] = await Promise.all([sheet.boundingBox(), page.locator('#map').boundingBox()]);
+  expect(b.y).toBeGreaterThanOrEqual(m.y - 1);
+  expect(b.y + b.height).toBeLessThanOrEqual(m.y + m.height + 1);
+  await page.screenshot({ path: 'test-results/ark-to-malere.png' });
+  await sheet.getByRole('button', { name: 'Lukk kortet' }).click();
+  await expect(sheet).toBeHidden();
+});
+
+test('kartet på mobil i skallet: siden rulles ikke, og hjelpen og kildene nås fra «Kilder» på kartet', async ({ page, api }) => {
+  await page.goto('/#/kart');
+  await expect(page.locator('.mk').first()).toBeVisible();
+  await page.locator('.map-credit .mc-btn').click();
+  await expect(page.locator('#mc-panel .mc-help')).toHaveAttribute('href', '#/om');
+  await expect(page.locator('#mc-panel .mc-all')).toHaveAttribute('href', '#/kilder');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.body.classList.add('hn-shell'));
+  await expect(page.locator('#app-foot')).toBeHidden();
+  await page.mouse.wheel(0, 800);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

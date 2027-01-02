@@ -1115,3 +1115,31 @@ a.learn::before { content: ''; width: 14px; height: 14px; flex: none; background
 .as-tel { display: inline-flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.5); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; color: inherit; white-space: nowrap; }
 .as-tel small { font-weight: 500; font-size: 11px; opacity: 0.8; }
 .as-nonum { font-weight: 600; color: var(--warn, #c77a00); }
+/* Arket på kartet: ett kort om gangen, faner for målerne på samme sted, og lukkeknapp (fillSheet i app.js) */
+.sheet-bar { display: flex; align-items: center; gap: 6px; padding: 4px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-hi); }
+.sheet-tabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; }
+.sheet-tab { display: grid; flex: 1; min-width: 0; min-height: 44px; padding: 4px 10px; border: 1px solid transparent; border-radius: calc(var(--r) - 4px); background: transparent; color: var(--soft); font: inherit; text-align: left; cursor: pointer; }
+.sheet-tab .st-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-tab .st-v { font-size: 13px; font-variant-numeric: tabular-nums; }
+.sheet-tab[aria-selected="true"] { color: var(--ink); background: var(--surface-2); border-color: var(--line); }
+.sheet-close { flex: none; margin-left: auto; }
+.sheet-close svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+/* Kortene i arket: side om side, ett synlig om gangen, og sveip mellom dem */
+.sheet-cards { display: flex; align-items: flex-start; gap: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: var(--r); }
+.sheet-cards::-webkit-scrollbar { display: none; }
+.sheet-cards > .card { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+/* Lavere kort på kartet, så mer av kartet synes (også på mobil, der reglene over gjør tallene større) */
+.sheet .card.compact { padding: 10px 14px; }
+.sheet .card.compact .wind-now .v { font-size: 38px; }
+.sheet .card.compact .dial { width: 64px; height: 64px; margin-bottom: 2px; }
+.sheet .card.compact .wind-box { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; }
+.sheet .card.compact .wind-now { flex-basis: 100%; }
+.sheet .card.compact .wind-box .lvl, .sheet .card.compact .wind-box .gust { margin: 0 !important; }
+.sheet .card.compact .wind-box .lvl { padding: 2px 10px; }
+.sheet .card.compact .dir-box p { margin: 0; }
+/* Kartet på mobil i det felles skallet: siden rulles ikke. Bunnteksten ga en tom flate under kartet, og et sveip på
+   kortene rullet hele siden. «Kilder» nede til høyre på kartet har lenkene som sto der. */
+@media (max-width: 860px) {
+  body.hn-shell[data-view="map"] :is(.app-foot, .hn-foot) { display: none; }
+  html:has(> body.hn-shell[data-view="map"]), body.hn-shell[data-view="map"] { overflow: hidden; overscroll-behavior: none; }
+}

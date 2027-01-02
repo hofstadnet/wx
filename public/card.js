@@ -94,11 +94,11 @@ const meta = (s, km, opts) => el('span', 'meta', null, sourceTag(s), onlyYou(s),
  * Alle målerne på samme sted, hver på sin linje med eget navn (fra databasen), vind, kast, retning og alder, og et
  * varsel når de spriker. Hovedmåleren står først.
  */
-function alsoBlock(s, cls = 'also', ctx = null) {
+function alsoBlock(s, cls = 'also', ctx = null, lines = true) {
   if (!s.also?.length) return null;
   const box = el('div', cls);
   const base = s.placeName || s.name;
-  for (const o of [s, ...s.also]) {
+  for (const o of lines ? [s, ...s.also] : []) {
     const l = o.latest;
     const fresh = freshness(o) === 'fresh';
     const line = el('p', `also-line${o === s ? ' main' : ''}`, null,
@@ -118,7 +118,7 @@ function alsoBlock(s, cls = 'also', ctx = null) {
     const diff = compareSensors(s, o);
     if (diff) box.append(el('p', 'also-warn', `⚠ ${diff}`));
   }
-  return box;
+  return box.childElementCount ? box : null;
 }
 
 export function starButton(s, ctx) {
@@ -134,7 +134,7 @@ export function starButton(s, ctx) {
 }
 
 /** Ett kort for en stasjon. Navnet er lenken til stasjonssiden, og hele kortet er trykkflate. */
-export function card(s, ctx, { big = false, link = true, compact = false } = {}) {
+export function card(s, ctx, { big = false, link = true, compact = false, mates = true } = {}) {
   const o = s.latest;
   const fr = freshness(s);
   const stale = fr !== 'fresh';
@@ -186,7 +186,8 @@ export function card(s, ctx, { big = false, link = true, compact = false } = {})
   body.append(dir);
   art.append(body);
 
-  art.append(alsoBlock(s, 'also', ctx) || '');
+  // mates: false når målerne på stedet alt står som faner over kortet (arket på kartet): bare avvikene mellom dem
+  art.append(alsoBlock(s, 'also', ctx, mates) || '');
   if (compact) return art;
   const facts = [];
   const gu = gustiness(o.wind_ms, o.gust_ms);

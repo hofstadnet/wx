@@ -34,6 +34,7 @@ body:not(:has(.fc-on)) .mc-fc { display: none; }
 .mc-list { overflow: hidden; text-overflow: ellipsis; }
 .mc-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(320px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-hi); white-space: normal; font-size: 12px; line-height: 1.45; }
 .mc-head { margin: 0 0 4px; font-weight: 600; }
+.mc-panel :is(.mc-all, .mc-help) { display: block; margin-top: 6px; }
 .mc-src { margin: 0 0 6px; padding: 0; list-style: none; }
 .mc-src li { margin: 2px 0; }
 .mc-what { color: var(--soft); }

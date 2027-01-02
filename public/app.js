@@ -2,8 +2,8 @@
 // stasjon. Laget for mobil i felt: store tall og trykkflater, og siste kjente målinger med alder også uten dekning.
 // Styringen av stasjoner og kilder ligger på /stasjoner.html.
 
-import { $, el, clock, get, HttpError, LOGIN_TEXT, mergeRows, sinceLast, credit } from './lib.js';
-import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
+import { $, el, svgEl, num, clock, get, HttpError, LOGIN_TEXT, mergeRows, sinceLast, credit } from './lib.js';
+import { COUNTRIES, countryOf, countyOf, shownId, distanceKm, matches, passes, freshness, siteRank, isRoad, sourceOf, SOURCES, SITES, regionOf, REGION_ORDER, distanceBand, BAND_ORDER, mergePlaces, placeName, srcGroups, SRC_GROUPS, compareSensors, sensorName, meanWind, setSources, officialGroup, sourceCredits } from './wind.js';
 import { card, row, peek } from './card.js';
 import { stationTable } from './table.js';
 import { loadMeasurements, loadForecast, loadTakeoffs, setCanThermal, prefetchMeasurements } from './detail.js';
@@ -669,8 +669,72 @@ function renderDetail(id, { load = true } = {}) {
 // --- Kartet ---
 
 let pickedPlace = null;
+// Måleren som vises i arket når stedet har flere (valgt med fanene øverst i arket)
+let pickedMember = null;
 /** Kortene for et sted på kartet: ett per måler, hvert med de andre målerne. */
 const membersOf = (s) => (s ? [s, ...(s.also || [])].map(({ also, placeName: _p, ...o }) => withMates(o)) : []);
+/**
+ * Arket på kartet: ett kort om gangen, også når stedet har flere målere. Da ligger kortene side om side i en rad man
+ * sveiper i (scroll-snap), og målerne står som faner øverst med vinden nå; et trykk på en fane blar dit. Hver måler
+ * har fortsatt eget kort med egen stjerne og egne grafer. To kort under hverandre fylte hele kartet på mobil
+ * (Kristoffer 2.1.2027).
+ */
+function fillSheet(sheet, members) {
+  if (!members.length) return;
+  const cur = members.find((o) => o.id === pickedMember) || members[0];
+  pickedMember = cur.id;
+  const many = members.length > 1;
+  const bar = el('div', 'sheet-bar');
+  const row = el('div', 'sheet-cards');
+  const cards = members.map((o) => card(o, ctx, { compact: true, mates: !many }));
+  row.append(...cards);
+  const tabs = [];
+  const select = (i) => {
+    pickedMember = members[i].id;
+    tabs.forEach((t, j) => { t.setAttribute('aria-selected', String(i === j)); t.tabIndex = i === j ? 0 : -1; });
+    cards.forEach((c, j) => { c.inert = i !== j; });
+  };
+  if (many) {
+    const list = el('div', 'sheet-tabs');
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'Målerne på stedet');
+    const base = placeName(members);
+    members.forEach((o, i) => {
+      const l = o.latest;
+      const b = el('button', 'sheet-tab', null, el('span', 'st-name', sensorName(o, base)), el('span', 'st-v', l ? `${num(l.wind_ms)} m/s` : '–'));
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.addEventListener('click', (e) => { e.stopPropagation(); select(i); go(i, 'smooth'); });
+      b.addEventListener('keydown', (e) => {
+        const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        const j = (i + d + members.length) % members.length;
+        select(j); go(j, 'smooth'); tabs[j].focus();
+      });
+      tabs.push(b);
+      list.append(b);
+    });
+    bar.append(list);
+    // Sveip: fanen følger kortet som står midt i raden når rullingen stopper
+    let t = 0;
+    row.addEventListener('scroll', () => {
+      clearTimeout(t);
+      t = setTimeout(() => { const i = Math.round(row.scrollLeft / Math.max(1, row.clientWidth)); if (members[i] && members[i].id !== pickedMember) select(i); }, 80);
+    }, { passive: true });
+  }
+  const go = (i, behavior = 'instant') => row.scrollTo({ left: i * row.clientWidth, behavior });
+  const close = el('button', 'icon-btn sheet-close', null);
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Lukk kortet');
+  close.append(svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }));
+  close.firstChild.append(svgEl('path', { d: 'M6 6l12 12M18 6 6 18' }));
+  close.addEventListener('click', (e) => { e.stopPropagation(); pickedPlace = null; pickedMember = null; sheet.hidden = true; sheet.replaceChildren(); });
+  bar.append(close);
+  sheet.replaceChildren(bar, row);
+  const i = members.indexOf(cur);
+  if (many) { select(i); requestAnimationFrame(() => go(i)); }
+}
 /** Filteret i ord, for kartet: «uten Andre, over 500 moh». */
 function filterText({ hidden = true, country = true, roads = true } = {}) {
   const parts = [country && filter.country ? COUNTRIES[filter.country] : null, ...filter.regions, ...filter.counties.map((k) => k || 'Uten fylke'), ...(hidden ? filter.hideSrc.map((k) => `uten ${SRC_GROUPS[k] || k}`) : []),...filter.sites.map((k) => SITES[k]?.label || 'Ikke satt'), ...filter.sources.map((k) => SOURCES[k] || k),
@@ -1325,10 +1389,11 @@ async function renderMapNow(stale) {
     },
     onPick(s) {
       pickedPlace = s ? s.id : null;
+      pickedMember = s ? s.id : null;
       sheet.hidden = !s;
-      // Et sted med flere målere åpner kortet for hver av dem
-      const members = membersOf(s);
-      sheet.replaceChildren(...members.map((o) => card(o, ctx, { compact: true })));
+      if (!s) { sheet.replaceChildren(); return; }
+      // Et sted med flere målere: ett kort om gangen, med faner for målerne
+      fillSheet(sheet, membersOf(s));
     },
   });
   if (stale()) return;
@@ -1342,8 +1407,7 @@ async function renderMapNow(stale) {
   // Et åpent ark følger med når nye målinger kommer
   if (pickedPlace && !sheet.hidden) {
     const s = list.find((x) => x.id === pickedPlace || x.also?.some((o) => o.id === pickedPlace));
-    const members = membersOf(s);
-    if (members.length) sheet.replaceChildren(...members.map((o) => card(o, ctx, { compact: true })));
+    fillSheet(sheet, membersOf(s));
   }
 }
 
