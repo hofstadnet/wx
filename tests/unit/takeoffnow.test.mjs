@@ -98,3 +98,20 @@ test('svaret følger datakontrakten', async () => {
   const v = ajv.compile(JSON.parse(readFileSync(new URL('../../schema/v1/takeoffnow.json', import.meta.url))));
   for (const who of [null, { rights: ['private'] }, { owner: true }]) { const r = await takeoffNow(db, 'toppen', START, who); assert.ok(v(r), JSON.stringify(v.errors)); }
 });
+
+test('ringen regnes som på stasjonskortet: sektorene, fargen og hvordan retningen passer', async () => {
+  const db = await setup();
+  // Vinden kommer fra 200°: rett inn i en sektor 180–240 og 2,1 m/s i dalen, 1 m/s ved veien uten sektorer
+  await putStation(db, 'dal-1', { name: 'Dalen', kind: 'official', visibility: 'all', lat: 61.19, lon: 10.43, masl: 50, credit: 'Åpen kilde', sectors: '180-240, 240-260:marginal' });
+  const r = await takeoffNow(db, 'toppen', START, { rights: ['private'] });
+  const by = Object.fromEntries(r.stations.map((s) => [s.id, s]));
+  assert.deepEqual(by['dal-1'].sectors, [{ from: 180, to: 240, q: 'good' }, { from: 240, to: 260, q: 'marginal' }]);
+  assert.equal(by['dal-1'].tone, 'ok');
+  assert.equal(by['dal-1'].fit, 'Rett inn');
+  assert.deepEqual(by['vei-st'].sectors, []);
+  assert.equal(by['vei-st'].tone, 'calm', 'uten sektorer ingen grønn pil');
+  assert.equal(by['vei-st'].fit, null);
+  // Den fastlåste måleren (kvalitetsflagg) er nøytral og får grunnen, ikke «Rett inn»
+  assert.equal(by['mast-b'].tone, 'calm');
+  assert.equal(by['mast-b'].fit, null);
+});
