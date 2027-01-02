@@ -23,3 +23,14 @@ test('kartkortet: starter der du er bare når du er langt fra alle favorittene',
   assert.equal(farFrom(null, favs), false);
   assert.equal(farFrom({ lat: 59.9, lon: 10.7 }, []), false, 'uten favoritter styrer ikke posisjonen');
 });
+
+test('kartkortet: målere på samme sted er ett merke, og favoritt når en av dem er det', async () => {
+  const { orderStations } = await import('../../public/mapcard.js');
+  const now = new Date().toISOString();
+  const m = (id, extra) => ({ id, lat: 68.5, lon: 16.5, place: 'sted-1', name: `Fjellet ${id}`, latest: { time: now, wind_ms: 3, gust_ms: 5 }, ...extra });
+  const list = [m('ultra'), m('cup'), { id: 'annen', lat: 68.6, lon: 16.6 }];
+  const { favs, rest } = orderStations(list, ['cup'], () => 0);
+  assert.equal(favs.length, 1, 'ett merke for stedet');
+  assert.deepEqual([favs[0].id, ...favs[0].also.map((o) => o.id)].sort(), ['cup', 'ultra']);
+  assert.deepEqual(rest.map((s) => s.id), ['annen']);
+});
