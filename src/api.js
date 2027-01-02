@@ -23,7 +23,7 @@ export async function stations(db, { owner = false } = {}) {
   const v = viewerOf(owner);
   await ensureSchema(db);
   const { results } = await db.prepare(
-    `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.country, s.region, s.county, s.municipality, s.locality, s.number, s.sectors, s.source_status,
+    `SELECT s.id, s.name, s.lat, s.lon, s.masl, s.credit, s.credit_url, s.visibility, s.kind, s.area, s.country, s.region, s.county, s.municipality, s.locality, s.number, COALESCE(s.sectors, s.sectors_auto) AS sectors, (s.sectors IS NULL AND s.sectors_auto IS NOT NULL) AS sectors_from_takeoff, s.source_status,
             s.source_ref, s.site, s.site_auto, s.place, s.sensor, s.info_url, s.alert, s.notify, s.owner_name, s.owner_url, s.battery_v AS batt_v, s.battery_at AS batt_at, s.battery_trend AS batt_trend,
             s.res_s, s.source, s.share, o.time, ${OBS_FIELDS.map((c) => 'o.' + c).join(', ')}, o.flags
        FROM stations s
